@@ -81,6 +81,7 @@
             "buildToolsVersion": "37.0.0",
             "ndkVersion": "29.0.13113456",
             "enableMinifyInReleaseBuilds": false,
+            "buildArchs": ["arm64-v8a", "x86_64"],
             "packagingOptions": {
               "jniLibs": {
                 "useLegacyPackaging": false
