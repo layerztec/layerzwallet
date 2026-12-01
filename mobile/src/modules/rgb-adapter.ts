@@ -1,12 +1,12 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { UTEXOWallet } from '@utexo/rgb-sdk';
-import { accountXpubsFromMnemonic } from '@utexo/rgb-sdk-core';
+import { accountXpubsFromMnemonic, isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibRn, restoreBackupFromFile } from '@utexo/rgb-sdk-rn';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { rgbBackupPassword } from '@shared/modules/rgb-backup-password';
 import { proxyRgbFacade } from '@shared/modules/rgb-facade-proxy';
-import { RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_PROXY } from '@shared/modules/rgb-testnet-endpoints';
+import { RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
 import type { IRgbAdapter, IRgbAdapterCreateParams, IRgbWallet, RgbNetwork } from '@shared/types/rgb-adapter';
 
 const RGB_DATA_ROOT = 'rgb';
@@ -27,6 +27,16 @@ function rgbLog(...args: unknown[]): void {
 
 function toEngineNetwork(network: RgbNetwork): typeof RGB_TESTNET_ENGINE_NETWORK | 'mainnet' {
   return network === 'testnet' ? RGB_TESTNET_ENGINE_NETWORK : 'mainnet';
+}
+
+/**
+ * Cloud backup (VSS) server, `null` = off. The engine's own default is a dev
+ * server on every network, mainnet included, so it is never left implicit:
+ * testnet uses that dev server, mainnet has no cloud backup until UTEXO runs
+ * a production one.
+ */
+function vssUrlFor(params: IRgbAdapterCreateParams): string | null {
+  return params.vssServerUrl ?? (params.network === 'testnet' ? RGB_TESTNET_VSS_URL : null);
 }
 
 /** Connection settings the SDK defaults get wrong or cannot know. */
@@ -67,7 +77,7 @@ const NOOP_VSS_BACKUP_INFO = { backupExists: false, backupRequired: false, serve
 // classifies this as 'unavailable': the ledger records it (banner shows "No
 // cloud backup yet") but critical paths don't throw for it.
 function vssUnavailableError(): Error {
-  const e = new Error('Cloud backup is not available: the RGB engine has no VSS support on this platform yet');
+  const e = new Error('Cloud backup is not available: no VSS server is configured for this network');
   e.name = 'VssUnavailable';
   return e;
 }
@@ -78,12 +88,12 @@ function vssUnavailableError(): Error {
  * `UTEXOWallet` facade; everything else passes straight through, including
  * facade-only members the WebRGB provider reads.
  *
- * Cloud backup: `RgbLibRn` has VSS since rgb-sdk-rn beta.44, but its default
- * server (`vss-server.utexo.com`) does not resolve (NXDOMAIN, checked
- * 2026-12-01), so the engine is opened with `vssUrl: null` and the VSS calls
- * report "unavailable" rather than pretending. See tasks/rgb-l1-migration.md.
+ * Cloud backup: the engine uploads nothing on its own, the shared wallet
+ * calls `vssBackup()` after each mutation. Its identity and password are
+ * derived from the mnemonic, so configure/disable have nothing to do. With
+ * VSS off the calls report "unavailable" rather than pretending.
  */
-function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string): IRgbWallet {
+function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string, vssOn: boolean): IRgbWallet {
   return proxyRgbFacade(wallet, {
     send: (params: Parameters<typeof wallet.onchainSend>[0]) => wallet.onchainSend(params),
     estimateFeeRate: async (blocks: number) => (await wallet.estimateFeeRate(blocks)).feeRate,
@@ -91,9 +101,10 @@ function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string): IRgbWallet {
     // engine's own identity id is per-installation, so it can't be used.
     getAccountId: () => accountId,
     vssBackup: async () => {
-      throw vssUnavailableError();
+      if (!vssOn) throw vssUnavailableError();
+      return wallet.backupToVss();
     },
-    vssBackupInfo: async () => NOOP_VSS_BACKUP_INFO,
+    vssBackupInfo: async () => (vssOn ? wallet.getVssBackupInfo() : NOOP_VSS_BACKUP_INFO),
     configureVssBackup: async () => {},
     disableVssAutoBackup: async () => {},
     getDefaultVssConfig: async () => null,
@@ -160,21 +171,23 @@ export async function importRgbBackupFile(mnemonic: string, network: RgbNetwork,
   new Directory(parent, `${name}.pre-import`).delete();
 }
 
+async function openEngine(params: IRgbAdapterCreateParams): Promise<UTEXOWallet<RgbLibRn>> {
+  const dir = dataDirFor(params.mnemonic, params.network);
+  rgbLog('[rgb-adapter] opening RGB_L1 wallet at', dir.uri);
+  const engine = new RgbLibRn({ network: toEngineNetwork(params.network), storageDirPath: dataDirSdkPath(dir), vssUrl: vssUrlFor(params), ...engineEndpoints(params.network) }, params.mnemonic);
+  const wallet = new UTEXOWallet({ engine });
+  await wallet.init();
+  return wallet;
+}
+
 class RgbAdapter implements IRgbAdapter {
   readonly capabilities = { lightning: false };
 
-  createWallet(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
+  private cached(params: IRgbAdapterCreateParams, open: () => Promise<IRgbWallet>): Promise<IRgbWallet> {
     const key = walletKey(params.mnemonic, params.network);
     const cached = walletByKey.get(key);
     if (cached) return cached;
-    const created = (async () => {
-      const dir = dataDirFor(params.mnemonic, params.network);
-      rgbLog('[rgb-adapter] opening RGB_L1 wallet at', dir.uri);
-      const engine = new RgbLibRn({ network: toEngineNetwork(params.network), storageDirPath: dataDirSdkPath(dir), vssUrl: null, ...engineEndpoints(params.network) }, params.mnemonic);
-      const wallet = new UTEXOWallet({ engine });
-      await wallet.init();
-      return adapt(wallet, await accountIdFor(params.mnemonic, params.network));
-    })();
+    const created = open();
     walletByKey.set(key, created);
     // A failed open must not poison the cache — the next call retries.
     created.catch(() => {
@@ -183,10 +196,39 @@ class RgbAdapter implements IRgbAdapter {
     return created;
   }
 
-  // No cloud restore on this engine yet: a "restore" opens (or creates) the
-  // local wallet, exactly like createWallet.
+  createWallet(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
+    return this.cached(params, async () => adapt(await openEngine(params), await accountIdFor(params.mnemonic, params.network), vssUrlFor(params) !== null));
+  }
+
+  /**
+   * Open the wallet, pulling the cloud copy in when this install has no local
+   * RGB state yet. A wallet that already has local data is returned as is:
+   * the engine refuses to overwrite it, and local state is the newer one. An
+   * already open wallet is returned from the cache for the same reason.
+   *
+   * When there is nothing to restore this throws a "backup not found" error
+   * rather than returning the empty wallet: the shared RgbWallet then decides
+   * between "first creation" and "the backup vanished" (see its init()).
+   *
+   * Without a VSS server there is nothing to restore from: same as create.
+   */
   restoreFromVss(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
-    return this.createWallet(params);
+    if (vssUrlFor(params) === null) return this.createWallet(params);
+    return this.cached(params, async () => {
+      const wallet = await openEngine(params);
+      const accountId = await accountIdFor(params.mnemonic, params.network);
+      try {
+        await wallet.restoreFromVss();
+        return adapt(wallet, accountId, true);
+      } catch (e) {
+        if (isEngineError(e) && e.code === 'WALLET_INVALID_STATE') return adapt(wallet, accountId, true);
+        // The engine holds a lock on its directory: release it before
+        // reporting, or the retry that follows cannot open the wallet.
+        await wallet.dispose().catch(() => {});
+        if (isEngineError(e) && e.code === 'VSS_BACKUP_NOT_FOUND') throw Object.assign(new Error('VSS backup not found'), { code: 'VssBackupNotFound' });
+        throw e;
+      }
+    });
   }
 }
 

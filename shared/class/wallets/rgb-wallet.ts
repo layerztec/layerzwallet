@@ -211,6 +211,14 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
 
     await this.markRgbInitialized();
 
+    // Catch up on a backup an earlier session left undone (upload failed,
+    // app killed mid-backup, or no cloud backup existed on that build yet).
+    // Without this the warning stays until the next mutation, even when the
+    // server is reachable again. Background: never blocks the wallet opening.
+    if (this._pendingMutationsSinceBackup > 0 || this._lastBackupError) {
+      void this.retryBackup();
+    }
+
     // Pre-warm colorable UTXOs in the background so Issue / blind-Receive
     // don't have to detour through a UTXO-creation tx the moment the user
     // taps them. Deferred so it never blocks first paint. Cancelled on
@@ -908,9 +916,11 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         await this.persistBackupState();
         return true;
       } catch (e) {
-        this._lastBackupError = { kind: classifyBackupError(e), at: Date.now(), message: errorMessage(e) };
+        const kind = classifyBackupError(e);
+        this._lastBackupError = { kind, at: Date.now(), message: errorMessage(e) };
         await this.persistBackupState();
-        globalThis.handleError?.(e, 'rgb-wallet.ts:retryBackup');
+        // 'unavailable' is a build without cloud backup, not a failure to report.
+        if (kind !== 'unavailable') globalThis.handleError?.(e, 'rgb-wallet.ts:retryBackup');
         return false;
       }
     });
@@ -1023,6 +1033,9 @@ function classifyBackupError(e: unknown): RgbBackupErrorKind {
   const text = typeof err.message === 'string' ? err.message : String(e);
   if (err.code === VSS_UNAVAILABLE || err.name === VSS_UNAVAILABLE) return 'unavailable';
   if (err.code === 'NetworkError' || err.name === 'NetworkError') return 'network';
+  // Engine error codes of the L1 engines (rgb-sdk-rn / rgb-sdk-web).
+  if (err.code === 'VSS_NETWORK') return 'network';
+  if (err.code === 'VSS_AUTH') return 'auth';
   if (/network|fetch|timeout|connection|reachable|enotfound|econn/i.test(text)) return 'network';
   if (err.statusCode === 401 || err.statusCode === 403 || err.status === 401 || err.status === 403) return 'auth';
   if (/unauthor|forbidden|invalid\s+(?:token|credential)|signature/i.test(text)) return 'auth';

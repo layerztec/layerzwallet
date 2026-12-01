@@ -376,3 +376,37 @@ abort on a 52 MiB allocation (the URL as UTF-16) with ~15 GB committed.
 - Public signet Esplora servers rate-limit a test run: Blockstream allows
   about 3600 requests an hour per IP, mempool.space less. A local indexer is
   being set up in `/Users/limp/z/signet-indexer`.
+
+### 2026-12-01, evening — rgb-sdk-rn beta.45, cloud backup on mobile
+
+UTEXO shipped beta.45 the same day: signet defaults now point at their own
+Electrum (`ssl://stage.electrs-signet.mint.utexo.com:60602`) and the sandbox
+proxy, and the default VSS server is a dev one that resolves
+(`https://dev.vss-server.mint.utexo.com/vss`). rgb-sdk-web was not
+re-released: its default VSS is still the dead `vss-server.utexo.com`.
+
+- Mobile adapter uses the engine's VSS for real: `vssBackup` →
+  `backupToVss()`, `vssBackupInfo` → `getVssBackupInfo()`, and
+  `restoreFromVss` restores into an empty wallet (a wallet with local data is
+  kept: `WALLET_INVALID_STATE`; no backup → `VssBackupNotFound`, which the
+  shared wallet already handles).
+- VSS is on for testnet only. The engine's default would use the dev server
+  on mainnet too, and UTEXO says not to keep the only backup there, so
+  mainnet passes `vssUrl: null` until a production server exists. Mainnet
+  USDT stays gated on that.
+- `RgbWallet.init` now retries a backup an earlier session left undone;
+  before, a stale "No cloud backup yet" survived until the next mutation.
+- Verified on iOS (wallet17, signet): creating an invoice uploaded the
+  backup (ledger 12 pending → 0, no error). After uninstalling the app and
+  importing the seed on a clean install, the UTXO Manager showed the two
+  blinded allocations of invoices made before the wipe: state that exists
+  only in the backup.
+- Not verified: restore on Android, `VSS_VERSION_CONFLICT` handling (two
+  installs of one wallet), restore of a wallet that holds assets (none on
+  signet yet), ext with VSS (left off: no web release with a live default).
+- Own signet indexer: compose stack ready in `/Users/limp/z/signet-indexer`
+  (bitcoind + mempool/electrs), not synced: needs 50 to 65 GB, the machine
+  has about 25. `https://mempool.sgn.space/signet/api` is a working public
+  Esplora with CORS from another operator.
+- Maestro on the seed screen: `hideKeyboard` fails and the on-screen keyboard
+  covers Import; tap an empty area (200,480) to dismiss it, then tap Import.
