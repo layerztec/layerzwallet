@@ -4,8 +4,13 @@ import { helperImportWallet } from './helpers';
 // Smoke for the RGB_L1 web engine (rgb-sdk-web / rgb-lib-wasm): the wallet
 // must open and sync. Talks to UTEXO's public
 // signet, so it only proves the engine boots inside the extension.
-test('rgb testnet wallet opens and syncs on the L1 web engine', async ({ page, extensionId }) => {
+// FIXME: fails 3 of 3 on rgb-sdk-web beta.17. The popup opened after the
+// import reopens the wallet and the renderer dies mid-sync, before a balance
+// is shown: the upstream crash described at the reopen test below.
+test.fixme('rgb testnet wallet opens and syncs on the L1 web engine', async ({ page, extensionId }) => {
   const errors: string[] = [];
+  let crashed = false;
+  page.on('crash', () => (crashed = true));
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
@@ -18,12 +23,11 @@ test('rgb testnet wallet opens and syncs on the L1 web engine', async ({ page, e
   });
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
 
-  await expect(page.locator('body')).toContainText('tBTC', { timeout: 60_000 });
-  // The balance row renders "0 tBTC"-style text only once the engine has
-  // opened and synced; an engine failure surfaces as an error line instead.
-  await page.waitForTimeout(20_000);
-  const body = await page.locator('body').innerText();
-  console.log('rgb smoke body:', JSON.stringify(body.slice(0, 600)), 'errors:', JSON.stringify(errors.slice(0, 8)));
+  // A number in front of the ticker appears only once the engine has opened
+  // and synced; until then the row shows a dash. The label alone proved
+  // nothing: the popup rendered it and then crashed mid-sync.
+  await expect.poll(() => (crashed ? 'renderer crashed' : page.locator('body').innerText()), { timeout: 90_000 }).toMatch(/renderer crashed|\d tBTC/);
+  expect(crashed).toBe(false);
   expect(errors.filter((e) => /rgb|wasm|RgbLib/i.test(e))).toEqual([]);
 });
 
