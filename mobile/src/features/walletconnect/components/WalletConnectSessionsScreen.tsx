@@ -15,7 +15,7 @@ import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
 /**
  * "Connected dApps": pair with a WebRGB dApp over WalletConnect (scan or
  * paste a wc: URI) and manage active sessions. v1 serves the RGB testnet
- * wallet; the dApp sees read methods + blindReceive, every invoice asks
+ * wallet; the dApp sees read methods + the receive-invoice methods, every invoice asks
  * for confirmation.
  */
 export default function WalletConnectSessionsScreen() {
@@ -53,9 +53,7 @@ export default function WalletConnectSessionsScreen() {
         {unconfigured ? (
           <View style={styles.card}>
             <ThemedText style={styles.cardTitle}>WalletConnect is not configured</ThemedText>
-            <ThemedText style={styles.cardText}>
-              Set EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID in the build environment (create a free project at cloud.reown.com) and rebuild the app.
-            </ThemedText>
+            <ThemedText style={styles.cardText}>Set EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID in the build environment (create a free project at cloud.reown.com) and rebuild the app.</ThemedText>
           </View>
         ) : (
           <>

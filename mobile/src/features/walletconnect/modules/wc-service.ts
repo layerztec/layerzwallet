@@ -4,7 +4,7 @@
  * client, the WebRGB transport adapter and the approval-prompt primitive.
  *
  * v1 scope: RGB testnet only (chain `rgb:utexo` — what the UTEXO bridge
- * frontend expects), read methods + blindReceive. No network switching: the
+ * frontend expects), read methods + receive invoices (blinded and witness). No network switching: the
  * served wallet is always NETWORK_RGB_TESTNET regardless of the UI's
  * selected network, so there is no reset()/generation dance from the
  * reference implementation — the transport attaches once per process.
