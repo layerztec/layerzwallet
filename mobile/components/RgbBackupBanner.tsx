@@ -22,9 +22,9 @@ const RgbBackupBanner: React.FC = () => {
   if (status === 'synced') return null;
 
   const isFailed = status === 'failed';
-  // Cloud backup doesn't exist on this build yet (the L1 engine has no VSS) —
-  // retrying is pointless, so the banner points at the one real safety net:
-  // the manually exported backup file.
+  // No cloud backup on this network (mainnet has no VSS server yet; see
+  // modules/rgb-adapter.ts). Retrying is pointless, so the banner points at
+  // the one real safety net: the manually exported backup file.
   const isUnavailable = isFailed && lastError?.kind === 'unavailable';
   const title = isUnavailable ? 'No cloud backup yet' : isFailed ? 'Backup failed' : 'Backup pending';
   const detail = isUnavailable

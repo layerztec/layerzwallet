@@ -1325,6 +1325,26 @@ describe('RgbWallet', () => {
         // Counter survived the process boundary.
         expect(w2.getBackupStatus().pendingMutations).toBe(1);
       });
+
+      it('retries an undone backup in the background on the next init', async () => {
+        // The warning must not outlive the outage: once the server answers
+        // again, the next launch uploads without waiting for a new mutation.
+        const storage = makeMemoryStorage();
+        installAdapter({ vssBackup: vi.fn().mockRejectedValue(new Error('boom')) });
+        const w1 = new RgbWallet(NETWORK_RGB_TESTNET);
+        w1.setSecret(MNEMONIC);
+        await w1.init(storage);
+        await w1.createUtxos();
+        expect(w1.getBackupStatus().lastBackupError).not.toBeNull();
+
+        const { sdkWallet } = installAdapter();
+        const w2 = new RgbWallet(NETWORK_RGB_TESTNET);
+        w2.setSecret(MNEMONIC);
+        await w2.init(storage);
+        await vi.waitFor(() => expect(w2.getBackupStatus().pendingMutations).toBe(0));
+        expect(sdkWallet.vssBackup).toHaveBeenCalledTimes(1);
+        expect(w2.getBackupStatus().lastBackupError).toBeNull();
+      });
     });
   });
 });

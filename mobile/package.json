@@ -78,7 +78,7 @@
     "@stacks/wallet-sdk": "7.2.0",
     "@utexo/rgb-sdk": "1.0.0-beta.14",
     "@utexo/rgb-sdk-core": "1.0.0-beta.12",
-    "@utexo/rgb-sdk-rn": "1.0.0-beta.44",
+    "@utexo/rgb-sdk-rn": "1.0.0-beta.45",
     "@utexo/webrgb": "0.2.0",
     "@utexo/webrgb-walletconnect": "0.2.0",
     "@walletconnect/core": "2.25.0",
