@@ -61,26 +61,41 @@ test('rgb backup file exports and imports back', async ({ page, extensionId }) =
   await expect(page.locator('body')).toContainText('tBTC', { timeout: 60_000 });
 });
 
-// KNOWN UPSTREAM BUG (rgb-sdk-web beta.13 and beta.14, rgb-lib-wasm beta.4):
-// syncing a wallet whose state was loaded rather than freshly created — a
-// reopen from IndexedDB, or a restoreBackup() — can kill the renderer
-// (SIGTRAP, no JS error). Probabilistic: roughly one reopen in ten on an empty
-// wallet, nearly every reopen on a wallet with on-chain history. In the
-// extension a reopen is every popup open after the first one.
+// KNOWN UPSTREAM BUG (rgb-sdk-web beta.13 through beta.17, rgb-lib-wasm beta.4
+// through beta.7): opening, syncing and disposing a wallet repeatedly in one
+// page kills the renderer (no JS error, nothing on Chrome's stderr). On
+// beta.17 against a working indexer it dies during the 5th or 6th sync, on a
+// freshly generated seed too, so on-chain history is not the trigger. A
+// popup reload on an RGB network has crashed the same way.
 // Un-fixme on each SDK bump; it must pass before RGB ships in the extension.
 test.fixme('rgb wallet survives being reopened', async ({ page, extensionId }) => {
   test.setTimeout(240_000);
   await helperImportWallet(page, extensionId);
   let crashed = false;
   page.on('crash', () => (crashed = true));
+  // Count the reopens that really synced: a loop that dies early on a
+  // network error must not pass as "no crash".
   const run = page.evaluate(async () => {
-    const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-    for (let i = 0; i < 10; i++) {
-      const wallet = await globalThis.rgbAdapter.createWallet({ mnemonic, network: 'testnet' });
-      await wallet.syncWallet();
-      await wallet.dispose();
+    // Not the imported seed: the app holds that wallet open, and the engine
+    // (rgb-sdk-web beta.15+) refuses a second open of the same wallet.
+    const mnemonic = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    let synced = 0;
+    try {
+      for (let i = 0; i < 10; i++) {
+        const wallet = await globalThis.rgbAdapter.createWallet({ mnemonic, network: 'testnet' });
+        try {
+          await wallet.syncWallet();
+          synced++;
+        } finally {
+          await wallet.dispose();
+        }
+      }
+    } catch (e) {
+      return { synced, error: String(e) };
     }
+    return { synced, error: null };
   });
-  await Promise.race([run.catch(() => {}), page.waitForEvent('crash').catch(() => {})]);
+  const result = await Promise.race([run.catch((e) => ({ synced: -1, error: String(e) })), page.waitForEvent('crash').then(() => ({ synced: -1, error: 'renderer crashed' }))]);
   expect(crashed).toBe(false);
+  expect(result).toEqual({ synced: 10, error: null });
 });
