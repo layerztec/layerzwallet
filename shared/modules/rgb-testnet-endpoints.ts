@@ -6,13 +6,17 @@
 export const RGB_TESTNET_ENGINE_NETWORK = 'signet';
 
 /**
- * The SDK default for signet (`staging.rgb-proxy.utexo.com`) answers 404;
- * the sandbox proxy is the one that serves protocol 1.0 for this environment.
+ * The SDK default for signet is the generic iriswallet proxy (protocol 0.2);
+ * the Mint sandbox delivers through its own proxy (protocol 1.0).
  */
 export const RGB_TESTNET_PROXY = 'rpcs://sandbox.rgb-proxy.utexo.com/json-rpc';
 
-/** Esplora for engines that cannot speak Electrum (the web engine). */
-export const RGB_TESTNET_ESPLORA = 'https://mempool.space/signet/api';
+/**
+ * Esplora for engines that cannot speak Electrum (the web engine).
+ * mempool.space rate-limits a syncing wallet (429s, timeouts); Blockstream's
+ * does not and sends CORS headers.
+ */
+export const RGB_TESTNET_ESPLORA = 'https://blockstream.info/signet/api';
 
 /**
  * USDT on Bitcoin is a BFA asset: validating a consignment means checking the

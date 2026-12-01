@@ -78,9 +78,10 @@ function vssUnavailableError(): Error {
  * `UTEXOWallet` facade; everything else passes straight through, including
  * facade-only members the WebRGB provider reads.
  *
- * Cloud backup: `RgbLibRn` implements file/bytes export only (no VSS
- * extension as of rgb-sdk-rn beta.41), so the VSS calls report "unavailable"
- * rather than pretending — see tasks/rgb-l1-migration.md, phase 3.
+ * Cloud backup: `RgbLibRn` has VSS since rgb-sdk-rn beta.44, but its default
+ * server (`vss-server.utexo.com`) does not resolve (NXDOMAIN, checked
+ * 2026-12-01), so the engine is opened with `vssUrl: null` and the VSS calls
+ * report "unavailable" rather than pretending. See tasks/rgb-l1-migration.md.
  */
 function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string): IRgbWallet {
   return proxyRgbFacade(wallet, {
@@ -169,7 +170,7 @@ class RgbAdapter implements IRgbAdapter {
     const created = (async () => {
       const dir = dataDirFor(params.mnemonic, params.network);
       rgbLog('[rgb-adapter] opening RGB_L1 wallet at', dir.uri);
-      const engine = new RgbLibRn({ network: toEngineNetwork(params.network), storageDirPath: dataDirSdkPath(dir), ...engineEndpoints(params.network) }, params.mnemonic);
+      const engine = new RgbLibRn({ network: toEngineNetwork(params.network), storageDirPath: dataDirSdkPath(dir), vssUrl: null, ...engineEndpoints(params.network) }, params.mnemonic);
       const wallet = new UTEXOWallet({ engine });
       await wallet.init();
       return adapt(wallet, await accountIdFor(params.mnemonic, params.network));

@@ -311,3 +311,42 @@ signet, so the wallet must use SDK network `signet`.
 - Old test wallets (wallet16/17, LZ token) live on the dev chain and are empty
   on signet. Need signet sats + a first mint to test receive/send again.
 - Mint deposits are real USDT0 (Arbitrum mainnet); unverified limit 100 USDT.
+
+## 2026-12-01 — SDK bump to the 1 December betas
+
+Versions: rgb-sdk beta.14, rgb-sdk-core beta.12, rgb-sdk-rn beta.44,
+rgb-sdk-web beta.17 (rgb-lib-wasm beta.7), webrgb 0.2.0,
+webrgb-walletconnect 0.2.0. No source change was needed for types or units.
+
+- **iOS bindings vs Xcode 27.2**: the SDK's `setup-rgb-lib-bindings.mjs`
+  fails with `emitting module interface files requires '-language-mode'`, and
+  because its postinstall runs with `--optional` the failure is silent until
+  `pod install`. Patched (`-language-mode 5`, patch-package) and rerun from
+  our postinstall. Report upstream.
+- **VSS on React Native** exists since beta.44, but `vss-server.utexo.com`
+  still does not resolve. Mobile opens the engine with `vssUrl: null`; the
+  wiring is the next step once UTEXO gives a server. VSS backups are
+  per-engine (a native backup does not restore on web).
+- **Mainnet + BFA** needs `allowRecklessSchemas: true` (rn beta.43, web
+  beta.15); without it USDT operations reject with `UNSUPPORTED_CAPABILITY`.
+  Not set: mainnet stays gated.
+- **Web engine takes a Web Lock** per wallet: a second open of the same
+  wallet (another tab, or the same page) rejects with
+  `WALLET_STORAGE_IN_USE`.
+- **Web engine crash is not fixed** — see the fixme in
+  `ext/src/tests/e2e/rgb-smoke.spec.ts`. The earlier "pass" on signet was
+  false: mempool.space throttled the sync (429), so the crashing path never
+  ran. The test now requires all ten syncs to complete.
+- **Signet Esplora** for ext moved from mempool.space to
+  `blockstream.info/signet/api` (no throttling, CORS ok).
+- SDK defaults changed: signet proxy is now `proxy.iriswallet.com/0.2`; the
+  `utexo` network defaults (`rgb-proxy-utexo.utexo.com`,
+  `esplora-api.utexo.com`) do not resolve.
+- Verified: ext units 542, mobile units 589, tsc clean, ext smoke 2/2 (twice);
+  iOS wallet17 opened its beta.41 state on beta.44, balance and UTXOs intact,
+  blinded invoice created through the sandbox proxy.
+- Not rerun: Android build, WalletConnect against webrgb 0.2.0 on a device,
+  send/receive of an asset (no asset on signet yet).
+- Tooling: after the Xcode 27.2 update `idb` can no longer tap or describe
+  the simulator; Maestro works. `ios_*` helpers in `tasks/rgb-e2e/lib.sh`
+  need porting.
