@@ -1,12 +1,13 @@
 /**
  * Bridges a WalletConnect session context to a WebRGB backend built on our
- * RGB wallet. v1 surface: the read set + blindReceive — nothing else is
- * exposed, so the adapter advertises exactly these in getInfo().methods.
+ * RGB wallet. Surface: the read set, the two receive-invoice methods and the
+ * mint check (what the UTEXO Mint console drives a mint with) — nothing else
+ * is exposed, so the adapter advertises exactly these in getInfo().methods.
  *
  * The SDK's WebRgbProvider wraps the RAW SDK wallet (our IRgbWallet proxy —
  * a UTEXOWallet with VSS methods overridden; everything else passes
  * through). Mutations through that handle bypass RgbWallet's backup ledger,
- * so the run wrapper fires a backup after blindReceive (lesson X4/X10 in
+ * so the run wrapper fires a backup after each invoice (lesson X4/X10 in
  * tasks/rgb-test-plan.md: a receive that exists only locally is lost on the
  * next restore).
  */
@@ -25,8 +26,28 @@ export const WC_NETWORK = RGB_TESTNET_ENGINE_NETWORK;
 /** dApp accounts are pinned to account 0 — same policy as the rest of RGB. */
 const WC_ACCOUNT_NUMBER = 0;
 
-/** v1 method surface (WebRGB names). Order matters only for display. */
-export const WC_METHODS = ['enable', 'getInfo', 'getAddress', 'blindReceive', 'listAssets', 'getAssetBalance', 'listTransfers', 'getTransferStatus', 'decodeRgbInvoice'] as const;
+/**
+ * Method surface (WebRGB names). Order matters only for display.
+ * `witnessReceive`: the Mint console creates the receiving invoice with it
+ * and offers only manual paste without. `getReceivedMint` (a read): lets the
+ * console check the mint against the wallet before the user pays the EVM lock.
+ */
+export const WC_METHODS = [
+  'enable',
+  'getInfo',
+  'getAddress',
+  'blindReceive',
+  'witnessReceive',
+  'listAssets',
+  'getAssetBalance',
+  'listTransfers',
+  'getTransferStatus',
+  'decodeRgbInvoice',
+  'getReceivedMint',
+] as const;
+
+/** Methods that create an invoice: prompted, and recorded in the backup ledger. */
+const RECEIVE_METHODS: readonly string[] = ['blindReceive', 'witnessReceive'];
 
 /** Same set as wire RPC names, for session validation. */
 export const WC_RPC_METHODS = WC_METHODS.map((m) => `rgb_${m}`);
@@ -47,8 +68,8 @@ export async function resolveAccount(): Promise<string> {
   return `rgb:${WC_NETWORK}:${sdk.getAccountId()}`;
 }
 
-// The provider insists on a burn journal even though v1 serves no burn
-// method (see WC_METHODS). Nothing is ever written to this store.
+// The provider insists on a burn journal even though no burn method is
+// served (see WC_METHODS). Nothing is ever written to this store.
 const NO_BURN_STORE = { readAll: async () => [], write: async () => {} };
 
 type Host = {
@@ -62,15 +83,19 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
   // The provider turns any engine failure into a bare INTERNAL_ERROR for the
   // dApp; report the real one here or it is lost (e.g. the RGB proxy being
   // down surfaces as `NoValidTransportEndpoint`).
-  const sdk = proxyRgbFacade(rawSdk, {
-    blindReceive: async (params: Parameters<typeof rawSdk.blindReceive>[0]) => {
+  const reported =
+    <A extends unknown[], R>(name: string, call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
       try {
-        return await rawSdk.blindReceive(params);
+        return await call(...args);
       } catch (e) {
-        globalThis.handleError?.(e, 'wc-provider.ts:blindReceive');
+        globalThis.handleError?.(e, `wc-provider.ts:${name}`);
         throw e;
       }
-    },
+    };
+  const sdk = proxyRgbFacade(rawSdk, {
+    blindReceive: reported('blindReceive', (params: Parameters<typeof rawSdk.blindReceive>[0]) => rawSdk.blindReceive(params)),
+    witnessReceive: reported('witnessReceive', (params: Parameters<typeof rawSdk.witnessReceive>[0]) => rawSdk.witnessReceive(params)),
   }) as unknown as WebRgbWallet;
   const provider = new WebRgbProvider(sdk, {
     burn: { operations: new BurnOperations(sdk, NO_BURN_STORE) },
@@ -82,8 +107,9 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
     confirm: (request: WebRgbApproval) => {
       // Prompt text must match what is actually being approved; an
       // unexpected method gets a hard reject, not a mislabeled dialog.
-      if (request.method === 'blindReceive') {
+      if (request.method === 'blindReceive' || request.method === 'witnessReceive') {
         const details = [
+          `Invoice type: ${request.method === 'witnessReceive' ? 'witness (to a new address of this wallet)' : 'blinded (to a prepared UTXO)'}`,
           `Asset: ${request.params.assetId ?? 'Any asset (including a new one)'}`,
           `Amount: ${request.params.amount ?? 'Any amount'} base units`,
           `Network: ${WC_NETWORK}`,
@@ -105,7 +131,7 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
     (...args: A): Promise<R> =>
       host.enqueue(async () => {
         context.assertAuthorized();
-        const mutates = method === 'blindReceive';
+        const mutates = RECEIVE_METHODS.includes(method);
         // Ledger-first: persist the pending-mutation marker BEFORE the raw
         // SDK call, so a crash between invoice creation and the backup
         // still leaves the "backup pending" warning (same discipline as
@@ -127,6 +153,8 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
     }),
     getAddress: run('getAddress', () => provider.getAddress()),
     blindReceive: run('blindReceive', provider.blindReceive.bind(provider)),
+    witnessReceive: run('witnessReceive', provider.witnessReceive.bind(provider)),
+    getReceivedMint: run('getReceivedMint', provider.getReceivedMint.bind(provider)),
     listAssets: run('listAssets', () => provider.listAssets()),
     getAssetBalance: run('getAssetBalance', provider.getAssetBalance.bind(provider)),
     listTransfers: run('listTransfers', provider.listTransfers.bind(provider)),

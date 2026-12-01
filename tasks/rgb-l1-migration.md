@@ -410,3 +410,25 @@ re-released: its default VSS is still the dead `vss-server.utexo.com`.
   Esplora with CORS from another operator.
 - Maestro on the seed screen: `hideKeyboard` fails and the on-screen keyboard
   covers Import; tap an empty area (200,480) to dismiss it, then tap Import.
+
+### 2026-12-01, night — Mint console over WalletConnect
+
+Checked `https://mint.utexo.com/console` (sandbox, signet) against iOS
+wallet17 on beta.45.
+
+- The console's WalletConnect network is `signet` now (it was `utexo` in the
+  bundle read on 2026-11-20). Required methods: `getAddress`, `blindReceive`.
+- Pairing works: paste the `wc:` link, approve, the console shows the wallet
+  address. The console allows 120 s for the whole pairing.
+- With only `blindReceive` exposed the console refused to create the invoice
+  ("This wallet does not support generating witness invoices") and offered
+  manual paste. `witnessReceive` and `getReceivedMint` are now in the
+  WalletConnect surface; after reconnecting, "Generate invoice" prompts in
+  the wallet (witness, any asset, any amount, 3 confirmations, 24 h) and the
+  console fills in an `rgb:~/~/~/sb:wvout:…` invoice.
+- Not done: the deposit itself (real USDT, the user's step), so
+  `getReceivedMint` and BFA validation of an incoming mint are still
+  unverified end to end.
+- Maestro: the app's deep link scheme for tests is `layerzwallet://` (the
+  `bitcoin://` scheme opens BlueWallet on this simulator); iOS asks to
+  confirm the open.
