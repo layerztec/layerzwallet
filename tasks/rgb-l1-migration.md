@@ -350,3 +350,9 @@ webrgb-walletconnect 0.2.0. No source change was needed for types or units.
 - Tooling: after the Xcode 27.2 update `idb` can no longer tap or describe
   the simulator; Maestro works. `ios_*` helpers in `tasks/rgb-e2e/lib.sh`
   need porting.
+- **Ext is unusable on an RGB network** (found after the bump commit): with
+  the wallet imported, opening the popup again on `rgb_testnet` crashes the
+  renderer 15 to 30 s in, 3 of 3 runs; the balance row never leaves the dash.
+  The smoke test asserted only the ticker label, so it passed. It now waits
+  for a numeric balance and is fixme with the reopen repro. Standalone repro
+  for UTEXO: `/Users/limp/z/rgb-sdk-web-reopen-crash` (in progress).
