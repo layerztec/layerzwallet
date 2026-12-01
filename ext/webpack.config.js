@@ -148,8 +148,12 @@ var options = {
         exclude: /node_modules/,
       },
       {
+        // Never 'asset/inline': a wasm module loaded from a multi-megabyte
+        // data: URL made the popup run out of memory while syncing with
+        // DevTools attached (see the reopen test in rgb-smoke.spec.ts), and
+        // it tripled the bundle size.
         test: /\.wasm$/,
-        type: 'asset/inline',
+        type: 'asset/resource',
       },
     ],
   },

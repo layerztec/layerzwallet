@@ -4,10 +4,7 @@ import { helperImportWallet } from './helpers';
 // Smoke for the RGB_L1 web engine (rgb-sdk-web / rgb-lib-wasm): the wallet
 // must open and sync. Talks to UTEXO's public
 // signet, so it only proves the engine boots inside the extension.
-// FIXME: fails 3 of 3 on rgb-sdk-web beta.17. The popup opened after the
-// import reopens the wallet and the renderer dies mid-sync, before a balance
-// is shown: the upstream crash described at the reopen test below.
-test.fixme('rgb testnet wallet opens and syncs on the L1 web engine', async ({ page, extensionId }) => {
+test('rgb testnet wallet opens and syncs on the L1 web engine', async ({ page, extensionId }) => {
   const errors: string[] = [];
   let crashed = false;
   page.on('crash', () => (crashed = true));
@@ -65,14 +62,13 @@ test('rgb backup file exports and imports back', async ({ page, extensionId }) =
   await expect(page.locator('body')).toContainText('tBTC', { timeout: 60_000 });
 });
 
-// KNOWN UPSTREAM BUG (rgb-sdk-web beta.13 through beta.17, rgb-lib-wasm beta.4
-// through beta.7): opening, syncing and disposing a wallet repeatedly in one
-// page kills the renderer (no JS error, nothing on Chrome's stderr). On
-// beta.17 against a working indexer it dies during the 5th or 6th sync, on a
-// freshly generated seed too, so on-chain history is not the trigger. A
-// popup reload on an RGB network has crashed the same way.
-// Un-fixme on each SDK bump; it must pass before RGB ships in the extension.
-test.fixme('rgb wallet survives being reopened', async ({ page, extensionId }) => {
+// Regression guard for an out-of-memory crash of the renderer. With the
+// engine's 19 MB wasm inlined into the bundle as a `data:` URL (webpack
+// `asset/inline`), every sync under an attached DevTools client (Playwright
+// here) kept dozens of copies of that URL: about 15 GB after five or six
+// syncs, then Chromium killed the tab with no JS error. The wasm is emitted
+// as a file now (see webpack.config.js) and memory stays flat.
+test('rgb wallet survives being reopened', async ({ page, extensionId }) => {
   test.setTimeout(240_000);
   await helperImportWallet(page, extensionId);
   let crashed = false;

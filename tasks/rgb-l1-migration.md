@@ -354,5 +354,25 @@ webrgb-walletconnect 0.2.0. No source change was needed for types or units.
   the wallet imported, opening the popup again on `rgb_testnet` crashes the
   renderer 15 to 30 s in, 3 of 3 runs; the balance row never leaves the dash.
   The smoke test asserted only the ticker label, so it passed. It now waits
-  for a numeric balance and is fixme with the reopen repro. Standalone repro
-  for UTEXO: `/Users/limp/z/rgb-sdk-web-reopen-crash` (in progress).
+  for a numeric balance. Cause and fix: see the next entry.
+
+### 2026-12-01, later — the ext crash was our bundling, not the engine
+
+The "web engine crash" recorded above and earlier in this file (the BLOCKER
+notes, "KNOWN UPSTREAM BUG") was misdiagnosed. A standalone page reproduced
+it only when three things held together: the wasm loaded from a `data:` URL,
+`syncWallet()` running, and a DevTools protocol client attached. Our webpack
+rule inlined every `.wasm` (`asset/inline`), a 26 MB data URL in the popup
+bundle. Crash dumps of the real popup show a PartitionAlloc out-of-memory
+abort on a 52 MiB allocation (the URL as UTF-16) with ~15 GB committed.
+
+- Fix: `.wasm` is emitted as a file (`asset/resource`). Popup bundle 55 → 11
+  MB, background 27 → 9 MB.
+- Verified: rgb-smoke 3/3 with no fixme (open + numeric balance, backup
+  round trip, ten reopen/sync cycles); the other ext e2e 10 passed.
+- Without DevTools attached the old build did not leak in a standalone page,
+  so end users were probably not affected; not checked in Chrome stable.
+- No upstream issue filed. Possibly a Chromium bug; not pursued.
+- Public signet Esplora servers rate-limit a test run: Blockstream allows
+  about 3600 requests an hour per IP, mempool.space less. A local indexer is
+  being set up in `/Users/limp/z/signet-indexer`.
