@@ -34,10 +34,7 @@ export default function VerifyingRgbBackupScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'unreachable' | 'other'>('unreachable');
 
-  const probe = useCallback(async () => {
-    setStatus('probing');
-    setErrorMessage(null);
-
+  const runProbe = useCallback(async () => {
     // We init testnet because the VSS server URL is shared with mainnet —
     // reachability is correlated. Successful init pre-warms the cache so
     // first RGB tap is instant.
@@ -59,9 +56,18 @@ export default function VerifyingRgbBackupScreen() {
     }
   }, [router]);
 
+  // The state starts as 'probing', so the first run needs no reset.
   useEffect(() => {
-    probe();
-  }, [probe]);
+    // Every setState in there runs after an await; the rule cannot see that.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void runProbe();
+  }, [runProbe]);
+
+  const retry = () => {
+    setStatus('probing');
+    setErrorMessage(null);
+    void runProbe();
+  };
 
   const skip = () => router.replace(TARGET_NEXT);
 
@@ -87,7 +93,7 @@ export default function VerifyingRgbBackupScreen() {
 
         {status === 'failed' && (
           <View style={styles.buttons}>
-            <Button title="Retry" onPress={probe} testID="VerifyingRgbBackup.Retry" />
+            <Button title="Retry" onPress={retry} testID="VerifyingRgbBackup.Retry" />
             <Button title="Skip RGB for now" variant="lighter" onPress={skip} testID="VerifyingRgbBackup.Skip" />
           </View>
         )}

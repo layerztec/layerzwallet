@@ -31,7 +31,7 @@ export default function UtxoManagerScreen() {
 
   const [unspents, setUnspents] = useState<RgbUnspent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isFailing, setIsFailing] = useState(false);
   const [createdHint, setCreatedHint] = useState<string | null>(null);
@@ -40,10 +40,8 @@ export default function UtxoManagerScreen() {
   const [sizeStr, setSizeStr] = useState(DEFAULT_SIZE);
   const [feeRateStr, setFeeRateStr] = useState(defaultFeeRateFor(network));
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
-    setError(null);
-    setIsLoading(true);
     try {
       const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
       if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
@@ -63,9 +61,18 @@ export default function UtxoManagerScreen() {
     }
   }, [network, accountNumber]);
 
+  // The state starts as loading, so the first load needs no reset.
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    // Every setState in there runs after an await; the rule cannot see that.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    setError(null);
+    setIsLoading(true);
+    await load();
+  }, [load]);
 
   if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) {
     return (
@@ -115,32 +122,36 @@ export default function UtxoManagerScreen() {
 
   const failPendingTransfers = async () => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
-    Alert.alert('Fail expired transfers?', 'Marks expired pending transfers (unpaid receive invoices, and sends the receiver never acknowledged) as failed and frees the UTXOs they were holding. Live transfers are not affected — the wallet also does this on every refresh.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Fail expired',
-        style: 'destructive',
-        onPress: async () => {
-          setError(null);
-          setCreatedHint(null);
-          setIsFailing(true);
-          try {
-            const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
-            if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
-            const ok = await wallet.failTransfers();
-            setCreatedHint(ok ? 'Expired transfers failed — slots freed.' : 'No expired transfers to fail.');
-            await refresh();
-          } catch (e: any) {
-            console.warn('failTransfers failed:', e);
-            const msg = e?.message ?? 'Failed to abort transfers';
-            setError(msg);
-            Alert.alert('Fail Transfers failed', msg);
-          } finally {
-            setIsFailing(false);
-          }
+    Alert.alert(
+      'Fail expired transfers?',
+      'Marks expired pending transfers (unpaid receive invoices, and sends the receiver never acknowledged) as failed and frees the UTXOs they were holding. Live transfers are not affected — the wallet also does this on every refresh.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Fail expired',
+          style: 'destructive',
+          onPress: async () => {
+            setError(null);
+            setCreatedHint(null);
+            setIsFailing(true);
+            try {
+              const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
+              if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
+              const ok = await wallet.failTransfers();
+              setCreatedHint(ok ? 'Expired transfers failed — slots freed.' : 'No expired transfers to fail.');
+              await refresh();
+            } catch (e: any) {
+              console.warn('failTransfers failed:', e);
+              const msg = e?.message ?? 'Failed to abort transfers';
+              setError(msg);
+              Alert.alert('Fail Transfers failed', msg);
+            } finally {
+              setIsFailing(false);
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const copy = async (text: string, label: string) => {

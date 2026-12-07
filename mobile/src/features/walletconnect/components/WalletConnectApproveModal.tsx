@@ -23,7 +23,9 @@ export default function WalletConnectApproveModal() {
   const prompt = state.prompt;
   const closedByUs = useRef(false);
   const renderedPrompt = useRef(prompt);
-  if (prompt) renderedPrompt.current = prompt;
+  useEffect(() => {
+    if (prompt) renderedPrompt.current = prompt;
+  }, [prompt]);
 
   // Prompt resolved elsewhere (expiry, abort) → close the sheet; guard so
   // our own finish() doesn't pop the screen UNDER the fading modal twice.

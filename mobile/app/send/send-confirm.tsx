@@ -87,12 +87,11 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   // right before the send shrinks the worst-case loss window to just this
   // send's change. 'checking' keeps the Send button disabled; a failure or
   // timeout re-enables it behind an explicit warning.
-  const [vssProbe, setVssProbe] = useState<'checking' | 'ok' | 'failed' | 'unavailable' | null>(null);
+  const [vssProbe, setVssProbe] = useState<'checking' | 'ok' | 'failed' | 'unavailable' | null>(network === NETWORK_RGB || network === NETWORK_RGB_TESTNET ? 'checking' : null);
 
   useEffect(() => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
     let cancelled = false;
-    setVssProbe('checking');
     (async () => {
       try {
         const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
@@ -366,8 +365,8 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
                   <Ionicons name="checkmark-circle" size={40} color="#FFCC00" />
                   <ThemedText style={styles.errorTitle}>Sent — backup pending</ThemedText>
                   <ThemedText style={styles.errorText}>
-                    Your transfer WAS sent (txid {sentNotBackedUp.txid.substring(0, 8)}…{sentNotBackedUp.txid.substring(sentNotBackedUp.txid.length - 8)}), but saving the wallet backup failed. Retry until it
-                    succeeds — do not delete or reinstall the app before then, or the change from this transfer can be lost.
+                    Your transfer WAS sent (txid {sentNotBackedUp.txid.substring(0, 8)}…{sentNotBackedUp.txid.substring(sentNotBackedUp.txid.length - 8)}), but saving the wallet backup failed. Retry
+                    until it succeeds — do not delete or reinstall the app before then, or the change from this transfer can be lost.
                   </ThemedText>
                   <Pressable style={styles.backButton} onPress={retryRgbBackup} disabled={isRetryingBackup}>
                     <ThemedText style={styles.backButtonText}>{isRetryingBackup ? 'Retrying backup…' : 'Retry backup'}</ThemedText>
