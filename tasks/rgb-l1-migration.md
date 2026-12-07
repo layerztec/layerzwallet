@@ -432,3 +432,28 @@ wallet17 on beta.45.
 - Maestro: the app's deep link scheme for tests is `layerzwallet://` (the
   `bitcoin://` scheme opens BlueWallet on this simulator); iOS asks to
   confirm the open.
+
+## 2026-12-07: rebase onto master (expo 58, RN 0.88), rgb-sdk-web beta.18, ext cloud backup
+
+- Branch rebased onto master `d11045c1`. The 55 commits made before the
+  October merge of master are one commit now (they could not be replayed
+  one by one without redoing that merge's conflict resolutions); the 31
+  later commits are kept. The resulting tree equals a plain merge of the old
+  branch with the new master. Old tip: local branch `rgb-l1-pre-rebase`.
+- Lockfiles regenerated. `expo-document-picker` moved to the SDK 58 line.
+  Four spots in RGB screens changed for the React hook lint rules that come
+  with expo 58 (no behaviour change intended).
+- Only new UTEXO release: `@utexo/rgb-sdk-web` 1.0.0-beta.18. Its default VSS
+  is the live dev server now, each network has its own store, and there are
+  static `inspectConsignment` / `validateConsignmentOffchain`.
+- Ext: cloud backup on for testnet (same dev server as mobile), mainnet off.
+- Found while turning it on, fixed in shared (affects mobile too): a wallet
+  created fresh was flagged "initialized" before any backup existed. An
+  empty wallet has no local data for the engine, so the next open asked the
+  server, found nothing and reported the backup as lost. The flag is now set
+  by the first successful backup, which init starts right after creation.
+- A backup that appears between the failed restore and the probe (second
+  device, or parallel e2e workers on one seed) is restored instead of
+  failing the init.
+- Not verified yet: iOS and Android builds on expo 58 / RN 0.88 with
+  rgb-sdk-rn beta.45.

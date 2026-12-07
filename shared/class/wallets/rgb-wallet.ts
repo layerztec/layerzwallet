@@ -174,7 +174,8 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    *      error / "not found"), we still don't trust that classification on
    *      its own — a confused server could report 404 for a transient
    *      database hiccup. We probe `vssBackupInfo` to confirm.
-   *      • Probe says exists → original error was real, rethrow.
+   *      • Probe says exists → uploaded in between by another device,
+   *        restore once more; a second failure is thrown as is.
    *      • Probe throws → server is genuinely unreachable, throw
    *        `RgbBackupServerUnreachableError` so the unlock flow can show a
    *        "try again later / skip RGB" UI instead of creating a ghost wallet.
@@ -195,6 +196,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     await this.loadBackupState();
 
     const params = { mnemonic: this.secret, network: this._sdkNetwork };
+    let createdFresh = false;
     try {
       this._sdkWallet = await this.adapter.restoreFromVss(params);
     } catch (e) {
@@ -206,10 +208,17 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       // dedicated probe before doing anything destructive. The probe creates
       // the candidate wallet itself; on success we keep it instead of
       // creating a second one.
-      this._sdkWallet = await this.acquireFreshWalletAfterProbe(e);
+      this._sdkWallet = await this.acquireFreshWalletAfterProbe();
+      createdFresh = true;
     }
 
-    await this.markRgbInitialized();
+    // "Initialized" means "a missing cloud backup is a red flag from now on".
+    // A wallet created just now has no backup yet, and an empty one looks to
+    // the engine exactly like a new install, so the next open would report
+    // its backup as lost. Upload first; the flag is set once that succeeds
+    // (every successful backup sets it).
+    if (createdFresh) void this.retryBackup();
+    else await this.markRgbInitialized();
 
     // Catch up on a backup an earlier session left undone (upload failed,
     // app killed mid-backup, or no cloud backup existed on that build yet).
@@ -252,10 +261,10 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    * disposing it on a probe-disagree is safe and non-destructive.
    *
    * Returns the kept wallet on success; throws `RgbBackupServerUnreachableError`,
-   * `RgbBackupLostError`, or the original restore error otherwise. See
+   * `RgbBackupLostError`, or the error of the second restore otherwise. See
    * tasks/ship-rgb.md.
    */
-  private async acquireFreshWalletAfterProbe(originalError: unknown): Promise<IRgbWallet> {
+  private async acquireFreshWalletAfterProbe(): Promise<IRgbWallet> {
     const candidate = await this.adapter.createWallet({ mnemonic: this.secret!, network: this._sdkNetwork });
 
     let info: Awaited<ReturnType<IRgbWallet['vssBackupInfo']>>;
@@ -281,10 +290,11 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     }
 
     if (info.backupExists) {
-      // Server says a backup is here, but `restoreFromVss` couldn't load it.
-      // That's a real, non-"missing" failure — surface the original error.
+      // A backup is there now although the restore just found none: another
+      // device with this seed uploaded one in between. Restore once more; a
+      // second failure is a real one and is surfaced as is.
       await disposeQuiet(candidate);
-      throw originalError;
+      return this.adapter.restoreFromVss({ mnemonic: this.secret!, network: this._sdkNetwork });
     }
 
     if (await this.hasInitializedBefore()) {
@@ -874,6 +884,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         this._lastBackupAt = Date.now();
         this._lastBackupError = null;
         await this.persistBackupState();
+        await this.markRgbInitialized();
         return true;
       } catch (e) {
         const kind = classifyBackupError(e);
@@ -914,6 +925,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         this._lastBackupAt = Date.now();
         this._lastBackupError = null;
         await this.persistBackupState();
+        await this.markRgbInitialized();
         return true;
       } catch (e) {
         const kind = classifyBackupError(e);

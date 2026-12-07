@@ -4,22 +4,10 @@ import { RgbLibWeb } from '@utexo/rgb-sdk-web';
 
 import { rgbBackupPassword } from '@shared/modules/rgb-backup-password';
 import { proxyRgbFacade } from '@shared/modules/rgb-facade-proxy';
-import { RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY } from '@shared/modules/rgb-testnet-endpoints';
+import { RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
 import type { IRgbAdapter, IRgbAdapterCreateParams, IRgbWallet, RgbNetwork } from '@shared/types/rgb-adapter';
 
 type Wallet = UTEXOWallet<RgbLibWeb>;
-
-/**
- * Cloud backup (VSS) server. `null` = off.
- *
- * The web engine supports VSS, but its built-in default
- * (`vss-server.utexo.com`) was retired together with the RLN stack (NXDOMAIN
- * since 2026-11) and UTEXO has not published a replacement yet. With VSS left
- * on, the first restore attempt fails on the network and the wallet never
- * opens — so it stays off until there is a server to point at. Set the URL
- * here and the real backup/restore paths below take over.
- */
-const RGB_VSS_URL: string | null = null;
 
 function vssUnavailableError(): Error {
   const e = new Error('Cloud backup is not available: no VSS server is configured for this build');
@@ -50,7 +38,16 @@ function adapt(wallet: Wallet, vssOn: boolean): IRgbWallet {
   });
 }
 
-const vssUrlFor = (params: IRgbAdapterCreateParams) => params.vssServerUrl ?? RGB_VSS_URL;
+/**
+ * Cloud backup (VSS) server. `null` = off.
+ *
+ * Testnet uses UTEXO's dev server (the default since rgb-sdk-web beta.18).
+ * Mainnet stays off until UTEXO runs a production server: the engine would
+ * otherwise fall back to that same dev server, which must not hold the only
+ * copy of real funds. A backup made by this engine is not readable by the
+ * mobile one and vice versa.
+ */
+const vssUrlFor = (params: IRgbAdapterCreateParams) => params.vssServerUrl ?? (params.network === 'testnet' ? RGB_TESTNET_VSS_URL : null);
 
 // The engine keeps its state in IndexedDB under <masterFingerprint>/<network>,
 // so wallets of different seeds don't collide and no per-seed path is needed.

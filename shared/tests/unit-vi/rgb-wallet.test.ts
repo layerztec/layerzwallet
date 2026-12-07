@@ -1083,11 +1083,10 @@ describe('RgbWallet', () => {
         expect(probeWallet.dispose).toHaveBeenCalled();
       });
 
-      it('rethrows the original restore error when probe says backup exists', async () => {
-        // The "missing" classifier was wrong: server says a backup is here,
-        // restoreFromVss just couldn't load it. Surface the original error so
-        // the user knows what actually went wrong instead of a misleading
-        // fresh wallet.
+      it('restores once more when probe says backup exists, and surfaces a second failure', async () => {
+        // A backup that shows up between the restore and the probe was
+        // uploaded by another device with this seed: restore again. If that
+        // fails too, the error is real — never a misleading fresh wallet.
         const probeWallet = {
           vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: true, backupRequired: false, serverVersion: 7 }),
           dispose: vi.fn().mockResolvedValue(undefined),
@@ -1102,6 +1101,8 @@ describe('RgbWallet', () => {
         const w = new RgbWallet(NETWORK_RGB_TESTNET);
         w.setSecret(MNEMONIC);
         await expect(w.init(makeMemoryStorage())).rejects.toBe(restoreErr);
+        expect(adapter.restoreFromVss).toHaveBeenCalledTimes(2);
+        expect(probeWallet.dispose).toHaveBeenCalledTimes(1);
       });
 
       it('throws RgbBackupLostError when device flag is set and probe says missing', async () => {
@@ -1130,6 +1131,7 @@ describe('RgbWallet', () => {
         // now reached only after probe confirmation.
         const freshWallet = {
           vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }),
+          vssBackup: vi.fn().mockResolvedValue(undefined),
           dispose: vi.fn().mockResolvedValue(undefined),
         } as unknown as IRgbWallet;
         const adapter: IRgbAdapter = {
@@ -1142,9 +1144,12 @@ describe('RgbWallet', () => {
         const w = new RgbWallet(NETWORK_RGB_TESTNET);
         w.setSecret(MNEMONIC);
         await w.init(storage);
-        // Flag was set after successful init — next time, a probe-missing
-        // would trigger RgbBackupLostError instead of silent fresh creation.
-        expect(storage._data[getRgbInitializedStorageKey(NETWORK_RGB_TESTNET)]).toBe('true');
+        // The flag is set once the first backup is on the server — from then
+        // on a probe-missing triggers RgbBackupLostError instead of silent
+        // fresh creation. Not earlier: an empty wallet without a backup looks
+        // like a new install on the next open.
+        await vi.waitFor(() => expect(storage._data[getRgbInitializedStorageKey(NETWORK_RGB_TESTNET)]).toBe('true'));
+        expect(freshWallet.vssBackup).toHaveBeenCalledTimes(1);
         // Fresh wallet was kept (not disposed) — caller will use it.
         expect(freshWallet.dispose).not.toHaveBeenCalled();
       });
@@ -1155,6 +1160,7 @@ describe('RgbWallet', () => {
         // a confirmed "no backup" answer — not as "server unreachable".
         const probeWallet = {
           vssBackupInfo: vi.fn().mockRejectedValue(Object.assign(new Error('VSS backup not found'), { statusCode: 404 })),
+          vssBackup: vi.fn().mockRejectedValue(new Error('network down')),
           dispose: vi.fn().mockResolvedValue(undefined),
         } as unknown as IRgbWallet;
         const adapter: IRgbAdapter = {
@@ -1167,7 +1173,11 @@ describe('RgbWallet', () => {
         const w = new RgbWallet(NETWORK_RGB_TESTNET);
         w.setSecret(MNEMONIC);
         await w.init(storage);
-        expect(storage._data[getRgbInitializedStorageKey(NETWORK_RGB_TESTNET)]).toBe('true');
+        // The first backup failed, so the flag stays unset: the next open of
+        // this still empty wallet must create it again, not report a lost backup.
+        await vi.waitFor(() => expect(probeWallet.vssBackup).toHaveBeenCalledTimes(1));
+        expect(w.getBackupStatus().lastBackupError).not.toBeNull();
+        expect(storage._data[getRgbInitializedStorageKey(NETWORK_RGB_TESTNET)]).toBeUndefined();
         // Candidate kept (not disposed) — caller will use it.
         expect(probeWallet.dispose).not.toHaveBeenCalled();
       });
