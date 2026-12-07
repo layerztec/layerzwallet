@@ -455,5 +455,12 @@ wallet17 on beta.45.
 - A backup that appears between the failed restore and the probe (second
   device, or parallel e2e workers on one seed) is restored instead of
   failing the init.
-- Not verified yet: iOS and Android builds on expo 58 / RN 0.88 with
-  rgb-sdk-rn beta.45.
+- UTEXO's `rgb-lib-swift` GitHub repository answers 404 since about this
+  date, and rgb-sdk-rn downloads its iOS bindings from a release there: a
+  clean install can no longer build iOS. Stopgap:
+  `mobile/scripts/ensure-rgb-lib-ios-bindings.js` keeps a per-machine copy in
+  `~/Library/Caches/layerzwallet/rgb-lib-ios/`. CI and machines that never
+  built the bindings stay broken until UTEXO publishes the release again.
+- iOS simulator build on expo 58 / RN 0.88 with rgb-sdk-rn beta.45: builds,
+  wallet17 opens on RGB testnet with its balance and history. Android not
+  rebuilt.
