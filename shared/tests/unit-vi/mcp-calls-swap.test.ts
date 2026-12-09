@@ -513,20 +513,21 @@ describe('MCP swap tools', () => {
   });
 
   // The same generic get_swap_quote / execute_swap tools must route a cross-chain provider
-  // (BTC → Citrea cBTC, like Atomiq) without any provider-specific MCP tool. This exercises the
-  // two behaviours that differ from the in-wallet Spark path: (1) the settle address is the
-  // wallet's own address on the *receive* network, and (2) execute_swap returns a non-`completed`
-  // status with the on-chain txid + tracking URL because the receive asset settles after confirmation.
+  // without any provider-specific MCP tool. This fixture pair is not in MCP_SWAP_ASSET_IDS; the
+  // handler is called directly. It exercises the two behaviours that differ from the in-wallet
+  // Spark path: (1) the settle address is the wallet's own address on the *receive* network, and
+  // (2) execute_swap returns a non-`completed` status with the on-chain txid + tracking URL
+  // because the receive asset settles after confirmation.
   describe('cross-chain swap routes through the generic tools', () => {
-    /** Minimal instant-swap provider for BTC → Citrea cBTC. Records the settle address it was staged with. */
+    /** Minimal instant-swap provider for a cross-chain pair. Records the settle address it was staged with. */
     function makeFakeCrossChainStack() {
       const pending = new Map<string, TransferExecution>();
       let lastSettleAddress: string | undefined;
       const service: ITransferService = {
-        name: 'FakeAtomiq',
+        name: 'FakeCrossChain',
         getSupportedPairs: () => [{ sendAssetId: 'native:bitcoin', receiveAssetId: 'native:citrea' }],
         getQuote: async (sendAsset, receiveAsset, sendAmount): Promise<TransferQuote> => ({
-          id: 'fakeatomiq-q1',
+          id: 'fakecrosschain-q1',
           sendAsset,
           receiveAsset,
           sendAmount,
@@ -536,13 +537,13 @@ describe('MCP swap tools', () => {
           rate: '1 BTC = 0.99 cBTC',
           estimatedTime: 1800,
           expiresAt: Math.floor(Date.now() / 1000) + 60,
-          serviceName: 'FakeAtomiq',
+          serviceName: 'FakeCrossChain',
         }),
         executeTransfer: async (quote, accountNumber, settleAddress): Promise<TransferExecution> => {
           lastSettleAddress = settleAddress;
           const exec: TransferExecution = {
             type: EXECUTION_INSTANT,
-            id: 'fakeatomiq-exec-1',
+            id: 'fakecrosschain-exec-1',
             status: 'pending',
             sendAmount: quote.sendAmount,
             receiveAmount: quote.receiveAmount,
@@ -552,7 +553,7 @@ describe('MCP swap tools', () => {
             createdAt: 0,
             updatedAt: 0,
             accountNumber,
-            serviceName: 'FakeAtomiq',
+            serviceName: 'FakeCrossChain',
           };
           pending.set(exec.id, exec);
           return exec;
@@ -602,7 +603,7 @@ describe('MCP swap tools', () => {
       // Fee has no feeBaseUnits from this provider, so it's derived from the human fee:
       // 0.00001 BTC × 10^8 = 1000 sats.
       expect(body.fee_base_units).toBe('1000');
-      expect(body.service).toBe('FakeAtomiq');
+      expect(body.service).toBe('FakeCrossChain');
     });
 
     it('execute_swap surfaces confirming status, deposit txid, recipient and tracking url', async () => {
@@ -628,7 +629,7 @@ describe('MCP swap tools', () => {
       expect(body.recipient_address).toBe('0xCitreaRecipient');
       expect(body.tracking_url).toBe('https://explorer.example/tx/btc-txid-abc');
       expect(body.note).toMatch(/not complete/i);
-      expect(body.service).toBe('FakeAtomiq');
+      expect(body.service).toBe('FakeCrossChain');
     });
   });
 });
