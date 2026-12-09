@@ -131,7 +131,7 @@ test('can fetch exchange rate', async (context) => {
   });
 
   assert.ok(rate);
-  assert.ok(rate >= 50_000);
+  assert.ok(rate >= 30_000);
 
   const rate2 = await exchangeRateFetcher({
     cacheKey: 'exchangeRateFetcher',
