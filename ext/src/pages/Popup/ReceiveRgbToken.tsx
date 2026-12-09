@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router';
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { buildRgbReceiveParams, RgbReceiveParams } from '@shared/modules/rgb-receive-params';
 import { formatBalance } from '@shared/modules/string-utils';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
@@ -18,7 +19,6 @@ import { Button, Input, Select, WideButton } from './DesignSystem';
 
 type ReceiveResult = {
   invoice: string;
-  type: 'blind' | 'witness';
   expirationTimestamp: number | null;
 };
 
@@ -38,7 +38,9 @@ const ReceiveRgbToken: React.FC = () => {
   const [knownAssets, setKnownAssets] = useState<CachedTokenInfo[]>([]);
   const [selectedAssetId, setSelectedAssetId] = useState<string>(ANY_ASSET);
   const [amountStr, setAmountStr] = useState<string>('');
-  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [showOptions, setShowOptions] = useState(false);
+  // Starts true: the screen opens straight into making a request.
+  const [isGenerating, setIsGenerating] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReceiveResult | null>(null);
   const [qrSrc, setQrSrc] = useState<string>('');
@@ -119,41 +121,59 @@ const ReceiveRgbToken: React.FC = () => {
     return () => URL.revokeObjectURL(url);
   }, [result]);
 
+  // Receive opens on a ready QR code: a request for any asset and any amount
+  // is made right away, and the options below it are only for narrowing it.
+  // Each request is single-use, so a new one is made on every visit.
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (startedRef.current || !isRgb) return;
+    startedRef.current = true;
+    // No cancel-on-cleanup here: the ref lets this run once, so a cleanup
+    // that dropped the result would leave the screen loading for good.
+    (async () => {
+      try {
+        const wallet = await BackgroundCaller.lazyInitWallet(network, accountNumber);
+        assert(wallet instanceof RgbWallet, 'Wallet is not an RgbWallet');
+        const r = await wallet.requestReceive({});
+        setResult({ invoice: r.invoice, expirationTimestamp: r.expirationTimestamp });
+      } catch (e: any) {
+        console.warn('requestReceive failed:', e);
+        setError(e?.message ?? 'Could not create a payment request');
+      } finally {
+        setIsGenerating(false);
+      }
+    })();
+  }, [network, accountNumber, isRgb]);
+
   if (!isRgb) {
     return (
       <div>
-        <ThemedText type="headline">Receive RGB Asset</ThemedText>
+        <ThemedText type="headline">Receive</ThemedText>
         <p style={{ color: '#ff8a8a' }}>Switch to an RGB network to receive assets.</p>
       </div>
     );
   }
 
-  const generate = async () => {
+  const generate = async (params: RgbReceiveParams) => {
     setError(null);
     setIsGenerating(true);
     try {
       const wallet = await BackgroundCaller.lazyInitWallet(network, accountNumber);
       assert(wallet instanceof RgbWallet, 'Wallet is not an RgbWallet');
-      // Empty amount = the sender decides (what a UTEXO Mint invoice needs).
-      const params: { assetId?: string; amount?: number } = {};
-      if (amountStr.trim()) {
-        const n = Number(amountStr);
-        if (!Number.isFinite(n) || n <= 0 || !Number.isSafeInteger(n)) {
-          setError('Amount must be a positive integer (in base units), or empty for any amount.');
-          setIsGenerating(false);
-          return;
-        }
-        params.amount = n;
-      }
-      if (selectedAssetId !== ANY_ASSET) params.assetId = selectedAssetId;
       const r = await wallet.requestReceive(params);
-      setResult({ invoice: r.invoice, type: r.type, expirationTimestamp: r.expirationTimestamp });
+      setResult({ invoice: r.invoice, expirationTimestamp: r.expirationTimestamp });
     } catch (e: any) {
       console.warn('requestReceive failed:', e);
-      setError(e?.message ?? 'Failed to generate invoice');
+      setError(e?.message ?? 'Could not create a payment request');
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const applyOptions = () => {
+    const built = buildRgbReceiveParams({ amount: amountStr, assetId: selectedAssetId === ANY_ASSET ? null : selectedAssetId, assets: knownAssets });
+    if ('error' in built) return setError(built.error);
+    void generate(built.params);
   };
 
   const copyInvoice = async () => {
@@ -168,7 +188,7 @@ const ReceiveRgbToken: React.FC = () => {
     const display = formatBalance(received.delta, received.decimals, 8);
     return (
       <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">Asset Received</ThemedText>
+        <ThemedText type="headline">Received</ThemedText>
         <div style={{ textAlign: 'center', padding: '20px' }}>
           <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
           <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
@@ -183,124 +203,124 @@ const ReceiveRgbToken: React.FC = () => {
     );
   }
 
-  // Generated invoice view.
-  if (result) {
-    return (
-      <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">RGB Invoice</ThemedText>
-        <div style={{ textAlign: 'center', marginTop: 8, marginBottom: 12 }}>
-          <span
+  const selectedAsset = selectedAssetId === ANY_ASSET ? (knownAssets.length === 1 ? knownAssets[0] : undefined) : knownAssets.find((asset) => asset.id === selectedAssetId);
+  const linkStyle: React.CSSProperties = {
+    background: 'none',
+    border: 'none',
+    color: 'rgba(255,255,255,0.85)',
+    textDecoration: 'underline',
+    cursor: 'pointer',
+    fontSize: 14,
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+  };
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <ThemedText type="headline">Receive</ThemedText>
+
+      <div
+        style={{
+          width: '200px',
+          height: '200px',
+          backgroundColor: '#e0e0e0',
+          margin: '12px auto 0',
+          borderRadius: '10px',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          color: '#555',
+        }}
+      >
+        {result && qrSrc ? <img src={qrSrc} alt="payment request qr" data-testid="ReceiveRgb.Qr" /> : isGenerating ? 'Preparing…' : null}
+      </div>
+
+      {result ? (
+        <>
+          <div
+            data-testid="ReceiveRgb.Invoice"
             style={{
-              display: 'inline-block',
-              padding: '4px 10px',
-              borderRadius: 999,
-              background: 'rgba(255,255,255,0.18)',
+              wordBreak: 'break-all',
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.18)',
+              borderRadius: 8,
+              padding: 10,
+              margin: '15px 0',
+              fontFamily: 'monospace',
+              fontSize: 11,
               color: 'white',
-              fontSize: 12,
-              fontWeight: 600,
             }}
           >
-            {result.type === 'blind' ? 'Private (blind)' : 'Witness invoice'}
-          </span>
-        </div>
+            {result.invoice}
+          </div>
 
-        <div
-          style={{
-            width: '200px',
-            height: '200px',
-            backgroundColor: '#e0e0e0',
-            margin: '0 auto',
-            borderRadius: '10px',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-          }}
-        >
-          {qrSrc && <img src={qrSrc} alt="invoice qr" />}
-        </div>
+          <Button onClick={copyInvoice} data-testid="ReceiveRgb.Copy" style={{ marginBottom: 10 }}>
+            <ClipboardCopy /> {copied ? 'Copied!' : 'Copy request'}
+          </Button>
 
-        <div
-          style={{
-            wordBreak: 'break-all',
-            background: 'rgba(255,255,255,0.08)',
-            border: '1px solid rgba(255,255,255,0.18)',
-            borderRadius: 8,
-            padding: 10,
-            margin: '15px 0',
-            fontFamily: 'monospace',
-            fontSize: 11,
-            color: 'white',
-          }}
-        >
-          {result.invoice}
-        </div>
-
-        <Button onClick={copyInvoice} data-testid="ReceiveRgb.Copy" style={{ marginBottom: 10 }}>
-          <ClipboardCopy /> {copied ? 'Copied!' : 'Copy invoice'}
-        </Button>
-
-        <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: '18px' }}>
-          {result.type === 'blind'
-            ? 'Share this invoice with the sender. Their payment will land on a UTXO known only to you.'
-            : 'No free allocation slot was available, so this invoice creates a fresh slot when paid. Slightly less private than a blind invoice.'}
-        </p>
-
-        <WideButton onClick={() => navigate('/')}>Done</WideButton>
-      </div>
-    );
-  }
-
-  // Form view.
-  return (
-    <div>
-      <ThemedText type="headline">Receive RGB Asset</ThemedText>
-      <div style={{ textAlign: 'left', marginTop: 16 }}>
-        <b>Asset</b>
-        <div style={{ marginBottom: 10 }}></div>
-        <Select value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} data-testid="ReceiveRgb.AssetSelect">
-          <option value={ANY_ASSET}>Any asset</option>
-          {knownAssets.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.symbol || a.name}
-            </option>
-          ))}
-        </Select>
-      </div>
-
-      <div style={{ textAlign: 'left', marginTop: 16 }}>
-        <b>Amount (base units)</b>
-        <div style={{ marginBottom: 10 }}></div>
-        <Input type="number" inputMode="numeric" placeholder="Any amount" value={amountStr} onChange={(e) => setAmountStr(e.target.value.replace(/[^0-9]/g, ''))} data-testid="ReceiveRgb.Amount" />
-      </div>
+          <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: '18px' }}>
+            Show this code to the sender or send them the request. It works for one payment
+            {result.expirationTimestamp ? ` and expires ${new Date(result.expirationTimestamp * 1000).toLocaleString()}` : ''}.
+          </p>
+        </>
+      ) : null}
 
       {error ? (
-        <div style={{ color: 'red', width: '100%', marginBottom: 15 }}>
+        <div style={{ color: 'red', width: '100%', margin: '15px 0' }} data-testid="ReceiveRgb.Error">
           <span style={{ fontSize: 16 }}>{error}</span>
         </div>
       ) : null}
 
-      <div style={{ marginTop: 24 }}>
-        <WideButton onClick={generate} disabled={isGenerating} data-testid="ReceiveRgb.Submit">
-          {isGenerating ? 'Generating…' : 'Generate Invoice'}
+      {!result && !isGenerating ? (
+        <WideButton onClick={() => generate({})} data-testid="ReceiveRgb.Retry">
+          Try again
         </WideButton>
-      </div>
+      ) : null}
+
+      {result && !showOptions ? (
+        <div style={{ textAlign: 'center', marginBottom: 12 }}>
+          <button onClick={() => setShowOptions(true)} style={linkStyle} data-testid="ReceiveRgb.Options">
+            Set amount
+          </button>
+        </div>
+      ) : null}
+
+      {result && showOptions ? (
+        <>
+          {knownAssets.length > 1 ? (
+            <div style={{ textAlign: 'left', marginTop: 16 }}>
+              <b>Asset</b>
+              <div style={{ marginBottom: 10 }}></div>
+              <Select value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} data-testid="ReceiveRgb.AssetSelect">
+                <option value={ANY_ASSET}>Any</option>
+                {knownAssets.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.symbol || a.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+
+          <div style={{ textAlign: 'left', marginTop: 16 }}>
+            <b>Amount{selectedAsset ? ` (${selectedAsset.symbol || selectedAsset.name})` : ''}</b>
+            <div style={{ marginBottom: 10 }}></div>
+            <Input type="text" inputMode="decimal" placeholder="Any amount" value={amountStr} onChange={(e) => setAmountStr(e.target.value.replace(/[^0-9.,]/g, ''))} data-testid="ReceiveRgb.Amount" />
+          </div>
+
+          <div style={{ margin: '16px 0' }}>
+            <WideButton onClick={applyOptions} disabled={isGenerating} data-testid="ReceiveRgb.Submit">
+              {isGenerating ? 'Updating…' : 'Update request'}
+            </WideButton>
+          </div>
+        </>
+      ) : null}
+
+      {result ? <WideButton onClick={() => navigate('/')}>Done</WideButton> : null}
 
       <div style={{ textAlign: 'center', marginTop: 16 }}>
-        <button
-          onClick={() => navigate('/receive')}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'rgba(255,255,255,0.85)',
-            textDecoration: 'underline',
-            cursor: 'pointer',
-            fontSize: 14,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-          }}
-          data-testid="ReceiveRgb.SatsLink"
-        >
+        <button onClick={() => navigate('/receive')} style={linkStyle} data-testid="ReceiveRgb.SatsLink">
           <ArrowDownRightIcon size={16} /> Receive sats instead
         </button>
       </div>

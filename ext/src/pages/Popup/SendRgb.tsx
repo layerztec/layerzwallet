@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
@@ -14,7 +15,7 @@ import { CachedTokenInfo } from '@shared/types/token-info';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button, HodlButton, Input, WideButton } from './DesignSystem';
+import { Button, HodlButton, Input, Select, WideButton } from './DesignSystem';
 
 enum Step {
   Init,
@@ -27,7 +28,13 @@ enum Step {
 type DecodedInvoiceState = {
   isInvoice: true;
   token: CachedTokenInfo;
-  amountBase: bigint; // amount in base units; carried by the invoice
+  amountBase: bigint; // amount in base units: the request's own, or typed by the user
+};
+
+// What a pasted request leaves open, for the user to fill in before Continue.
+type InvoiceGaps = {
+  amount: boolean;
+  assets: CachedTokenInfo[]; // empty when the request names its asset
 };
 
 type DecodedTaprootState = {
@@ -48,6 +55,8 @@ const SendRgb: React.FC = () => {
   const [step, setStep] = useState<Step>(Step.Init);
   const [txid, setTxid] = useState<string>('');
   const [vanillaSatBalance, setVanillaSatBalance] = useState<number | null>(null);
+  const [gaps, setGaps] = useState<InvoiceGaps | null>(null);
+  const [assetId, setAssetId] = useState<string>('');
   const decoded = useRef<DecodedInvoiceState | DecodedTaprootState | null>(null);
   const walletRef = useRef<RgbWallet | null>(null);
 
@@ -81,18 +90,35 @@ const SendRgb: React.FC = () => {
         assert(d, 'Could not decode invoice');
         await wallet.fetchTokenBalances();
         const tokens = wallet.getTokenBalances();
-        const matched = d.assetId ? tokens.find((t) => t.id === d.assetId) : undefined;
-        assert(matched, d.assetId ? `Asset ${d.assetId} not in your wallet` : 'Invoice has no asset id');
+        assert(!d.expirationTimestamp || d.expirationTimestamp * 1000 > Date.now(), 'This payment request has expired. Ask the receiver for a new one.');
+        assert(tokens.length, 'This wallet holds no assets to send.');
+        const requested = d.assetId ? tokens.find((t) => t.id === d.assetId) : undefined;
+        assert(!d.assetId || requested, 'This request asks for an asset this wallet does not hold.');
+        const hasAmount = typeof d.amount === 'number' && d.amount > 0;
 
-        // The invoice must carry an amount; otherwise we can't send a token
-        // without prompting the user for one. Mobile takes the same shortcut.
-        assert(typeof d.amount === 'number' && d.amount > 0, 'Invoice has no amount; cannot send.');
+        // A request may leave the asset, the amount or both to the sender
+        // (our own Receive screen makes such requests by default). Ask for
+        // what is missing, then come back here on the next Continue.
+        const matched = requested ?? (tokens.length === 1 ? tokens[0] : tokens.find((t) => t.id === assetId));
+        if (!matched || (!hasAmount && !amountStr.trim())) {
+          setGaps({ amount: !hasAmount, assets: d.assetId || tokens.length === 1 ? [] : tokens });
+          if (!matched) setAssetId(tokens[0].id);
+          setStep(Step.Init);
+          return;
+        }
 
-        decoded.current = {
-          isInvoice: true,
-          token: matched,
-          amountBase: BigInt(d.amount),
-        };
+        let amountBase: bigint;
+        if (hasAmount) {
+          amountBase = BigInt(d.amount!);
+        } else {
+          const typed = new BigNumber(amountStr.trim().replace(',', '.')).shiftedBy(matched.decimals);
+          assert(typed.isFinite() && typed.gt(0), 'Enter an amount above zero');
+          assert(typed.isInteger(), matched.decimals ? `This asset has at most ${matched.decimals} decimal places` : 'This asset has no decimal places');
+          amountBase = BigInt(typed.toFixed(0));
+        }
+        assert(new BigNumber(matched.balance ?? '0').gte(amountBase.toString()), `Not enough ${matched.symbol || matched.name}`);
+
+        decoded.current = { isInvoice: true, token: matched, amountBase };
       } else {
         // Taproot tBTC send — require an amount field from the user.
         const n = Number(amountStr);
@@ -163,6 +189,17 @@ const SendRgb: React.FC = () => {
   }
 
   const isInvoiceMode = looksLikeInvoice(recipient.trim());
+  const nativeTicker = getTickerByNetwork(network);
+  const cost = RgbWallet.estimateSendCost(network, recipient.trim());
+  const gapAsset = gaps ? (gaps.assets.length ? gaps.assets.find((t) => t.id === assetId) : undefined) : undefined;
+  const changeRecipient = (value: string) => {
+    setRecipient(value);
+    // A different request has different gaps; a typed amount belonged to the old one.
+    if (gaps) {
+      setGaps(null);
+      setAmountStr('');
+    }
+  };
 
   return (
     <div>
@@ -174,7 +211,7 @@ const SendRgb: React.FC = () => {
             <b>Recipient address or invoice</b>
             <div style={{ marginBottom: 10 }}></div>
             <div style={{ display: 'flex', alignItems: 'center' }}>
-              <Input data-testid="SendRgb.Recipient" type="text" placeholder="rgb:… or tb1p…" value={recipient} onChange={(e) => setRecipient(e.target.value)} />
+              <Input data-testid="SendRgb.Recipient" type="text" placeholder="rgb:… or tb1p…" value={recipient} onChange={(e) => changeRecipient(e.target.value)} />
               <Button
                 style={{
                   marginBottom: '10px',
@@ -193,13 +230,35 @@ const SendRgb: React.FC = () => {
                 }}
                 onClick={async () => {
                   const scanned = await scanQr();
-                  if (scanned) setRecipient(scanned);
+                  if (scanned) changeRecipient(scanned);
                 }}
               >
                 <Scan />
               </Button>
             </div>
           </div>
+
+          {isInvoiceMode && gaps?.assets.length ? (
+            <div style={{ textAlign: 'left' }}>
+              <b>Asset to send</b>
+              <div style={{ marginBottom: 10 }}></div>
+              <Select value={assetId} onChange={(e) => setAssetId(e.target.value)} data-testid="SendRgb.Asset">
+                {gaps.assets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.symbol || t.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+
+          {isInvoiceMode && gaps?.amount ? (
+            <div style={{ textAlign: 'left' }}>
+              <b>Amount{gapAsset ? ` (${gapAsset.symbol || gapAsset.name})` : ''}</b>
+              <div style={{ marginBottom: 10 }}></div>
+              <Input type="text" inputMode="decimal" placeholder="0.00" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} data-testid="SendRgb.InvoiceAmount" />
+            </div>
+          ) : null}
 
           {!isInvoiceMode && recipient.trim().length > 0 ? (
             <div style={{ textAlign: 'left' }}>
@@ -262,6 +321,9 @@ const SendRgb: React.FC = () => {
                 </div>
               </div>
             )}
+            <div style={{ marginTop: 8 }} data-testid="SendRgb.Fee">
+              <b>Network fee:</b> ≈ {formatBalance(String(cost.totalSats), 8, 8)} {nativeTicker}
+            </div>
           </div>
 
           <HodlButton onHold={broadcast} data-testid="SendRgb.Confirm">

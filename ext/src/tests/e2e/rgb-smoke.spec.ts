@@ -145,3 +145,38 @@ test('rgb cloud backup restores into an empty browser', async ({ page, extension
   expect(result.wiped).toBe(true);
   expect(result.info.backupExists).toBe(true);
 });
+
+// Receive opens on a ready payment request (no form to fill in first), and
+// Send accepts a request that leaves the amount to the sender instead of
+// refusing it. This wallet holds no assets, so the send stops at the asset
+// check: the point is that it gets past decoding the amount-less request.
+test('rgb receive opens on a ready request; send takes an amount-less one', async ({ page, extensionId }) => {
+  test.setTimeout(180_000);
+  await helperImportWallet(page, extensionId);
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+  await page.evaluate(async () => {
+    const stored = (await chrome.storage.local.get('STORAGE_KEY_SETTINGS')).STORAGE_KEY_SETTINGS;
+    const settings = { ...(stored ? JSON.parse(stored) : {}), showTestnets: 'ON' };
+    await chrome.storage.local.set({ STORAGE_KEY_SETTINGS: JSON.stringify(settings), STORAGE_SELECTED_NETWORK: 'rgb_testnet' });
+  });
+
+  // A hash-only navigation keeps the document, and with it the old network.
+  await page.goto(`chrome-extension://${extensionId}/popup.html#/receive-rgb-token`);
+  await page.reload();
+  const invoice = page.getByTestId('ReceiveRgb.Invoice');
+  await expect(invoice).toHaveText(/^rgb:/, { timeout: 120_000 });
+  await expect(page.getByTestId('ReceiveRgb.Qr')).toBeVisible();
+  const first = (await invoice.innerText()).trim();
+
+  // An amount needs an asset to take the precision from; this wallet has none.
+  await page.getByTestId('ReceiveRgb.Options').click();
+  await page.getByTestId('ReceiveRgb.Amount').fill('1.5');
+  await page.getByTestId('ReceiveRgb.Submit').click();
+  await expect(page.getByTestId('ReceiveRgb.Error')).toHaveText('Choose the asset first to set an amount.');
+  await expect(invoice).toHaveText(first);
+
+  await page.goto(`chrome-extension://${extensionId}/popup.html#/send-rgb`);
+  await page.getByTestId('SendRgb.Recipient').fill(first);
+  await page.getByTestId('SendRgb.Continue').click();
+  await expect(page.locator('body')).toContainText('This wallet holds no assets to send.', { timeout: 60_000 });
+});

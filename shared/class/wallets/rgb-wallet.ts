@@ -122,6 +122,14 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
   private static readonly UTXO_PREPARE_TARGET = 5;
   private static readonly UTXO_PREPARE_SIZE_SATS = 1_000;
   private static readonly UTXO_PREPARE_FEE_GATE_SAT_VB = 3; // mainnet only
+  // Sizes for `estimateSendCost`, all taproot. Asset transfer: two inputs (the
+  // asset's UTXO and one for the fee), the commitment output, asset change,
+  // BTC change and, for a witness request, the recipient's output. Plain BTC
+  // send: one input, two outputs.
+  private static readonly ASSET_TRANSFER_VBYTES = 300;
+  private static readonly BTC_SEND_VBYTES = 155;
+  // rgb-lib's default for the output a witness transfer creates for the receiver.
+  private static readonly WITNESS_OUTPUT_SATS = 1000;
   private _preparingWallet = false;
   /** Timer id for the deferred `prepareWallet` kick-off. Cleared in
    *  `dispose()` so a logout / network switch within the prep delay can't
@@ -830,7 +838,28 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
   }
 
   private async defaultFeeRate(): Promise<number> {
-    return this._sdkNetwork === 'testnet' ? 1 : 5;
+    return RgbWallet.feeRateFor(this._network);
+  }
+
+  /** sat/vB every operation of this wallet pays; fixed until fee selection exists. */
+  static feeRateFor(network: Networks): number {
+    return network === NETWORK_RGB_TESTNET ? 1 : 5;
+  }
+
+  /**
+   * What a send will cost in BTC, for the confirm screen. An estimate: the
+   * engine builds and signs the transaction in one call, and its "begin" form
+   * reserves inputs, so there is nothing to ask for an exact fee up front.
+   * The fee rate is the one the send really uses; the size is a typical one.
+   *
+   * A witness request ("wvout") makes the sender fund the output the asset
+   * lands on, so that amount leaves this wallet too and is part of the cost.
+   */
+  static estimateSendCost(network: Networks, to: string): { feeSats: number; witnessOutputSats: number; totalSats: number } {
+    const isAssetTransfer = to.startsWith('rgb:') || to.startsWith('utxob:');
+    const witnessOutputSats = isAssetTransfer && to.includes('wvout:') ? RgbWallet.WITNESS_OUTPUT_SATS : 0;
+    const feeSats = RgbWallet.feeRateFor(network) * (isAssetTransfer ? RgbWallet.ASSET_TRANSFER_VBYTES : RgbWallet.BTC_SEND_VBYTES);
+    return { feeSats, witnessOutputSats, totalSats: feeSats + witnessOutputSats };
   }
 
   /**

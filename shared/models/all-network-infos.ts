@@ -194,7 +194,8 @@ export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
     explorerUrl: 'https://layerz.mempool.space',
     rpcUrl: '',
     knowMoreUrl: 'https://rgb.tech',
-    isTestnet: true,
+    // Mainnet. Hidden by RGB_MAINNET_ENABLED, not by posing as a testnet.
+    isTestnet: false,
     isEVM: false,
     sortIndex: 25,
   },
@@ -203,7 +204,7 @@ export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
     displayName: 'RGB Testnet',
     ticker: 'tBTC',
     decimals: 8,
-    explorerUrl: 'https://mempool.space/testnet',
+    explorerUrl: 'https://mempool.space/signet',
     rpcUrl: '',
     knowMoreUrl: 'https://rgb.tech',
     isTestnet: true,

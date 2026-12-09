@@ -190,7 +190,10 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
 
   // For Liquid, get fee from prepare result
   const liquidFee = liquidPrepareResult?.feesSat ?? 0;
-  const feeToUse = isLiquid ? liquidFee : actualFee;
+  // RGB has no prepared transaction to read a fee from: the engine builds,
+  // signs and broadcasts in one call. Show an estimate, marked as one.
+  const isRgb = network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
+  const feeToUse = isRgb ? RgbWallet.estimateSendCost(network, address).totalSats : isLiquid ? liquidFee : actualFee;
 
   const feeInNative = formatBalance(String(feeToUse), networkDecimals, 8);
   const feeInNativeUnits = BigNumber(feeToUse).dividedBy(new BigNumber(10).pow(networkDecimals));
@@ -426,7 +429,8 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
                       <View style={styles.detailRow}>
                         <ThemedText style={styles.detailLabel}>Network Fee</ThemedText>
                         <View style={styles.detailValueContainer}>
-                          <ThemedText style={styles.detailValue}>
+                          <ThemedText style={styles.detailValue} testID="send-confirm-fee">
+                            {isRgb ? '≈ ' : ''}
                             {feeInNative} {nativeTicker}
                           </ThemedText>
                           {usdFee && <ThemedText style={styles.detailUsd}>{usdFee}</ThemedText>}

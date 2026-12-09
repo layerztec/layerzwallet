@@ -82,6 +82,9 @@ const SendAddress: React.FC = () => {
           if (!decoded) {
             throw new Error('Could not decode this RGB invoice. Check it and try again.');
           }
+          if (decoded.expirationTimestamp && decoded.expirationTimestamp * 1000 < Date.now()) {
+            throw new Error('This payment request has expired. Ask the receiver for a new one.');
+          }
           let matchedToken = decoded.assetId ? tokenList?.find((t) => t.id === decoded.assetId) : undefined;
           if (decoded.assetId && !matchedToken) {
             throw new Error(tokenList?.length ? 'This invoice requests an asset this wallet does not hold.' : 'Token list is still loading — try again in a moment.');
@@ -107,11 +110,11 @@ const SendAddress: React.FC = () => {
             return;
           }
           if (matchedToken) {
-            // Asset resolved but the invoice carries no amount. We have no
-            // on-chain token amount screen yet; both our Receive screen and
-            // the faucet always embed an amount, so require one instead of
-            // silently routing to the BTC path.
-            throw new Error('This invoice has no amount. Ask the receiver to generate an invoice with an amount.');
+            // The request leaves the amount to the sender (our own Receive
+            // screen makes these by default): ask for it. The token is set,
+            // so the amount screen works in that token's units.
+            router.push('/send/send-amount-acc');
+            return;
           }
         }
       }

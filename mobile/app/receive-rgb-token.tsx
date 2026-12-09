@@ -16,12 +16,12 @@ import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { buildRgbReceiveParams, RgbReceiveParams } from '@shared/modules/rgb-receive-params';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 
 type ReceiveResult = {
   invoice: string;
-  type: 'blind' | 'witness';
   expirationTimestamp: number | null;
 };
 
@@ -36,7 +36,9 @@ export default function ReceiveRgbTokenScreen() {
   const [selectedAssetId, setSelectedAssetId] = useState<string>(ANY_ASSET);
   const [amountStr, setAmountStr] = useState('');
 
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  // Starts true: the screen opens straight into making a request.
+  const [isGenerating, setIsGenerating] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ReceiveResult | null>(null);
   const [isCopied, setIsCopied] = useState(false);
@@ -108,11 +110,35 @@ export default function ReceiveRgbTokenScreen() {
     };
   }, [result, network, accountNumber]);
 
+  // Receive opens on a ready QR code: a request for any asset and any amount
+  // is made right away, and the options below it are only for narrowing it.
+  // Each request is single-use, so a new one is made on every visit.
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (startedRef.current || (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET)) return;
+    startedRef.current = true;
+    // No cancel-on-cleanup here: the ref lets this run once, so a cleanup
+    // that dropped the result would leave the screen loading for good.
+    (async () => {
+      try {
+        const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
+        if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
+        const r = await wallet.requestReceive({});
+        setResult({ invoice: r.invoice, expirationTimestamp: r.expirationTimestamp });
+      } catch (e: any) {
+        console.warn('requestReceive failed:', e);
+        setError(e?.message ?? 'Could not create a payment request');
+      } finally {
+        setIsGenerating(false);
+      }
+    })();
+  }, [network, accountNumber]);
+
   if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) {
     return (
       <RadialGradientScreen network={network}>
         <Stack.Screen options={{ headerShown: false }} />
-        <ScreenHeader title="Receive RGB Asset" />
+        <ScreenHeader title="Receive" />
         <View style={styles.body}>
           <ThemedText style={styles.error}>Switch to an RGB network to receive assets.</ThemedText>
         </View>
@@ -120,34 +146,26 @@ export default function ReceiveRgbTokenScreen() {
     );
   }
 
-  const generate = async () => {
+  const generate = async (params: RgbReceiveParams) => {
     setError(null);
     setIsGenerating(true);
     try {
       const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
       if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
-
-      // Empty amount = the sender decides (what a UTEXO Mint invoice needs).
-      const params: { assetId?: string; amount?: number } = {};
-      if (amountStr.trim()) {
-        const n = Number(amountStr);
-        if (!Number.isFinite(n) || n <= 0 || !Number.isSafeInteger(n)) {
-          setError('Amount must be a positive integer (in base units), or empty for any amount.');
-          setIsGenerating(false);
-          return;
-        }
-        params.amount = n;
-      }
-      if (selectedAssetId !== ANY_ASSET) params.assetId = selectedAssetId;
-
       const r = await wallet.requestReceive(params);
-      setResult({ invoice: r.invoice, type: r.type, expirationTimestamp: r.expirationTimestamp });
+      setResult({ invoice: r.invoice, expirationTimestamp: r.expirationTimestamp });
     } catch (e: any) {
       console.warn('requestReceive failed:', e);
-      setError(e?.message ?? 'Failed to generate invoice');
+      setError(e?.message ?? 'Could not create a payment request');
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const applyOptions = () => {
+    const built = buildRgbReceiveParams({ amount: amountStr, assetId: selectedAssetId === ANY_ASSET ? null : selectedAssetId, assets: knownAssets });
+    if ('error' in built) return setError(built.error);
+    void generate(built.params);
   };
 
   const copyInvoice = async () => {
@@ -173,7 +191,7 @@ export default function ReceiveRgbTokenScreen() {
     return (
       <RadialGradientScreen network={network}>
         <Stack.Screen options={{ headerShown: false }} />
-        <ScreenHeader title="Asset Received" />
+        <ScreenHeader title="Received" />
         <View style={styles.body}>
           <View style={styles.successCard}>
             <Ionicons name="checkmark-circle" size={64} color="#4CAF50" style={styles.successIcon} />
@@ -188,82 +206,86 @@ export default function ReceiveRgbTokenScreen() {
     );
   }
 
-  // Generated invoice view.
-  if (result) {
-    return (
-      <RadialGradientScreen network={network}>
-        <Stack.Screen options={{ headerShown: false }} />
-        <ScreenHeader title="RGB Invoice" />
-        <ScrollView contentContainerStyle={styles.body}>
-          <View style={styles.typeBadgeRow}>
-            <View style={styles.typeBadge}>
-              <ThemedText style={styles.typeBadgeText}>{result.type === 'blind' ? 'Private (blind)' : 'Witness invoice'}</ThemedText>
-            </View>
-            {result.expirationTimestamp ? <ThemedText style={styles.expiryText}>Expires {formatExpiry(result.expirationTimestamp)}</ThemedText> : null}
-          </View>
+  const selectedAsset = selectedAssetId === ANY_ASSET ? (knownAssets.length === 1 ? knownAssets[0] : undefined) : knownAssets.find((asset) => asset.id === selectedAssetId);
 
-          <View style={styles.qrContainer}>
-            <QRCode value={result.invoice} size={280} backgroundColor="#ffffff" color="black" />
-          </View>
-
-          <Pressable onPress={copyInvoice} style={styles.invoicePressable}>
-            <ThemedText style={styles.invoiceText} selectable>
-              {result.invoice}
-            </ThemedText>
-            <ThemedText style={styles.copyHint}>{isCopied ? 'Copied ✓' : 'Tap to copy'}</ThemedText>
-          </Pressable>
-
-          <ThemedText style={styles.helpText}>
-            {result.type === 'blind'
-              ? 'Share this invoice with the sender. Their payment will land on a UTXO known only to you.'
-              : 'No free allocation slot was available, so this invoice creates a fresh slot when paid. Slightly less private than a blind invoice.'}
-          </ThemedText>
-
-          <View style={styles.buttonStack}>
-            <Button title="Share" variant="lighter" onPress={shareInvoice} />
-            <Button title="Done" onPress={() => router.back()} />
-          </View>
-        </ScrollView>
-      </RadialGradientScreen>
-    );
-  }
-
-  // Form view.
   return (
     <RadialGradientScreen network={network}>
       <Stack.Screen options={{ headerShown: false }} />
-      <ScreenHeader title="Receive RGB Asset" />
+      <ScreenHeader title="Receive" />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <ThemedText style={styles.label}>Asset</ThemedText>
-          <View style={styles.assetChips}>
-            <AssetChip label="Any asset" selected={selectedAssetId === ANY_ASSET} onPress={() => setSelectedAssetId(ANY_ASSET)} testID="ReceiveRgb.AssetAny" />
-            {knownAssets.map((a) => (
-              <AssetChip key={a.id} label={a.symbol || a.name} selected={selectedAssetId === a.id} onPress={() => setSelectedAssetId(a.id)} testID={`ReceiveRgb.Asset.${a.id}`} />
-            ))}
-          </View>
+          {result ? (
+            <>
+              <View style={styles.qrContainer}>
+                <QRCode value={result.invoice} size={280} backgroundColor="#ffffff" color="black" />
+              </View>
 
-          <ThemedText style={[styles.label, styles.spaced]}>Amount (base units)</ThemedText>
-          <TextInput
-            style={styles.input}
-            value={amountStr}
-            onChangeText={(t) => setAmountStr(t.replace(/[^0-9]/g, ''))}
-            placeholder="Any amount"
-            placeholderTextColor="rgba(255,255,255,0.4)"
-            keyboardType="number-pad"
-            testID="ReceiveRgb.Amount"
-          />
+              <Pressable onPress={copyInvoice} style={styles.invoicePressable} testID="ReceiveRgb.Invoice">
+                <ThemedText style={styles.invoiceText} numberOfLines={2} ellipsizeMode="middle">
+                  {result.invoice}
+                </ThemedText>
+                <ThemedText style={styles.copyHint}>{isCopied ? 'Copied ✓' : 'Tap to copy'}</ThemedText>
+              </Pressable>
 
-          {error && <ThemedText style={[styles.error, styles.spaced]}>{error}</ThemedText>}
+              <ThemedText style={styles.helpText}>
+                Show this code to the sender or share the request. It works for one payment{result.expirationTimestamp ? ` and expires ${formatExpiry(result.expirationTimestamp)}` : ''}.
+              </ThemedText>
+            </>
+          ) : isGenerating ? (
+            <View style={styles.qrPlaceholder}>
+              <ActivityIndicator color="rgba(255,255,255,0.7)" />
+              <ThemedText style={styles.helpText}>Preparing your payment request…</ThemedText>
+            </View>
+          ) : null}
+
+          {error && (
+            <ThemedText style={[styles.error, styles.spaced]} testID="ReceiveRgb.Error">
+              {error}
+            </ThemedText>
+          )}
 
           <View style={styles.buttonStack}>
-            <Button title="Generate Invoice" onPress={generate} loading={isGenerating} disabled={isGenerating} testID="ReceiveRgb.Submit" />
+            {result ? <Button title="Share" variant="lighter" onPress={shareInvoice} testID="ReceiveRgb.Share" /> : null}
+            {!result && !isGenerating ? <Button title="Try again" onPress={() => generate({})} testID="ReceiveRgb.Retry" /> : null}
+            {result && !showOptions ? <Button title="Set amount" variant="lighter" onPress={() => setShowOptions(true)} testID="ReceiveRgb.Options" /> : null}
           </View>
-          {isGenerating && (
-            <View style={styles.inlineLoader}>
-              <ActivityIndicator color="rgba(255,255,255,0.7)" />
+
+          {result && showOptions ? (
+            <View style={styles.spaced}>
+              {knownAssets.length > 1 ? (
+                <>
+                  <ThemedText style={styles.label}>Asset</ThemedText>
+                  <View style={styles.assetChips}>
+                    <AssetChip label="Any" selected={selectedAssetId === ANY_ASSET} onPress={() => setSelectedAssetId(ANY_ASSET)} testID="ReceiveRgb.AssetAny" />
+                    {knownAssets.map((a) => (
+                      <AssetChip key={a.id} label={a.symbol || a.name} selected={selectedAssetId === a.id} onPress={() => setSelectedAssetId(a.id)} testID={`ReceiveRgb.Asset.${a.id}`} />
+                    ))}
+                  </View>
+                </>
+              ) : null}
+
+              <ThemedText style={[styles.label, styles.spaced]}>Amount{selectedAsset ? ` (${selectedAsset.symbol || selectedAsset.name})` : ''}</ThemedText>
+              <TextInput
+                style={styles.input}
+                value={amountStr}
+                onChangeText={(t) => setAmountStr(t.replace(/[^0-9.,]/g, ''))}
+                placeholder="Any amount"
+                placeholderTextColor="rgba(255,255,255,0.4)"
+                keyboardType="decimal-pad"
+                testID="ReceiveRgb.Amount"
+              />
+
+              <View style={styles.buttonStack}>
+                <Button title="Update request" onPress={applyOptions} loading={isGenerating} disabled={isGenerating} testID="ReceiveRgb.Submit" />
+              </View>
             </View>
-          )}
+          ) : null}
+
+          {result ? (
+            <View style={styles.buttonStack}>
+              <Button title="Done" onPress={() => router.back()} testID="ReceiveRgb.Done" />
+            </View>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </RadialGradientScreen>
@@ -327,10 +349,6 @@ const styles = StyleSheet.create({
     marginTop: 32,
     gap: 12,
   },
-  inlineLoader: {
-    marginTop: 16,
-    alignItems: 'center',
-  },
   assetChips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -356,26 +374,10 @@ const styles = StyleSheet.create({
     color: 'white',
     fontWeight: '600',
   },
-  typeBadgeRow: {
-    flexDirection: 'row',
+  qrPlaceholder: {
+    height: 312,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  typeBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-  },
-  typeBadgeText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  expiryText: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 12,
+    justifyContent: 'center',
   },
   qrContainer: {
     backgroundColor: '#fff',
