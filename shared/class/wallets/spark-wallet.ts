@@ -309,17 +309,40 @@ export class SparkWallet extends ArkWallet implements InterfaceLightningWallet, 
       offset += 100;
     }
 
+    const ownIdentityPublicKey = await this._sdkWallet.getIdentityPublicKey();
+
     const commonTransactions: CommonTransaction[] = [];
     for (const transfer of transfers) {
       const timestamp = Math.floor((transfer.updatedTime ?? transfer.createdTime)!.getTime() / 1000);
-      const status = transfer.status === 'TRANSFER_STATUS_COMPLETED' ? 'confirmed' : 'pending';
-      const direction = transfer.transferDirection === 'OUTGOING' ? 'send' : 'receive';
+      const receivers = transfer.receivers ?? [];
+      const sent = transfer.valueSentByWallet || 0;
+      const received = transfer.valueReceivedByWallet || 0;
 
-      // Determine counterparty address, use identity public key to get the address
+      // A transfer can have several senders and receivers, and this wallet can be on both sides (a send with change).
+      // `transferDirection` is INCOMING whenever this wallet is among the receivers, so a send with change is netted.
+      const isNetted = sent > 0 && received > 0 && sent !== received;
+      const direction = (isNetted ? sent > received : transfer.transferDirection === 'OUTGOING') ? 'send' : 'receive';
+      // Per-wallet values are zero when the operator returned no sender/receiver edges; `totalValue` is this wallet's then.
+      const amount = isNetted ? Math.abs(sent - received) : (direction === 'send' ? sent : received) || transfer.totalValue;
+
+      // `status` completes only once every receiver claimed. With several receivers an incoming transfer is settled for
+      // this wallet as soon as all of its own receiver legs are.
+      const ownReceiverLegs = receivers.filter((receiver) => receiver.identityPublicKey === ownIdentityPublicKey);
+      const ownLegsCompleted =
+        direction === 'receive' && receivers.length > 1 && ownReceiverLegs.length > 0 && ownReceiverLegs.every((receiver) => receiver.status === 'TRANSFER_RECEIVER_STATUS_COMPLETED');
+      const status = transfer.status === 'TRANSFER_STATUS_COMPLETED' || ownLegsCompleted ? 'confirmed' : 'pending';
+
+      // Determine counterparty address, use identity public key to get the address. Prefer a participant on the other
+      // side that is not this wallet.
+      const otherSideIdentityPublicKeys = (
+        direction === 'send'
+          ? [...receivers.map((receiver) => receiver.identityPublicKey), transfer.receiverIdentityPublicKey]
+          : [...(transfer.senders ?? []).map((sender) => sender.identityPublicKey), transfer.senderIdentityPublicKey]
+      ).filter(Boolean);
+      const counterpartyIdentityPublicKey = otherSideIdentityPublicKeys.find((key) => key !== ownIdentityPublicKey) ?? otherSideIdentityPublicKeys[0];
+
       let counterparty: string | undefined;
-      if (transfer.senderIdentityPublicKey && transfer.receiverIdentityPublicKey) {
-        const counterpartyIdentityPublicKey = direction === 'send' ? transfer.receiverIdentityPublicKey : transfer.senderIdentityPublicKey;
-
+      if (counterpartyIdentityPublicKey) {
         try {
           counterparty = encodeSparkAddress({
             identityPublicKey: counterpartyIdentityPublicKey,
@@ -336,7 +359,7 @@ export class SparkWallet extends ArkWallet implements InterfaceLightningWallet, 
       commonTransactions.push({
         network: NETWORK_SPARK,
         txid: transfer.id,
-        amount: transfer.totalValue,
+        amount,
         timestamp,
         status,
         direction,
@@ -349,7 +372,6 @@ export class SparkWallet extends ArkWallet implements InterfaceLightningWallet, 
     const startTokensFetch = Date.now();
 
     const ownSparkAddress = await this._sdkWallet.getSparkAddress();
-    const ownIdentityPublicKey = await this._sdkWallet.getIdentityPublicKey();
     const tokenTransactions: WalletTokenTransaction[] = [];
     let cursor: string | undefined;
 

@@ -194,6 +194,166 @@ describe('Spark Wallet', () => {
     assert.deepEqual(previousTransactionsMock.mock.calls[0], [['11', '22']]);
   });
 
+  describe('getCommonTransactions transfer mapping', () => {
+    const receiver = (identityPublicKey: string, amountSats: number, completed: boolean) => ({
+      id: `r-${identityPublicKey.slice(-4)}-${amountSats}`,
+      identityPublicKey,
+      amountSats,
+      status: completed ? 'TRANSFER_RECEIVER_STATUS_COMPLETED' : 'TRANSFER_RECEIVER_STATUS_KEY_TWEAKED',
+    });
+    const sender = (identityPublicKey: string) => ({ id: `s-${identityPublicKey.slice(-4)}`, identityPublicKey });
+
+    const mapTransfer = async (transfer: Record<string, unknown>) => {
+      const wallet = new SparkWallet();
+      (wallet as any)._storage = storageMock;
+      (wallet as any)._sdkWallet = {
+        getTransfers: vi
+          .fn()
+          .mockResolvedValueOnce({ transfers: [{ id: 'tx', createdTime: new Date('2025-08-21T09:00:00.000Z'), updatedTime: new Date('2025-08-21T09:01:00.000Z'), ...transfer }] })
+          .mockResolvedValue({ transfers: [] }),
+        getSparkAddress: vi.fn().mockResolvedValue(ownSparkAddress),
+        getIdentityPublicKey: vi.fn().mockResolvedValue(ownIdentityPublicKey),
+        queryTokenTransactionsWithFilters: vi.fn().mockResolvedValue({ tokenTransactionsWithStatus: [], pageResponse: undefined }),
+        queryTokenTransactionsByTxHashes: vi.fn().mockResolvedValue({ tokenTransactionsWithStatus: [] }),
+      };
+      const [{ amount, status, direction, counterparty }] = await wallet.getCommonTransactions();
+      return { amount, status, direction, counterparty };
+    };
+
+    it('shows own share and own settled leg of a multi-receiver incoming transfer', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_SENDER_KEY_TWEAKED',
+        totalValue: 1000,
+        valueReceivedByWallet: 300,
+        valueSentByWallet: 0,
+        senderIdentityPublicKey: inboundIdentityPublicKey,
+        receiverIdentityPublicKey: outboundIdentityPublicKey,
+        senders: [sender(inboundIdentityPublicKey)],
+        receivers: [receiver(ownIdentityPublicKey, 300, true), receiver(outboundIdentityPublicKey, 700, false)],
+      });
+      assert.deepEqual(result, { amount: 300, status: 'confirmed', direction: 'receive', counterparty: inboundSparkAddress });
+    });
+
+    it('confirms a multi-receiver incoming transfer once the whole transfer completed', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_COMPLETED',
+        totalValue: 1000,
+        valueReceivedByWallet: 300,
+        valueSentByWallet: 0,
+        senderIdentityPublicKey: inboundIdentityPublicKey,
+        receiverIdentityPublicKey: outboundIdentityPublicKey,
+        senders: [sender(inboundIdentityPublicKey)],
+        receivers: [receiver(ownIdentityPublicKey, 300, false), receiver(outboundIdentityPublicKey, 700, true)],
+      });
+      assert.deepEqual(result, { amount: 300, status: 'confirmed', direction: 'receive', counterparty: inboundSparkAddress });
+    });
+
+    it('keeps a multi-receiver incoming transfer pending until every own leg settled', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_SENDER_KEY_TWEAKED',
+        totalValue: 1000,
+        valueReceivedByWallet: 500,
+        valueSentByWallet: 0,
+        senderIdentityPublicKey: inboundIdentityPublicKey,
+        receiverIdentityPublicKey: ownIdentityPublicKey,
+        senders: [sender(inboundIdentityPublicKey)],
+        receivers: [receiver(ownIdentityPublicKey, 300, true), receiver(ownIdentityPublicKey, 200, false), receiver(outboundIdentityPublicKey, 500, true)],
+      });
+      assert.deepEqual(result, { amount: 500, status: 'pending', direction: 'receive', counterparty: inboundSparkAddress });
+    });
+
+    it('follows the transfer status when this wallet is the only receiver', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_SENDER_KEY_TWEAKED',
+        totalValue: 300,
+        valueReceivedByWallet: 300,
+        valueSentByWallet: 0,
+        senderIdentityPublicKey: inboundIdentityPublicKey,
+        receiverIdentityPublicKey: ownIdentityPublicKey,
+        senders: [sender(inboundIdentityPublicKey)],
+        receivers: [receiver(ownIdentityPublicKey, 300, true)],
+      });
+      assert.deepEqual(result, { amount: 300, status: 'pending', direction: 'receive', counterparty: inboundSparkAddress });
+    });
+
+    it('shows own share of a multi-sender outgoing transfer', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'OUTGOING',
+        status: 'TRANSFER_STATUS_COMPLETED',
+        totalValue: 1000,
+        valueReceivedByWallet: 0,
+        valueSentByWallet: 400,
+        senderIdentityPublicKey: inboundIdentityPublicKey,
+        receiverIdentityPublicKey: outboundIdentityPublicKey,
+        senders: [sender(inboundIdentityPublicKey), sender(ownIdentityPublicKey)],
+        receivers: [receiver(outboundIdentityPublicKey, 1000, true)],
+      });
+      assert.deepEqual(result, { amount: 400, status: 'confirmed', direction: 'send', counterparty: outboundSparkAddress });
+    });
+
+    it('shows a send with change back to this wallet as a net send that follows the transfer status', async () => {
+      const result = await mapTransfer({
+        // the SDK reports INCOMING whenever this wallet is among the receivers
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_SENDER_KEY_TWEAKED',
+        totalValue: 1000,
+        valueReceivedByWallet: 400,
+        valueSentByWallet: 1000,
+        senderIdentityPublicKey: ownIdentityPublicKey,
+        // the legacy field names the change leg
+        receiverIdentityPublicKey: ownIdentityPublicKey,
+        senders: [sender(ownIdentityPublicKey)],
+        receivers: [receiver(ownIdentityPublicKey, 400, true), receiver(outboundIdentityPublicKey, 600, false)],
+      });
+      assert.deepEqual(result, { amount: 600, status: 'pending', direction: 'send', counterparty: outboundSparkAddress });
+    });
+
+    it('shows a transfer to this wallet itself as a receive of the full amount', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_COMPLETED',
+        totalValue: 300,
+        valueReceivedByWallet: 300,
+        valueSentByWallet: 300,
+        senderIdentityPublicKey: ownIdentityPublicKey,
+        receiverIdentityPublicKey: ownIdentityPublicKey,
+        senders: [sender(ownIdentityPublicKey)],
+        receivers: [receiver(ownIdentityPublicKey, 300, true)],
+      });
+      assert.deepEqual(result, { amount: 300, status: 'confirmed', direction: 'receive', counterparty: ownSparkAddress });
+    });
+
+    it('falls back to totalValue for an incoming transfer without sender and receiver edges', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'INCOMING',
+        status: 'TRANSFER_STATUS_COMPLETED',
+        totalValue: 300,
+        valueReceivedByWallet: 0,
+        valueSentByWallet: 0,
+        senderIdentityPublicKey: inboundIdentityPublicKey,
+        receiverIdentityPublicKey: ownIdentityPublicKey,
+      });
+      assert.deepEqual(result, { amount: 300, status: 'confirmed', direction: 'receive', counterparty: inboundSparkAddress });
+    });
+
+    it('falls back to totalValue for an outgoing transfer without sender and receiver edges', async () => {
+      const result = await mapTransfer({
+        transferDirection: 'OUTGOING',
+        status: 'TRANSFER_STATUS_COMPLETED',
+        totalValue: 300,
+        valueReceivedByWallet: 0,
+        valueSentByWallet: 0,
+        senderIdentityPublicKey: ownIdentityPublicKey,
+        receiverIdentityPublicKey: outboundIdentityPublicKey,
+      });
+      assert.deepEqual(result, { amount: 300, status: 'confirmed', direction: 'send', counterparty: outboundSparkAddress });
+    });
+  });
+
   it('can get offchain receive address (no account set)', async () => {
     const wallet = new SparkWallet();
     wallet.setSecret('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
