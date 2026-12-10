@@ -97,6 +97,9 @@ const SendAddress: React.FC = () => {
             // Without this the flow fell through to the plain-BTC path and
             // the invoice was unpayable from our UI (test plan X7).
             matchedToken = token ? tokenList?.find((t) => t.id === token) : tokenList?.length === 1 ? tokenList[0] : undefined;
+            if (!matchedToken && !tokenList?.length) {
+              throw new Error('This wallet has no assets to send yet.');
+            }
             if (!matchedToken) {
               throw new Error('This invoice does not name an asset. Tap the token you want to send in the list below, then press Next again.');
             }

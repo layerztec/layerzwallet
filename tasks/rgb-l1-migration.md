@@ -464,3 +464,37 @@ wallet17 on beta.45.
 - iOS simulator build on expo 58 / RN 0.88 with rgb-sdk-rn beta.45: builds,
   wallet17 opens on RGB testnet with its balance and history. Android not
   rebuilt.
+
+## 2026-12-10: UTEXO wallet UX guide v2.0, first pass
+
+UTEXO sent a UX guide for wallets. Three bugs found while comparing it with
+our screens, and its first three recommendations, are in:
+
+- Receive is one step: the screen opens on a ready request (any asset, any
+  amount) with its QR. Asset and amount are an optional "Set amount" block,
+  amount typed in normal units. No blind/witness badge, no protocol text.
+- A request without an amount can be paid: mobile goes to the amount screen,
+  ext shows an amount field (and an asset select when the request names no
+  asset and the wallet holds several). An expired request is refused upfront.
+- The confirm screen shows the fee as an estimate ("≈"). The engine builds,
+  signs and broadcasts in one call, so there is no exact fee to ask for:
+  `RgbWallet.estimateSendCost` = fee rate x typical size (300 vB for an
+  asset transfer, 155 vB for BTC) + 1000 sats for a witness request. Sizes
+  not yet checked against a real transaction.
+- Mainnet RGB was hidden only by the "testnet" flag, so with test networks
+  on it showed up labelled Testnet and without cloud backup. Now gated by
+  `RGB_MAINNET_ENABLED` in `shared/types/networks.ts`.
+- `rgb_testnet` explorer is `mempool.space/signet`.
+
+Not done from the guide: copy pass (no protocol terms), the seven history
+statuses, asset-ID allowlist, background refresh with a notification.
+
+Idea to do next: put RGB USDT into the existing USDT tile (`NETWORK_USDT`),
+next to Liquid, Rootstock and Spark. Needs the mainnet asset ID from UTEXO
+and stays behind `RGB_MAINNET_ENABLED`.
+
+Checked on the iOS simulator (wallet17, expo 58 build): Receive opens on a
+ready request; that request, pasted into Send, goes to the amount screen
+(test asset UXT issued for this) and the confirm screen shows
+"≈ 0.000003 tBTC". The send itself was not confirmed. Typing a request with
+Maestro `inputText` corrupts it ("Could not decode"): paste it instead.
