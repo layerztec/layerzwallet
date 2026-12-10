@@ -24,6 +24,7 @@ import {
   NETWORK_USDT,
   Networks,
 } from '../types/networks';
+import { getRgbUsdtAsset } from '@shared/models/rgb-usdt';
 import { USDT_TOKENS } from '@shared/models/token-list';
 
 interface txFetcherArg {
@@ -113,10 +114,16 @@ export const txFetcher = async (arg: txFetcherArg): Promise<CommonTransaction[]>
       rootstockWallet.etherScanApiUrl = AllNetworkInfos[NETWORK_ROOTSTOCK].etherScanApiUrl;
       await rootstockWallet.fetchTransactions();
       const rootstockTxs = rootstockWallet.getCommonTransactions();
-      const tsx = [...liquidTxs, ...rootstockTxs];
-      const USDT_IDS = Object.values(USDT_TOKENS)
-        .flatMap((network) => network)
-        .map((id) => id.toLowerCase());
+      // Mainnet only, like the total: testnet transfers have their own screen.
+      const rgbUsdt = getRgbUsdtAsset(NETWORK_RGB);
+      let rgbTxs: CommonTransaction[] = [];
+      if (rgbUsdt) {
+        const rgbWallet = await backgroundCaller.lazyInitWallet(NETWORK_RGB, accountNumber);
+        assert(rgbWallet instanceof RgbWallet, 'Not an RGB wallet');
+        rgbTxs = await rgbWallet.getCommonTransactions();
+      }
+      const tsx = [...liquidTxs, ...rootstockTxs, ...rgbTxs];
+      const USDT_IDS = [...Object.values(USDT_TOKENS).flatMap((network) => network), ...(rgbUsdt ? [rgbUsdt.assetId] : [])].map((id) => id.toLowerCase());
       return tsx
         .filter((tx) => {
           // show token transfers only

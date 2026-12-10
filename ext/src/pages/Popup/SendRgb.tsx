@@ -2,7 +2,7 @@ import assert from 'assert';
 import BigNumber from 'bignumber.js';
 import { Scan, SendIcon } from 'lucide-react';
 import React, { useContext, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
@@ -45,6 +45,8 @@ type DecodedTaprootState = {
 const SendRgb: React.FC = () => {
   const scanQr = useScanQR();
   const navigate = useNavigate();
+  // Set when the screen is opened to send one asset from another layer (USDT).
+  const presetAssetId: string | undefined = useLocation().state?.assetId;
   const { network } = useContext(NetworkContext);
   const { accountNumber } = useContext(AccountNumberContext);
   const { askMnemonic } = useContext(AskMnemonicContext);
@@ -99,9 +101,12 @@ const SendRgb: React.FC = () => {
         // A request may leave the asset, the amount or both to the sender
         // (our own Receive screen makes such requests by default). Ask for
         // what is missing, then come back here on the next Continue.
-        const matched = requested ?? (tokens.length === 1 ? tokens[0] : tokens.find((t) => t.id === assetId));
+        const preset = presetAssetId ? tokens.find((t) => t.id === presetAssetId) : undefined;
+        assert(!presetAssetId || preset, 'This wallet holds none of this asset to send.');
+        assert(!preset || !requested || requested.id === preset.id, 'This request asks for a different asset.');
+        const matched = requested ?? preset ?? (tokens.length === 1 ? tokens[0] : tokens.find((t) => t.id === assetId));
         if (!matched || (!hasAmount && !amountStr.trim())) {
-          setGaps({ amount: !hasAmount, assets: d.assetId || tokens.length === 1 ? [] : tokens });
+          setGaps({ amount: !hasAmount, assets: d.assetId || preset || tokens.length === 1 ? [] : tokens });
           if (!matched) setAssetId(tokens[0].id);
           setStep(Step.Init);
           return;

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import BigNumber from 'bignumber.js';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -17,7 +17,7 @@ import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { buildRgbReceiveParams, RgbReceiveParams } from '@shared/modules/rgb-receive-params';
-import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
+import { NETWORK_RGB, NETWORK_RGB_TESTNET, Networks } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 
 type ReceiveResult = {
@@ -27,9 +27,15 @@ type ReceiveResult = {
 
 const ANY_ASSET = '__any__';
 
+/** Set when the screen is opened for one asset from another layer (USDT). */
+export type ReceiveRgbTokenProps = { network?: string; assetId?: string };
+
 export default function ReceiveRgbTokenScreen() {
   const router = useRouter();
-  const { network } = useContext(NetworkContext);
+  const params = useLocalSearchParams<ReceiveRgbTokenProps>();
+  const { network: contextNetwork } = useContext(NetworkContext);
+  const network = (params.network as Networks | undefined) ?? contextNetwork;
+  const presetAssetId = params.assetId;
   const { accountNumber } = useContext(AccountNumberContext);
 
   const [knownAssets, setKnownAssets] = useState<CachedTokenInfo[]>([]);
@@ -123,7 +129,16 @@ export default function ReceiveRgbTokenScreen() {
       try {
         const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
         if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
-        const r = await wallet.requestReceive({});
+        // A request can name only an asset the wallet already knows. Before
+        // the first receive it does not know the preset one, so the request
+        // stays open to any asset.
+        let assetId: string | undefined;
+        if (presetAssetId) {
+          await wallet.ensureTokenBalancesLoaded();
+          if (wallet.getTokenBalances().some((t) => t.id === presetAssetId)) assetId = presetAssetId;
+        }
+        if (assetId) setSelectedAssetId(assetId);
+        const r = await wallet.requestReceive(assetId ? { assetId } : {});
         setResult({ invoice: r.invoice, expirationTimestamp: r.expirationTimestamp });
       } catch (e: any) {
         console.warn('requestReceive failed:', e);
@@ -132,7 +147,7 @@ export default function ReceiveRgbTokenScreen() {
         setIsGenerating(false);
       }
     })();
-  }, [network, accountNumber]);
+  }, [network, accountNumber, presetAssetId]);
 
   if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) {
     return (

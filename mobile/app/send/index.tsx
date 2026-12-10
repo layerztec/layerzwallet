@@ -14,7 +14,7 @@ export type SendParams = {
 
 const SendIndex: React.FC = () => {
   const params = useLocalSearchParams<SendParams>();
-  const { setAddress, setAmount, setToken } = useSendFlow();
+  const { setAddress, setAmount, setToken, setNetwork: setFlowNetwork } = useSendFlow();
   const { network, setNetwork } = useContext(NetworkContext);
 
   // Set params in context if provided
@@ -30,8 +30,11 @@ const SendIndex: React.FC = () => {
     }
     if (params.network) {
       setNetwork(params.network as any);
+      // The flow keeps its own network, taken from the layer the user was on.
+      // Entered from the USDT layer it would stay "USDT" without this.
+      setFlowNetwork(params.network as any);
     }
-  }, [params.address, params.amount, params.token, params.network, setAddress, setAmount, setToken, setNetwork]);
+  }, [params.address, params.amount, params.token, params.network, setAddress, setAmount, setToken, setNetwork, setFlowNetwork]);
 
   // Route to lightning address screen for lightning networks
   if (network === NETWORK_LIGHTNING) {

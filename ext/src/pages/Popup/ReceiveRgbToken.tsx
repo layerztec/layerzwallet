@@ -3,7 +3,7 @@ import writeQR from '@paulmillr/qr';
 import BigNumber from 'bignumber.js';
 import { ArrowDownRightIcon, ClipboardCopy } from 'lucide-react';
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
@@ -32,6 +32,8 @@ const qrGifDataUrl = (text: string) => {
 
 const ReceiveRgbToken: React.FC = () => {
   const navigate = useNavigate();
+  // Set when the screen is opened for one asset from another layer (USDT).
+  const presetAssetId: string | undefined = useLocation().state?.assetId;
   const { network } = useContext(NetworkContext);
   const { accountNumber } = useContext(AccountNumberContext);
 
@@ -134,7 +136,16 @@ const ReceiveRgbToken: React.FC = () => {
       try {
         const wallet = await BackgroundCaller.lazyInitWallet(network, accountNumber);
         assert(wallet instanceof RgbWallet, 'Wallet is not an RgbWallet');
-        const r = await wallet.requestReceive({});
+        // A request can name only an asset the wallet already knows. Before
+        // the first receive it does not know the preset one, so the request
+        // stays open to any asset.
+        let assetId: string | undefined;
+        if (presetAssetId) {
+          await wallet.ensureTokenBalancesLoaded();
+          if (wallet.getTokenBalances().some((t) => t.id === presetAssetId)) assetId = presetAssetId;
+        }
+        if (assetId) setSelectedAssetId(assetId);
+        const r = await wallet.requestReceive(assetId ? { assetId } : {});
         setResult({ invoice: r.invoice, expirationTimestamp: r.expirationTimestamp });
       } catch (e: any) {
         console.warn('requestReceive failed:', e);
@@ -143,7 +154,7 @@ const ReceiveRgbToken: React.FC = () => {
         setIsGenerating(false);
       }
     })();
-  }, [network, accountNumber, isRgb]);
+  }, [network, accountNumber, isRgb, presetAssetId]);
 
   if (!isRgb) {
     return (

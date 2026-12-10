@@ -5,7 +5,9 @@ import { useNavigate } from 'react-router';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
-import { getKnowMoreUrl } from '@shared/models/network-getters';
+import { useSetting } from '@shared/hooks/useSettings';
+import { getIsTestnet, getKnowMoreUrl } from '@shared/models/network-getters';
+import { getRgbUsdtForUsdtLayer } from '@shared/models/rgb-usdt';
 import { getSwapPairs } from '@shared/models/swap-providers-list';
 import { USDT_TOKENS } from '@shared/models/token-list';
 import { sleep } from '@shared/modules/sleep';
@@ -141,6 +143,16 @@ const Home: React.FC = () => {
     navigate(`/send-liquid?assetId=${USDT_TOKENS[NETWORK_LIQUID][0]}`);
   };
 
+  // USDT on Bitcoin (an RGB asset). Absent until there is one to show.
+  const showTestnets = useSetting('showTestnets') === 'ON';
+  const rgbUsdt = getRgbUsdtForUsdtLayer(showTestnets);
+  const rgbUsdtSuffix = rgbUsdt && getIsTestnet(rgbUsdt.network) ? ' (Testnet)' : '';
+  const openRgbUsdt = (path: string) => () => {
+    if (!rgbUsdt) return;
+    setNetwork(rgbUsdt.network);
+    navigate(path, { state: { assetId: rgbUsdt.assetId } });
+  };
+
   const handleReceiveUSDTViaRootstock = () => {
     setNetwork(NETWORK_ROOTSTOCK);
     navigate('/receive');
@@ -264,6 +276,7 @@ const Home: React.FC = () => {
               label: 'Send USDT via Liquid',
               onClick: handleSendUSDTViaLiquid,
             },
+            ...(rgbUsdt ? [{ label: `Send USDT via Bitcoin${rgbUsdtSuffix}`, onClick: openRgbUsdt('/send-rgb') }] : []),
             { label: 'Cancel', onClick: () => {} },
           ]}
         >
@@ -305,6 +318,7 @@ const Home: React.FC = () => {
               label: 'Receive via Liquid',
               onClick: handleReceiveUSDTViaLiquid,
             },
+            ...(rgbUsdt ? [{ label: `Receive via Bitcoin${rgbUsdtSuffix}`, onClick: openRgbUsdt('/receive-rgb-token') }] : []),
             { label: 'Cancel', onClick: () => {} },
           ]}
         >

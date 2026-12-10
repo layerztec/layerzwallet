@@ -16,7 +16,10 @@ import { useBalance } from '@shared/hooks/useBalance';
 import { useExchangeRate } from '@shared/hooks/useExchangeRate';
 import { useTokenBalance } from '@shared/hooks/useTokenBalance';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
-import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
+import { useSetting } from '@shared/hooks/useSettings';
+import { AllNetworkInfos } from '@shared/models/all-network-infos';
+import { getDecimalsByNetwork, getIsTestnet, getTickerByNetwork } from '@shared/models/network-getters';
+import { getRgbUsdtForUsdtLayer } from '@shared/models/rgb-usdt';
 import { capitalizeFirstLetter, formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT, NETWORK_ARK, Networks } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
@@ -269,6 +272,11 @@ export const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceUsdtProps>
   const { tokenList: sparkTokenListOrig, mutate: mutateSparkTokens } = useTokenDiscovery(NETWORK_SPARK, accountNumber, BackgroundExecutor, LayerzStorage);
   const [tokenBalances, setTokenBalances] = useState<TTokenBalances>({});
   const ticker = getTickerByNetwork(network);
+  // USDT on Bitcoin comes from the allowlist, not from discovery: the row is
+  // there before the first receive, and a look-alike asset never gets in.
+  const showTestnets = useSetting('showTestnets') === 'ON';
+  const rgbUsdt = useMemo(() => getRgbUsdtForUsdtLayer(showTestnets), [showTestnets]);
+  const rgbUsdtIsTestnet = !!rgbUsdt && getIsTestnet(rgbUsdt.network);
 
   // delay rendering of adjustsFontSizeToFit to avoid layout issues on Android
   const [adjustsFontSizeToFit, setAdjustsFontSizeToFit] = useState(false);
@@ -302,17 +310,29 @@ export const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceUsdtProps>
         symbol: '$',
       };
     }
+    if (rgbUsdt) {
+      map[rgbUsdt.assetId] = {
+        id: rgbUsdt.assetId,
+        chainId: AllNetworkInfos[rgbUsdt.network].chainId,
+        name: rgbUsdtIsTestnet ? 'USDT on Bitcoin (Testnet)' : 'USDT on Bitcoin',
+        symbol: '$',
+        decimals: rgbUsdt.decimals,
+        balance: '0',
+      };
+    }
     return map;
-  }, [rsTokenListOrig, liquidTokenListOrig, sparkTokenListOrig]);
+  }, [rsTokenListOrig, liquidTokenListOrig, sparkTokenListOrig, rgbUsdt, rgbUsdtIsTestnet]);
 
   const displayBalance = useMemo(() => {
     let b = BN(0);
     for (const [id, balance] of Object.entries(tokenBalances)) {
       if (!rsTokenMap[id]) continue;
+      // Testnet coins have no value: shown in their row, kept out of the total.
+      if (rgbUsdtIsTestnet && id === rgbUsdt?.assetId) continue;
       b = b.plus(BN(balance).dividedBy(10 ** rsTokenMap[id].decimals));
     }
     return b.toFixed(2);
-  }, [tokenBalances, rsTokenMap]);
+  }, [tokenBalances, rsTokenMap, rgbUsdt, rgbUsdtIsTestnet]);
 
   const rows = useMemo(() => {
     const result = [];
@@ -323,8 +343,12 @@ export const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceUsdtProps>
         result.push(<TokenRow key={token} network={network as Networks} token={rsTokenMap[token]} setTokenBalances={setTokenBalances} onSelect={onSelectToken} isSelected={selectedToken === token} />);
       }
     }
+    if (rgbUsdt && rsTokenMap[rgbUsdt.assetId]) {
+      const id = rgbUsdt.assetId;
+      result.push(<TokenRow key={id} network={rgbUsdt.network} token={rsTokenMap[id]} setTokenBalances={setTokenBalances} onSelect={onSelectToken} isSelected={selectedToken === id} />);
+    }
     return result;
-  }, [rsTokenMap, onSelectToken, selectedToken]);
+  }, [rsTokenMap, onSelectToken, selectedToken, rgbUsdt]);
 
   const icons = useMemo(() => {
     const networks = [NETWORK_ROOTSTOCK, NETWORK_LIQUID, NETWORK_SPARK];

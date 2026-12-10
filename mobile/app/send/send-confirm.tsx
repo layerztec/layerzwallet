@@ -351,7 +351,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   return (
     <RadialGradientScreen network={displayNetwork} scroll={false}>
       <Stack.Screen options={{ headerShown: false }} />
-      {!hideHeader && <ScreenSendHeader network={displayNetwork} title={`Send ${getTickerByNetwork(displayNetwork)}`} />}
+      {!hideHeader && <ScreenSendHeader network={displayNetwork} title={`Send ${displayNetwork === NETWORK_USDT ? getTickerByNetwork(displayNetwork) : ticker}`} />}
 
       <View style={styles.fixedContainer}>
         <KeyboardAvoidingView style={styles.keyboardAvoidingView} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}>
