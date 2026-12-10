@@ -631,6 +631,12 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       feeRate: await this.defaultFeeRate(),
       amount: Number(amount),
     };
+    // A witness request names a script, not an existing output: the sender
+    // creates that output and has to say how many sats go into it. Without
+    // this the engine refuses with "missing witness data".
+    if (`${decoded.recipientId ?? ''} ${invoice}`.includes('wvout:')) {
+      params.witnessData = { amountSat: RgbWallet.WITNESS_OUTPUT_SATS };
+    }
     let result: Awaited<ReturnType<IRgbWallet['send']>>;
     try {
       result = await this.sdk().send(params);

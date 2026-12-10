@@ -310,6 +310,21 @@ describe('RgbWallet', () => {
       await expect(w.transferToken('rgb:embedded-asset', 41n, 'rgb:full-invoice')).rejects.toThrow(/does not match the invoice/);
     });
 
+    it('transferToken: funds the output of a witness request, and only of that kind', async () => {
+      const send = vi.fn().mockResolvedValue({ txid: 'tx-w', batchTransferIdx: 1 });
+      const decode = vi.fn().mockResolvedValue({ invoice: 'rgb:w', recipientId: 'sb:wvout:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] });
+      installAdapter({ decodeRGBInvoice: decode, send });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      await w.transferToken('rgb:asset', 5n, 'rgb:w');
+      expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ witnessData: { amountSat: 1000 } }));
+
+      decode.mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] });
+      await w.transferToken('rgb:asset', 5n, 'rgb:b');
+      expect(send.mock.calls.at(-1)![0]).not.toHaveProperty('witnessData');
+    });
+
     it('transferToken: says bitcoin is missing for the fee instead of the engine error', async () => {
       installAdapter({
         decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:any', recipientId: 'utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),

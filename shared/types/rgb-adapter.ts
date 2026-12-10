@@ -27,7 +27,7 @@ export interface IRgbWalletBase {
   decodeRGBInvoice(params: { invoice: string }): Promise<any>;
   /** On-chain RGB send against a full `rgb:`/`utxob:` invoice. Mobile maps
    *  this to the SDK's `onchainSend` (beta.25 rename); web still calls `send`. */
-  send(params: { invoice: string; assetId?: string; amount?: number; feeRate?: number }): Promise<{ txid: string }>;
+  send(params: { invoice: string; assetId?: string; amount?: number; feeRate?: number; witnessData?: { amountSat: number; blinding?: number } }): Promise<{ txid: string }>;
   sendBtc(params: any): Promise<string>;
   createUtxos(params: { upTo?: boolean; num?: number; size?: number; feeRate?: number }): Promise<number>;
   /** Bare sat/vB number or `{ <blocks>: rate }` map depending on platform/indexer. */
