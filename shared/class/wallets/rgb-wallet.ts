@@ -631,7 +631,19 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       feeRate: await this.defaultFeeRate(),
       amount: Number(amount),
     };
-    const result = await this.sdk().send(params);
+    let result: Awaited<ReturnType<IRgbWallet['send']>>;
+    try {
+      result = await this.sdk().send(params);
+    } catch (e) {
+      // An asset transfer is a bitcoin transaction and pays its fee in
+      // bitcoin from this same wallet. Someone holding only the asset gets
+      // the engine's "InsufficientBitcoins", which tells them nothing.
+      if (isInsufficientBitcoins(e)) {
+        const need = RgbWallet.estimateSendCost(this._network, invoice).totalSats;
+        throw new Error(`Not enough bitcoin in this wallet to pay the network fee (about ${need} sats). Send some bitcoin to it and try again.`);
+      }
+      throw e;
+    }
     // Critical: an asset transfer changed colorable UTXO bindings; a recovery
     // without this backup would have the wrong allocation map and could even
     // double-spend the now-consumed slot. See
@@ -1058,6 +1070,12 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
   isAddressValid(input: string): boolean {
     return RgbWallet.isAddressValid(input);
   }
+}
+
+function isInsufficientBitcoins(e: unknown): boolean {
+  const err = e as { code?: string; message?: string } | undefined;
+  if (err?.code === 'InsufficientBitcoins') return true;
+  return /InsufficientBitcoins|insufficient bitcoin/i.test(String(err?.message ?? e));
 }
 
 /**

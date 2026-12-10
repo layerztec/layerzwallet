@@ -310,6 +310,17 @@ describe('RgbWallet', () => {
       await expect(w.transferToken('rgb:embedded-asset', 41n, 'rgb:full-invoice')).rejects.toThrow(/does not match the invoice/);
     });
 
+    it('transferToken: says bitcoin is missing for the fee instead of the engine error', async () => {
+      installAdapter({
+        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:any', recipientId: 'utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
+        send: vi.fn().mockRejectedValue(new Error('InsufficientBitcoins { needed: 1300, available: 0 }')),
+      });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      await expect(w.transferToken('rgb:asset', 5n, 'rgb:any')).rejects.toThrow(/Not enough bitcoin in this wallet to pay the network fee \(about 300 sats\)/);
+    });
+
     it('transferToken: passes amount/assetId for an "any-amount" / "any-asset" invoice', async () => {
       const { sdkWallet } = installAdapter({
         decodeRGBInvoice: vi.fn().mockResolvedValue({
