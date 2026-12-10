@@ -671,7 +671,8 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         await this.sync();
         const sdk = this.sdk();
         const list = await sdk.listAssets();
-        const assets: AnyAsset[] = [...(list.nia ?? []), ...(list.cfa ?? []), ...(list.ifa ?? []), ...(list.uda ?? [])];
+        // `bfa` holds bridged assets, which is what USDT on Bitcoin is.
+        const assets: AnyAsset[] = [...(list.nia ?? []), ...(list.cfa ?? []), ...(list.ifa ?? []), ...(list.bfa ?? []), ...(list.uda ?? [])];
 
         const chainId = AllNetworkInfos[this._network].chainId;
         const tokens: CachedTokenInfo[] = assets.map((a) => ({
@@ -695,6 +696,15 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
 
   getTokenBalances(): CachedTokenInfo[] {
     return this._tokens;
+  }
+
+  /**
+   * Loads the asset list if this instance never has. The asset list normally
+   * rides along with the BTC balance refresh; a screen that shows one asset
+   * without the BTC balance (the USDT layer) has nothing else to trigger it.
+   */
+  async ensureTokenBalancesLoaded(): Promise<void> {
+    if (!this._lastTokensFetch) await this.fetchTokenBalances();
   }
 
   async getCommonTransactions(): Promise<CommonTransaction[]> {

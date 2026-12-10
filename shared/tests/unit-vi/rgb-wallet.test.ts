@@ -386,6 +386,22 @@ describe('RgbWallet', () => {
   });
 
   describe('getCommonTransactions', () => {
+    it('lists bridged (BFA) assets, the schema USDT on Bitcoin uses', async () => {
+      const { sdkWallet } = installAdapter();
+      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
+        nia: [],
+        cfa: [],
+        ifa: [],
+        uda: [],
+        bfa: [{ assetId: 'bfa-usdt', name: 'Tether USD', ticker: 'USDT', precision: 6, balance: { settled: 5000000, future: 5000000, spendable: 5000000 } }],
+      });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      await w.ensureTokenBalancesLoaded();
+      expect(w.getTokenBalances()).toEqual([expect.objectContaining({ id: 'bfa-usdt', symbol: 'USDT', decimals: 6, balance: '5000000' })]);
+    });
+
     it('attributes per-transfer tokenId correctly across multiple assets', async () => {
       const { sdkWallet } = installAdapter();
       // Two assets in the wallet

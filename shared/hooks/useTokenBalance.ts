@@ -19,6 +19,7 @@ import { StringNumber } from '../types/string-number';
 import { IBackgroundCaller } from '../types/IBackgroundCaller';
 import { getIsEVM, getRpcProvider } from '../models/network-getters';
 import { BreezWallet } from '../class/wallets/breez-wallet';
+import { RgbWallet } from '../class/wallets/rgb-wallet';
 import { walletCanHaveTokens } from '../class/wallets/interface-can-have-tokens';
 
 interface tokenBalanceFetcherArg {
@@ -67,6 +68,7 @@ export const tokenBalanceFetcher = async (arg: tokenBalanceFetcherArg): Promise<
       // has many tokens its just gona be a bunch of concurrent calls for the same thing.
 
       // Find the token balance where tokenMetadata.tokenPublicKey matches tokenContractAddress
+      if (wallet instanceof RgbWallet) await wallet.ensureTokenBalancesLoaded();
       const tokenBalances = wallet.getTokenBalances();
       for (const value of tokenBalances) {
         if (value.id === tokenContractAddress) {
