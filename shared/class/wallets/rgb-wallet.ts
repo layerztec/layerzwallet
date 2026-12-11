@@ -655,8 +655,37 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     // double-spend the now-consumed slot. See
     // tasks/ship-rgb.md. The transfer is already broadcast — the thrown
     // backup error carries the txid so callers show "sent, not backed up".
+    this.watchSendUntilBroadcast(tokenId, result.txid);
     await this.criticalBackupAfterBroadcast(result.txid);
     return result.txid;
+  }
+
+  private static readonly SEND_WATCH_INTERVAL_MS = 10_000;
+  private static readonly SEND_WATCH_ATTEMPTS = 30;
+
+  /**
+   * `send` returns once the transfer is handed to the receiver, with the
+   * transaction signed but not yet on the network: the engine publishes it
+   * only when a later refresh sees the receiver's answer. Nothing guarantees
+   * that refresh (the user may sit on the success screen), so keep refreshing
+   * here until this transfer has left the waiting state, or for five minutes.
+   * Fire-and-forget: the caller already has its txid.
+   */
+  private watchSendUntilBroadcast(assetId: string, txid: string): void {
+    void (async () => {
+      for (let i = 0; i < RgbWallet.SEND_WATCH_ATTEMPTS && !this._disposed; i++) {
+        await new Promise((resolve) => setTimeout(resolve, RgbWallet.SEND_WATCH_INTERVAL_MS));
+        if (this._disposed) return;
+        try {
+          await this.sdk().refreshWallet();
+          const transfers = await this.sdk().listTransfers(assetId);
+          const mine = transfers.find((t) => t.txid === txid);
+          if (!mine || mine.status !== 'WaitingCounterparty') return;
+        } catch (e) {
+          globalThis.handleError?.(e, 'rgb-wallet.ts:watchSendUntilBroadcast');
+        }
+      }
+    })();
   }
 
   /**

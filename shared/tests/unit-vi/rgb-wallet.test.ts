@@ -325,6 +325,34 @@ describe('RgbWallet', () => {
       expect(send.mock.calls.at(-1)![0]).not.toHaveProperty('witnessData');
     });
 
+    it('transferToken: keeps refreshing until the receiver answered and the transfer left the waiting state', async () => {
+      vi.useFakeTimers();
+      try {
+        const listTransfers = vi
+          .fn()
+          .mockResolvedValueOnce([{ txid: 'tx-wait', status: 'WaitingCounterparty' }])
+          .mockResolvedValue([{ txid: 'tx-wait', status: 'WaitingConfirmations' }]);
+        const { sdkWallet } = installAdapter({
+          decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
+          send: vi.fn().mockResolvedValue({ txid: 'tx-wait', batchTransferIdx: 1 }),
+          listTransfers,
+        });
+        const w = new RgbWallet(NETWORK_RGB_TESTNET);
+        w.setSecret(MNEMONIC);
+        await w.init({} as any);
+        await w.transferToken('rgb:asset', 5n, 'rgb:b');
+        const before = (sdkWallet.refreshWallet as any).mock.calls.length;
+        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect((sdkWallet.refreshWallet as any).mock.calls.length).toBe(before + 2);
+        // Left the waiting state on the second look: no third refresh.
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect((sdkWallet.refreshWallet as any).mock.calls.length).toBe(before + 2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('transferToken: says bitcoin is missing for the fee instead of the engine error', async () => {
       installAdapter({
         decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:any', recipientId: 'utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
