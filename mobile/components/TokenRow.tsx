@@ -53,6 +53,8 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
   // Check for local icon first, then use logoURI
   const localIcon = LOCAL_TOKEN_ICONS[token?.symbol?.toUpperCase()] || LOCAL_TOKEN_ICONS[token?.name?.toUpperCase()];
 
+  const fiatBalance = balance && tokenExchangeRate && tokenExchangeRate > 0 ? '$' + formatFiatBalance(balance, token.decimals, tokenExchangeRate) : null;
+
   const handleTokenPress = () => {
     onPress(token);
   };
@@ -78,7 +80,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
         <ThemedText style={styles.tokenAmount} testID={`token-amount-${token.id}`}>
           {formattedBalance} {token?.symbol}
         </ThemedText>
-        <ThemedText style={styles.tokenPrice}>{balance && tokenExchangeRate && tokenExchangeRate > 0 ? '$' + formatFiatBalance(balance, token.decimals, tokenExchangeRate) : null}</ThemedText>
+        {fiatBalance ? <ThemedText style={styles.tokenPrice}>{fiatBalance}</ThemedText> : null}
       </View>
     </Pressable>
   );
@@ -119,12 +121,12 @@ const styles = StyleSheet.create({
   },
   tokenAmounts: {
     alignItems: 'flex-end',
+    gap: 2,
   },
   tokenAmount: {
     fontSize: 15,
     fontWeight: '400',
     color: '#ffffff',
-    marginBottom: 2,
   },
   tokenPrice: {
     fontSize: 13,
