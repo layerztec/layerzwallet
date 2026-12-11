@@ -83,3 +83,33 @@ with `rid_nonce`. The extension's engine is covered by the e2e test
 ## Videos
 
 `~/Desktop/rgb-test-videos/`: see `README-2026-12-11.md` there.
+
+## 11 December, day: after the two decisions
+
+Decided: incoming assets wait for one confirmation; the screen after a send
+follows the transfer. Checked on the iOS simulator against the same UniSat
+script.
+
+| Case                                                         | Result                                                                                                                                             | Txid (signet)                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| UniSat pays our new request (UNI1, any amount): 1.5 UNI1     | "Incoming, waiting for one confirmation" at once, "Received" 14 minutes later with the block                                                       | `70aca748420aa09b89027e495ea11bc8f0cb2f930e41b9785877c2fda248d4ae` |
+| We pay UniSat's request (2 UXT) while UniSat does not answer | "Waiting for the receiver" for 12 minutes, then "Sent" by itself once UniSat accepted; the transaction appeared on the network only at that moment | `de747bdadade87dc819aed76877fe31fa4707d036e1369bf03d20e138156b111` |
+
+Found on the way:
+
+7. **A request naming an asset with the amount left open sent zero** (mobile
+   only). Such a request decodes to amount 0; the Send screen took it for a
+   fixed amount, skipped the amount screen and showed "0 UNI1" to confirm.
+   Fixed in the wallet class; the extension already checked for it.
+8. **The wallet stopped asking the receiver after five minutes.** The 12-minute
+   case above completed only because the home screen's own sync ran. It now
+   keeps asking once a minute for a day.
+
+UniSat's side: their proxy (`wallet-api-signet.unisat.space`) did not answer
+for about 15 minutes (timeouts). While it was down their code could not see
+transfers waiting on any other proxy either: one proxy timing out stops the
+whole poll (`poll_receives`). Worth telling them.
+
+Videos: `receive-pending-then-confirmed-ios.mp4`,
+`send-waiting-for-receiver-then-sent-ios.mp4` (the second stops before the
+"Sent" moment).
