@@ -720,19 +720,25 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
 
   private static readonly SEND_WATCH_INTERVAL_MS = 10_000;
   private static readonly SEND_WATCH_ATTEMPTS = 30;
+  /** After the first five minutes: once a minute, for as long as a request lives. */
+  private static readonly SEND_WATCH_SLOW_INTERVAL_MS = 60_000;
+  private static readonly SEND_WATCH_SLOW_ATTEMPTS = 24 * 60;
 
   /**
    * `send` returns once the transfer is handed to the receiver, with the
    * transaction signed but not yet on the network: the engine publishes it
    * only when a later refresh sees the receiver's answer. Nothing guarantees
    * that refresh (the user may sit on the success screen), so keep refreshing
-   * here until this transfer has left the waiting state, or for five minutes.
+   * here until this transfer has left the waiting state: every ten seconds
+   * for five minutes, then once a minute (a receiver whose wallet is closed
+   * answers when it is opened, which can be hours later).
    * Fire-and-forget: the caller already has its txid.
    */
   private watchSendUntilBroadcast(assetId: string, txid: string): void {
     void (async () => {
-      for (let i = 0; i < RgbWallet.SEND_WATCH_ATTEMPTS && !this._disposed; i++) {
-        await new Promise((resolve) => setTimeout(resolve, RgbWallet.SEND_WATCH_INTERVAL_MS));
+      for (let i = 0; i < RgbWallet.SEND_WATCH_ATTEMPTS + RgbWallet.SEND_WATCH_SLOW_ATTEMPTS && !this._disposed; i++) {
+        const wait = i < RgbWallet.SEND_WATCH_ATTEMPTS ? RgbWallet.SEND_WATCH_INTERVAL_MS : RgbWallet.SEND_WATCH_SLOW_INTERVAL_MS;
+        await new Promise((resolve) => setTimeout(resolve, wait));
         if (this._disposed) return;
         try {
           await this.sdk().refreshWallet();

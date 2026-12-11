@@ -353,6 +353,28 @@ describe('RgbWallet', () => {
       }
     });
 
+    it('transferToken: a receiver that stays silent is still asked once a minute after the first five', async () => {
+      vi.useFakeTimers();
+      try {
+        const { sdkWallet } = installAdapter({
+          decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
+          send: vi.fn().mockResolvedValue({ txid: 'tx-slow', batchTransferIdx: 1 }),
+          listTransfers: vi.fn().mockResolvedValue([{ txid: 'tx-slow', status: 'WaitingCounterparty' }]),
+        });
+        const w = new RgbWallet(NETWORK_RGB_TESTNET);
+        w.setSecret(MNEMONIC);
+        await w.init({} as any);
+        await w.transferToken('rgb:asset', 5n, 'rgb:b');
+        const before = (sdkWallet.refreshWallet as any).mock.calls.length;
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+        expect((sdkWallet.refreshWallet as any).mock.calls.length).toBe(before + 30);
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect((sdkWallet.refreshWallet as any).mock.calls.length).toBe(before + 40);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('requestReceive: the witness fallback asks for a confirmation too, and a caller can still set its own', async () => {
       const { sdkWallet } = installAdapter({ blindReceive: vi.fn().mockRejectedValue(new Error('InsufficientAllocationSlots')) });
       const w = new RgbWallet(NETWORK_RGB_TESTNET);
