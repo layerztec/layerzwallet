@@ -1005,18 +1005,19 @@ describe('RgbWallet', () => {
       (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
         nia: [
           { assetId: 'in', name: 'In', ticker: 'IN', precision: 0, balance: { settled: 10, future: 35, spendable: 10 } },
-          // Our own send in flight: less is coming back than is settled. Nothing incoming.
+          // Our own send of 5 in flight: the change of 95 comes back with the confirmation.
           { assetId: 'out', name: 'Out', ticker: 'OUT', precision: 0, balance: { settled: 100, future: 95, spendable: 0 } },
+          { assetId: 'idle', name: 'Idle', ticker: 'IDL', precision: 0, balance: { settled: 7, future: 7, spendable: 7 } },
         ],
       });
       const w = new RgbWallet(NETWORK_RGB_TESTNET);
       w.setSecret(MNEMONIC);
       await w.init({} as any);
       await w.fetchTokenBalances();
-      const [incoming, outgoing] = w.getTokenBalances();
+      const [incoming, outgoing, idle] = w.getTokenBalances();
       expect(incoming).toMatchObject({ balance: '10', pendingBalance: '25' });
-      expect(outgoing.balance).toBe('0');
-      expect(outgoing.pendingBalance).toBeUndefined();
+      expect(outgoing).toMatchObject({ balance: '0', pendingBalance: '95' });
+      expect(idle.pendingBalance).toBeUndefined();
     });
 
     it('dedupes concurrent callers into a single SDK round-trip', async () => {

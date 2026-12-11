@@ -14,7 +14,7 @@ export interface TokenInfo {
 /* Same as TokenInfo, but with a balance */
 export interface CachedTokenInfo extends TokenInfo {
   readonly balance: string | undefined;
-  /** Base units on their way in that cannot be spent yet (RGB: waiting for a confirmation). */
+  /** Base units that belong to the wallet but cannot be spent yet (RGB: incoming or change, waiting for a confirmation). */
   readonly pendingBalance?: string;
 }
 

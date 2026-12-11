@@ -1273,12 +1273,13 @@ function isVssBackupMissing(e: unknown): boolean {
 }
 
 /**
- * What is on its way in and cannot be spent yet: accepted transfers waiting
- * for their confirmation. `future` is the balance once everything pending
- * settles, so the part above `settled` is incoming. Undefined when nothing is.
+ * What belongs to the wallet but cannot be spent yet: accepted transfers
+ * waiting for their confirmation, and the change of our own sends on its way
+ * back. `future` is the balance once everything pending settles, so it is
+ * whatever `future` holds above `spendable`. Undefined when nothing is.
  */
-function incomingPending(balance: { settled: number; future: number }): string | undefined {
-  const pending = BigInt(balance.future) - BigInt(balance.settled);
+function incomingPending(balance: { future: number; spendable: number }): string | undefined {
+  const pending = BigInt(balance.future) - BigInt(balance.spendable);
   return pending > 0n ? pending.toString() : undefined;
 }
 

@@ -12,6 +12,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { overlayBackgroundDeeper } from '@shared/constants/Colors';
 import { SendAssetProps, withAsset } from '@/hooks/withAsset';
 import { formatBalance } from '@shared/modules/string-utils';
+import { CachedTokenInfo } from '@shared/types/token-info';
 import { validateAddress } from '@shared/modules/wallet-utils';
 import { useSendFlow } from './_layout';
 
@@ -65,7 +66,13 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
 
     const amountInBase = new BigNumber(amt).multipliedBy(new BigNumber(10).pow(decimals));
     if (amountInBase.isNaN() || amountInBase.lte(0)) return 'Invalid amount';
-    if (new BigNumber(balance).lt(amountInBase)) return 'Insufficient balance';
+    if (new BigNumber(balance).lt(amountInBase)) {
+      // RGB: what just arrived, or the change of the last send, is not
+      // spendable until its confirmation. Say so instead of a bare "no funds".
+      const pending = (token as CachedTokenInfo | undefined)?.pendingBalance;
+      if (pending && new BigNumber(balance).plus(pending).gte(amountInBase)) return `${formatBalance(pending, decimals)} ${ticker} are waiting for a confirmation, about 10 minutes`;
+      return 'Insufficient balance';
+    }
     return null;
   };
 
