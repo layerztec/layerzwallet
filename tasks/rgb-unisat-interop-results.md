@@ -12,14 +12,14 @@ script, NIA, 2 decimals).
 
 ## Transfers
 
-| #   | Case                                                               | Result                                                                                                                    | Txid (signet)                                                      |
-| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 1   | UniSat pays our request that names the asset and amount (2.5 UNI1) | ok                                                                                                                        | `6d3aeb47835b8327910734c4fcfac26d9285567b33d83ae6ca39cffeaf3baeab` |
-| 2   | UniSat pays our default request (any asset, no amount): 10 UNI1    | ok                                                                                                                        | `bbc0656512672fa572832edd0cecea65e8c8f7c82a742023c24a8be873c7d332` |
-| 3   | We pay UniSat's request with asset and amount (3 UNI1, going back) | ok                                                                                                                        | `b94deea9e2…` (accepted by UniSat)                                 |
-| 4   | We pay UniSat's "any asset" blind request (5 UXT)                  | ok                                                                                                                        | `b464c65a511914790cf1abc340d01beb7b8e78e3108bee13b20ed6d34f7abc8e` |
-| 5   | We pay UniSat's witness request (7 UXT)                            | not delivered: our wallet now sends (two bugs fixed), UniSat does not find the transfer on its proxy; under investigation |                                                                    |
-| 6   | Round trip: UniSat sends 1 UXT (received in 4) back to us          | ok                                                                                                                        | (accepted, shown as "+1 UXT")                                      |
+| #   | Case                                                               | Result                                                                               | Txid (signet)                                                      |
+| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| 1   | UniSat pays our request that names the asset and amount (2.5 UNI1) | ok                                                                                   | `6d3aeb47835b8327910734c4fcfac26d9285567b33d83ae6ca39cffeaf3baeab` |
+| 2   | UniSat pays our default request (any asset, no amount): 10 UNI1    | ok                                                                                   | `bbc0656512672fa572832edd0cecea65e8c8f7c82a742023c24a8be873c7d332` |
+| 3   | We pay UniSat's request with asset and amount (3 UNI1, going back) | ok                                                                                   | `b94deea9e2…` (accepted by UniSat)                                 |
+| 4   | We pay UniSat's "any asset" blind request (5 UXT)                  | ok                                                                                   | `b464c65a511914790cf1abc340d01beb7b8e78e3108bee13b20ed6d34f7abc8e` |
+| 5   | We pay UniSat's witness request (7 UXT)                            | ok after two fixes on our side; accepted by UniSat about 30 minutes late (see below) | `ea951d4945bf08aad99a72ce9fc85bd5798d32a0a044ac356a9bb769ae5f3e55` |
+| 6   | Round trip: UniSat sends 1 UXT (received in 4) back to us          | ok                                                                                   | (accepted, shown as "+1 UXT")                                      |
 
 Time from "consignment posted" to our wallet's answer: 12–18 seconds with our
 Receive screen open. Each side used its own proxy for the requests it made
@@ -56,7 +56,15 @@ with `rid_nonce`. The extension's engine is covered by the e2e test
 
 ## Open
 
-- Case 5: after fixes 2–4 our wallet sends to a UniSat witness request and shows success, but UniSat's side never sees the transfer. Their witness requests carry `rid_nonce` on the proxy address and key the transfer by it; which side deviates is being worked out. Until then: paying a UniSat witness request from Layerz does not complete. Blind requests, what their Receive screen makes by default, work.
+- Case 5 arrived late, and not because of the witness form (ids, `rid_nonce`,
+  `pk` and encryption all matched). The 7 UXT we sent included the 1 UXT UniSat
+  had just returned to us, in a transaction with no confirmation yet. UniSat
+  accepts an unconfirmed last transaction but not an unconfirmed one further
+  back in the asset's history: it puts the transfer aside and looks again after
+  5 minutes, 30 minutes, 2 hours. No refusal, no message to the sender. Our
+  wallet meanwhile showed success. Spending an asset received minutes ago
+  towards a UniSat user can therefore sit for a long time. To decide: make our
+  wallet wait for one confirmation before incoming assets can be spent.
 - Checked on the final build: two visits to Receive in a row show the same request (fix 4).
 - The success screen after a send should say "waiting for the receiver" until
   the transaction is broadcast, and the history row "Pending" should tell the
