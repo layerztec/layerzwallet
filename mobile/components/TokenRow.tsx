@@ -38,7 +38,10 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
     decimalPlaces = 2;
   }
   const formattedBalance = formatBalance(effectiveBalance, token.decimals, Math.min(decimalPlaces, 8));
-  const hasBalance = +formattedBalance > 0;
+  // Accepted but not confirmed yet (RGB): shown so an incoming transfer does
+  // not look lost, kept apart from the amount that can be spent.
+  const pendingBalance = token.pendingBalance && token.pendingBalance !== '0' ? formatBalance(token.pendingBalance, token.decimals, Math.min(decimalPlaces, 8)) : undefined;
+  const hasBalance = +formattedBalance > 0 || !!pendingBalance;
 
   // Report visibility to parent
   useEffect(() => {
@@ -78,7 +81,13 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
         <ThemedText style={styles.tokenAmount} testID={`token-amount-${token.id}`}>
           {formattedBalance} {token?.symbol}
         </ThemedText>
-        <ThemedText style={styles.tokenPrice}>{balance && tokenExchangeRate && tokenExchangeRate > 0 ? '$' + formatFiatBalance(balance, token.decimals, tokenExchangeRate) : null}</ThemedText>
+        {pendingBalance ? (
+          <ThemedText style={styles.tokenPrice} testID={`token-pending-${token.id}`}>
+            +{pendingBalance} pending
+          </ThemedText>
+        ) : (
+          <ThemedText style={styles.tokenPrice}>{balance && tokenExchangeRate && tokenExchangeRate > 0 ? '$' + formatFiatBalance(balance, token.decimals, tokenExchangeRate) : null}</ThemedText>
+        )}
       </View>
     </Pressable>
   );

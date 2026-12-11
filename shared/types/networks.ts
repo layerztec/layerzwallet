@@ -12,6 +12,8 @@ export const NETWORK_SPARK = 'spark' as const;
 export const NETWORK_LIGHTNING = 'lightning' as const;
 export const NETWORK_USDT = 'USDT' as const;
 export const NETWORK_STACKS = 'stacks' as const;
+export const NETWORK_RGB = 'rgb' as const;
+export const NETWORK_RGB_TESTNET = 'rgb_testnet' as const;
 
 const NetworksIterator = {
   BITCOIN: NETWORK_BITCOIN,
@@ -28,10 +30,20 @@ const NetworksIterator = {
   LIGHTNING: NETWORK_LIGHTNING,
   USDT: NETWORK_USDT,
   STACKS: NETWORK_STACKS,
+  RGB: NETWORK_RGB,
+  RGB_TESTNET: NETWORK_RGB_TESTNET,
 } as const;
 
 export type Networks = (typeof NetworksIterator)[keyof typeof NetworksIterator];
 
+/**
+ * RGB mainnet carries real USDT, and an RGB wallet cannot be recovered from
+ * the seed alone: it needs its cloud backup. UTEXO has only a dev backup
+ * server so far, so mainnet stays out of the network list until a production
+ * one exists.
+ */
+export const RGB_MAINNET_ENABLED = false;
+
 export const getAvailableNetworks = (): Networks[] => {
-  return Object.values(NetworksIterator).filter((network) => network !== NETWORK_SEPOLIA);
+  return Object.values(NetworksIterator).filter((network) => network !== NETWORK_SEPOLIA && (network !== NETWORK_RGB || RGB_MAINNET_ENABLED));
 };

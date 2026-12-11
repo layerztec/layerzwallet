@@ -77,7 +77,7 @@ export default function Transaction({ transaction, onPress }: TransactionProps) 
 
   const formattedTransactionDate = useMemo(() => {
     if (transaction.status === 'pending') {
-      return 'Pending...';
+      return transaction.statusNote ?? 'Pending...';
     }
 
     const date = new Date(transaction.timestamp * 1000);
@@ -86,7 +86,7 @@ export default function Transaction({ transaction, onPress }: TransactionProps) 
       day: '2-digit',
       year: 'numeric',
     });
-  }, [transaction.status, transaction.timestamp]);
+  }, [transaction.status, transaction.statusNote, transaction.timestamp]);
 
   const transactionTypeText = useMemo(() => {
     if (isZeroAmountWithSingleToken) {

@@ -22,12 +22,15 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
 
   const { balance } = useTokenBalance(network, accountNumber, token.id, BackgroundCaller);
 
-  useEffect(() => {
-    if (!balance && !token.balance) return;
-    setShow(true);
-  }, [token, balance, setShow]);
+  // Accepted but not confirmed yet (RGB): shown apart from what can be spent.
+  const pendingBalance = token.pendingBalance && token.pendingBalance !== '0' ? formatBalance(token.pendingBalance, token.decimals, token.decimals) : undefined;
 
-  if (!balance && !token.balance) return null;
+  useEffect(() => {
+    if (!balance && !token.balance && !pendingBalance) return;
+    setShow(true);
+  }, [token, balance, pendingBalance, setShow]);
+
+  if (!balance && !token.balance && !pendingBalance) return null;
 
   const formattedBalance = formatBalance(balance ?? token.balance ?? '0', token.decimals, token.decimals);
 
@@ -50,7 +53,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
 
   // displaying token only if its balance is above the threshold. Threshold is arbitrary atm, probably
   // should be configurable per token
-  if (+formattedBalance === 0) return null;
+  if (+formattedBalance === 0 && !pendingBalance) return null;
 
   return (
     <div
@@ -71,6 +74,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
 
       <span style={{ fontSize: 14, marginLeft: 'auto', marginRight: 16 }}>
         <span style={{ fontWeight: 'bold' }}>{token.symbol}</span> {balance ? formattedBalance : ''}
+        {pendingBalance ? <span style={{ color: '#888', marginLeft: 6 }}>+{pendingBalance} pending</span> : null}
       </span>
       <div style={{ display: 'flex', gap: 6 }}>
         <button

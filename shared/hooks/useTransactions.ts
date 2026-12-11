@@ -4,6 +4,7 @@ import useSWR from 'swr';
 import { EvmWallet } from '@shared/class/evm-wallet';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { ArkWallet } from '@shared/class/wallets/ark-wallet';
+import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { StacksWallet } from '@shared/class/wallets/stacks-wallet';
 import { CommonTransaction } from '@shared/types/common-transaction';
 import { AllNetworkInfos } from '../models/all-network-infos';
@@ -15,12 +16,15 @@ import {
   NETWORK_LIGHTNING,
   NETWORK_LIQUID,
   NETWORK_LIQUID_TESTNET,
+  NETWORK_RGB,
+  NETWORK_RGB_TESTNET,
   NETWORK_ROOTSTOCK,
   NETWORK_SPARK,
   NETWORK_STACKS,
   NETWORK_USDT,
   Networks,
 } from '../types/networks';
+import { getRgbUsdtAsset } from '@shared/models/rgb-usdt';
 import { USDT_TOKENS } from '@shared/models/token-list';
 
 interface txFetcherArg {
@@ -95,6 +99,12 @@ export const txFetcher = async (arg: txFetcherArg): Promise<CommonTransaction[]>
       return await wallet.getCommonTransactions();
     }
 
+    if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {
+      const wallet = await backgroundCaller.lazyInitWallet(network, accountNumber);
+      assert(wallet instanceof RgbWallet, 'Not an RGB wallet');
+      return await wallet.getCommonTransactions();
+    }
+
     if (network === NETWORK_USDT) {
       // join Liquid and Rootstock, filter by token transactions
       const liquidTxs = await backgroundCaller.getCommonTransactions(NETWORK_LIQUID, accountNumber);
@@ -104,10 +114,16 @@ export const txFetcher = async (arg: txFetcherArg): Promise<CommonTransaction[]>
       rootstockWallet.etherScanApiUrl = AllNetworkInfos[NETWORK_ROOTSTOCK].etherScanApiUrl;
       await rootstockWallet.fetchTransactions();
       const rootstockTxs = rootstockWallet.getCommonTransactions();
-      const tsx = [...liquidTxs, ...rootstockTxs];
-      const USDT_IDS = Object.values(USDT_TOKENS)
-        .flatMap((network) => network)
-        .map((id) => id.toLowerCase());
+      // Mainnet only, like the total: testnet transfers have their own screen.
+      const rgbUsdt = getRgbUsdtAsset(NETWORK_RGB);
+      let rgbTxs: CommonTransaction[] = [];
+      if (rgbUsdt) {
+        const rgbWallet = await backgroundCaller.lazyInitWallet(NETWORK_RGB, accountNumber);
+        assert(rgbWallet instanceof RgbWallet, 'Not an RGB wallet');
+        rgbTxs = await rgbWallet.getCommonTransactions();
+      }
+      const tsx = [...liquidTxs, ...rootstockTxs, ...rgbTxs];
+      const USDT_IDS = [...Object.values(USDT_TOKENS).flatMap((network) => network), ...(rgbUsdt ? [rgbUsdt.assetId] : [])].map((id) => id.toLowerCase());
       return tsx
         .filter((tx) => {
           // show token transfers only
@@ -131,6 +147,11 @@ export function useTransactions(network: Networks, accountNumber: number, backgr
     case NETWORK_SPARK:
     case NETWORK_ARK_MUTINYNET:
       refreshInterval = 20_000;
+      break;
+
+    case NETWORK_RGB:
+    case NETWORK_RGB_TESTNET:
+      refreshInterval = 60_000;
       break;
 
     case NETWORK_LIGHTNING:
