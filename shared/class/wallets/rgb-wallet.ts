@@ -504,6 +504,15 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     params: { assetId?: string; amount?: number; durationSeconds?: number; minConfirmations?: number } = {}
   ): Promise<{ invoice: string; type: 'blind' | 'witness'; recipientId: string; expirationTimestamp: number | null }> {
     let out: { invoice: string; type: 'blind' | 'witness'; recipientId: string; expirationTimestamp: number | null };
+    // The Receive screen asks for a default request (any asset, any amount)
+    // on every visit. Each new blind request reserves a colorable output
+    // until it is paid or expires, so a few visits used them all up and the
+    // next send had none for its change. An open default request is as good
+    // as a new one: hand that out again.
+    if (!params.assetId && params.amount === undefined && params.durationSeconds === undefined && params.minConfirmations === undefined) {
+      const open = await this.findOpenDefaultRequest();
+      if (open) return open;
+    }
     try {
       const r = await this.sdk().blindReceive(params);
       out = { invoice: r.invoice, type: 'blind', recipientId: r.recipientId, expirationTimestamp: r.expirationTimestamp };
@@ -520,6 +529,25 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     // the invoice is still usable if the backup fails; the ledger records it.
     await this.tryBackup();
     return out;
+  }
+
+  /** Reuse only a request that still has this long to live. */
+  private static readonly REUSE_REQUEST_MIN_LIFETIME_SEC = 6 * 3600;
+
+  private async findOpenDefaultRequest(): Promise<{ invoice: string; type: 'blind'; recipientId: string; expirationTimestamp: number | null } | undefined> {
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      // Without an asset id the list holds the receives no asset is known for yet.
+      const transfers: { status?: string; kind?: string; invoiceString?: string; recipientId?: string; expiration?: number }[] = await this.sdk().listTransfers();
+      const open = transfers
+        .filter((t) => t.status === 'WaitingCounterparty' && t.kind === 'ReceiveBlind' && t.recipientId && t.invoiceString?.startsWith('rgb:~/~/~/'))
+        .filter((t) => typeof t.expiration === 'number' && t.expiration - now > RgbWallet.REUSE_REQUEST_MIN_LIFETIME_SEC)
+        .sort((a, b) => b.expiration! - a.expiration!)[0];
+      return open ? { invoice: open.invoiceString!, type: 'blind', recipientId: open.recipientId!, expirationTimestamp: open.expiration! } : undefined;
+    } catch (e) {
+      globalThis.handleError?.(e, 'rgb-wallet.ts:findOpenDefaultRequest');
+      return undefined;
+    }
   }
 
   /**
@@ -646,7 +674,9 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         // background top-up keeps a few, but several receives in a row use
         // them up; make more and try once again instead of failing the send.
         if (!isInsufficientAllocationSlots(e)) throw e;
-        await this.sdk().createUtxos({ upTo: true, num: RgbWallet.UTXO_PREPARE_TARGET, size: RgbWallet.UTXO_PREPARE_SIZE_SATS, feeRate: params.feeRate });
+        // Not `upTo`: that counts outputs reserved by open receive requests
+        // as available and then creates nothing.
+        await this.sdk().createUtxos({ upTo: false, num: 2, size: RgbWallet.UTXO_PREPARE_SIZE_SATS, feeRate: params.feeRate });
         result = await this.sdk().send(params);
       }
     } catch (e) {
@@ -689,7 +719,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
           await this.sdk().refreshWallet();
           const transfers = await this.sdk().listTransfers(assetId);
           const mine = transfers.find((t) => t.txid === txid);
-          if (!mine || mine.status !== 'WaitingCounterparty') return;
+          if (!mine || !['Initiated', 'WaitingCounterparty', 'WaitingSafeHeight', 'WaitingBroadcast'].includes(mine.status)) return;
         } catch (e) {
           globalThis.handleError?.(e, 'rgb-wallet.ts:watchSendUntilBroadcast');
         }

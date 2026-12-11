@@ -353,6 +353,34 @@ describe('RgbWallet', () => {
       }
     });
 
+    it('requestReceive: hands out the open default request again instead of reserving another output', async () => {
+      const soon = Math.floor(Date.now() / 1000) + 3600;
+      const later = Math.floor(Date.now() / 1000) + 20 * 3600;
+      const listTransfers = vi.fn().mockResolvedValue([
+        { status: 'WaitingCounterparty', kind: 'ReceiveBlind', recipientId: 'sb:utxob:soon', invoiceString: 'rgb:~/~/~/sb:utxob:soon?expiry=1', expiration: soon },
+        { status: 'WaitingCounterparty', kind: 'ReceiveBlind', recipientId: 'sb:utxob:named', invoiceString: 'rgb:asset/~/~/sb:utxob:named', expiration: later },
+        { status: 'Settled', kind: 'ReceiveBlind', recipientId: 'sb:utxob:paid', invoiceString: 'rgb:~/~/~/sb:utxob:paid', expiration: later },
+        { status: 'WaitingCounterparty', kind: 'ReceiveBlind', recipientId: 'sb:utxob:open', invoiceString: 'rgb:~/~/~/sb:utxob:open?expiry=2', expiration: later },
+      ]);
+      const { sdkWallet } = installAdapter({ listTransfers });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      const calls = (sdkWallet.blindReceive as any).mock.calls.length;
+
+      await expect(w.requestReceive({})).resolves.toEqual({ invoice: 'rgb:~/~/~/sb:utxob:open?expiry=2', type: 'blind', recipientId: 'sb:utxob:open', expirationTimestamp: later });
+      expect((sdkWallet.blindReceive as any).mock.calls.length).toBe(calls);
+
+      // A request with an asset or an amount is always a new one.
+      await w.requestReceive({ assetId: 'rgb:asset' });
+      expect((sdkWallet.blindReceive as any).mock.calls.length).toBe(calls + 1);
+
+      // Nothing open: a new default request.
+      listTransfers.mockResolvedValue([]);
+      await w.requestReceive({});
+      expect((sdkWallet.blindReceive as any).mock.calls.length).toBe(calls + 2);
+    });
+
     it('transferToken: makes colorable outputs and retries when none is free for the change', async () => {
       const send = vi.fn().mockRejectedValueOnce(new Error('InsufficientAllocationSlots')).mockResolvedValue({ txid: 'tx-retry', batchTransferIdx: 1 });
       const { sdkWallet } = installAdapter({
