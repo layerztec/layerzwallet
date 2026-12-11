@@ -14,6 +14,7 @@ import ScreenHeader from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { detectRgbIncoming, RgbBalanceSnapshot, RgbIncoming, snapshotRgbBalances } from '@shared/modules/rgb-incoming';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { buildRgbReceiveParams, RgbReceiveParams } from '@shared/modules/rgb-receive-params';
@@ -49,8 +50,8 @@ export default function ReceiveRgbTokenScreen() {
   const [result, setResult] = useState<ReceiveResult | null>(null);
   const [isCopied, setIsCopied] = useState(false);
 
-  const [received, setReceived] = useState<{ symbol: string; name: string; decimals: number; delta: string } | null>(null);
-  const initialBalancesRef = useRef<Map<string, string> | null>(null);
+  const [received, setReceived] = useState<RgbIncoming | null>(null);
+  const initialBalancesRef = useRef<RgbBalanceSnapshot | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | number | null>(null);
 
   // Cache the wallet's known token list for the asset dropdown. RGB asset
@@ -76,8 +77,8 @@ export default function ReceiveRgbTokenScreen() {
   }, [network, accountNumber]);
 
   // Snapshot current balances right after we've generated an invoice, then
-  // poll every 4s for an increase. First detected delta wins; we stop polling
-  // and show a success card.
+  // poll every 4s for an increase. First detected delta wins and gets the
+  // card; polling goes on until that transfer has its confirmation.
   useEffect(() => {
     if (!result) return;
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
@@ -87,24 +88,23 @@ export default function ReceiveRgbTokenScreen() {
       if (cancelled || !(wallet instanceof RgbWallet)) return;
       await wallet.fetchTokenBalances();
       if (cancelled) return;
-      const initial = new Map<string, string>();
-      for (const t of wallet.getTokenBalances()) initial.set(t.id, String(t.balance ?? '0'));
-      initialBalancesRef.current = initial;
+      initialBalancesRef.current = snapshotRgbBalances(wallet.getTokenBalances());
 
+      // Stays on after the transfer shows up: it is "incoming" until its
+      // confirmation, and the card turns to "received" when that comes.
+      let shown: RgbIncoming | undefined;
       const tick = async () => {
         const w = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
         if (cancelled || !(w instanceof RgbWallet)) return;
         await w.fetchTokenBalances();
-        if (cancelled) return;
-        for (const t of w.getTokenBalances()) {
-          const cur = new BigNumber(String(t.balance ?? '0'));
-          const ini = new BigNumber(initialBalancesRef.current?.get(t.id) ?? '0');
-          if (cur.gt(ini)) {
-            setReceived({ symbol: t.symbol, name: t.name, decimals: t.decimals, delta: cur.minus(ini).toString(10) });
-            if (pollTimerRef.current) clearInterval(pollTimerRef.current as number);
-            pollTimerRef.current = null;
-            return;
-          }
+        if (cancelled || !initialBalancesRef.current) return;
+        const next = detectRgbIncoming(initialBalancesRef.current, w.getTokenBalances(), shown);
+        if (!next || next === shown) return;
+        shown = next;
+        setReceived(next);
+        if (next.confirmed && pollTimerRef.current) {
+          clearInterval(pollTimerRef.current as number);
+          pollTimerRef.current = null;
         }
       };
       pollTimerRef.current = setInterval(tick, 4_000);
@@ -200,20 +200,22 @@ export default function ReceiveRgbTokenScreen() {
     }
   };
 
-  // Success card — shown when balance polling detects an asset increase.
+  // Shown when polling detects an incoming asset: "Incoming" while it waits
+  // for its confirmation (it cannot be spent yet), "Received" after.
   if (received) {
     const display = formatTokenAmount(received.delta, received.decimals);
     return (
       <RadialGradientScreen network={network}>
         <Stack.Screen options={{ headerShown: false }} />
-        <ScreenHeader title="Received" />
+        <ScreenHeader title={received.confirmed ? 'Received' : 'Incoming'} />
         <View style={styles.body}>
-          <View style={styles.successCard}>
-            <Ionicons name="checkmark-circle" size={64} color="#4CAF50" style={styles.successIcon} />
+          <View style={styles.successCard} testID={received.confirmed ? 'rgb-received-confirmed' : 'rgb-received-pending'}>
+            <Ionicons name={received.confirmed ? 'checkmark-circle' : 'time-outline'} size={64} color={received.confirmed ? '#4CAF50' : '#FFCC00'} style={styles.successIcon} />
             <ThemedText style={styles.successTitle}>
               +{display} {received.symbol}
             </ThemedText>
             <ThemedText style={styles.successSubtitle}>{received.name}</ThemedText>
+            {!received.confirmed && <ThemedText style={styles.successSubtitle}>Waiting for one confirmation, about 10 minutes. You can spend it after that.</ThemedText>}
           </View>
           <Button title="Done" onPress={() => router.back()} />
         </View>

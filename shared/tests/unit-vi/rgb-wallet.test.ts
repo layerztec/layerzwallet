@@ -353,6 +353,42 @@ describe('RgbWallet', () => {
       }
     });
 
+    it('requestReceive: the witness fallback asks for a confirmation too, and a caller can still set its own', async () => {
+      const { sdkWallet } = installAdapter({ blindReceive: vi.fn().mockRejectedValue(new Error('InsufficientAllocationSlots')) });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      await w.requestReceive({ amount: 5 });
+      expect(sdkWallet.witnessReceive).toHaveBeenCalledWith({ amount: 5, minConfirmations: 1 });
+      await w.requestReceive({ amount: 5, minConfirmations: 3 });
+      expect(sdkWallet.witnessReceive).toHaveBeenLastCalledWith({ amount: 5, minConfirmations: 3 });
+    });
+
+    it('getSendState: tells waiting for the receiver from broadcast, confirmed and failed', async () => {
+      const listTransfers = vi.fn();
+      installAdapter({ listTransfers });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      const cases: [string, string][] = [
+        ['WaitingCounterparty', 'waiting_receiver'],
+        ['WaitingBroadcast', 'waiting_receiver'],
+        ['WaitingConfirmations', 'broadcast'],
+        ['Settled', 'confirmed'],
+        ['Failed', 'failed'],
+      ];
+      for (const [status, state] of cases) {
+        // The receive with the same txid is another wallet's view of it, not ours.
+        listTransfers.mockResolvedValue([
+          { txid: 'tx-1', kind: 'ReceiveBlind', status: 'Settled' },
+          { txid: 'tx-1', kind: 'Send', status },
+        ]);
+        await expect(w.getSendState('rgb:asset', 'tx-1')).resolves.toBe(state);
+      }
+      listTransfers.mockResolvedValue([]);
+      await expect(w.getSendState('rgb:asset', 'tx-1')).resolves.toBe('unknown');
+    });
+
     it('requestReceive: hands out the open default request again instead of reserving another output', async () => {
       const soon = Math.floor(Date.now() / 1000) + 3600;
       const later = Math.floor(Date.now() / 1000) + 20 * 3600;
@@ -920,6 +956,25 @@ describe('RgbWallet', () => {
       expect(w.getTokenBalances()[0].balance).toBe('42');
     });
 
+    it('keeps what is accepted but not confirmed apart from what can be spent', async () => {
+      const { sdkWallet } = installAdapter();
+      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
+        nia: [
+          { assetId: 'in', name: 'In', ticker: 'IN', precision: 0, balance: { settled: 10, future: 35, spendable: 10 } },
+          // Our own send in flight: less is coming back than is settled. Nothing incoming.
+          { assetId: 'out', name: 'Out', ticker: 'OUT', precision: 0, balance: { settled: 100, future: 95, spendable: 0 } },
+        ],
+      });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      await w.fetchTokenBalances();
+      const [incoming, outgoing] = w.getTokenBalances();
+      expect(incoming).toMatchObject({ balance: '10', pendingBalance: '25' });
+      expect(outgoing.balance).toBe('0');
+      expect(outgoing.pendingBalance).toBeUndefined();
+    });
+
     it('dedupes concurrent callers into a single SDK round-trip', async () => {
       const { sdkWallet } = installAdapter();
       (sdkWallet.listAssets as any) = vi.fn().mockImplementation(async () => {
@@ -968,7 +1023,8 @@ describe('RgbWallet', () => {
       w.setSecret(MNEMONIC);
       await w.init({} as any);
       const out = await w.requestReceive({ assetId: 'rgb:asset-1', amount: 100 });
-      expect(sdkWallet.blindReceive).toHaveBeenCalledWith({ assetId: 'rgb:asset-1', amount: 100 });
+      // One confirmation before the asset can be spent (the engine's default is none).
+      expect(sdkWallet.blindReceive).toHaveBeenCalledWith({ assetId: 'rgb:asset-1', amount: 100, minConfirmations: 1 });
       expect(sdkWallet.witnessReceive).not.toHaveBeenCalled();
       expect(out.type).toBe('blind');
       expect(out.invoice).toBe('rgb:blind-invoice');

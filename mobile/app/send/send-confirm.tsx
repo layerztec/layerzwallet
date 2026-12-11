@@ -24,6 +24,7 @@ import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { StacksWallet } from '@shared/class/wallets/stacks-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { RGB_SEND_STATE_TEXT, useRgbSendState } from '@shared/hooks/useRgbSendState';
 import { useCachedExchangeRate } from '@shared/hooks/useCachedExchangeRate';
 import { getDecimalsByNetwork, getIsAccountBased, getIsEVM, getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
@@ -80,6 +81,15 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   // the txid visible and funnels the user into retrying the backup —
   // never back into the confirm button.
   const [sentNotBackedUp, setSentNotBackedUp] = useState<{ txid: string } | null>(null);
+  // An asset transfer is not on the network when the send call returns: it
+  // waits for the receiver's wallet. The screen follows it from here.
+  const [rgbTransfer, setRgbTransfer] = useState<{ assetId: string; txid: string } | null>(null);
+  const rgbSendState = useRgbSendState(
+    () => (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET ? BackgroundExecutor.lazyInitWallet(network, accountNumber) : undefined),
+    rgbTransfer?.assetId,
+    rgbTransfer?.txid
+  );
+  const rgbSendPending = !!rgbTransfer && (rgbSendState === 'waiting_receiver' || rgbSendState === 'failed');
   const [isRetryingBackup, setIsRetryingBackup] = useState(false);
   // RGB only: before enabling Send, run a REAL backup as a liveness probe of
   // the VSS server (a plain ping lies — the server can answer while
@@ -237,6 +247,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
           if (!transactionId) {
             throw new Error('Transaction failed');
           }
+          if (wallet instanceof RgbWallet) setRgbTransfer({ assetId: token.id, txid: transactionId });
         } else {
           // Native coin transfer
           const networkDecimals = getDecimalsByNetwork(network);
@@ -281,6 +292,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
       // backup failures — funds ARE sent; only the backup is missing.
       if (typeof error?.txid === 'string' && error.txid) {
         setSentNotBackedUp({ txid: error.txid });
+        if (isRgb && token) setRgbTransfer({ assetId: token.id, txid: error.txid });
       } else {
         setError(error.message || 'Failed to broadcast transaction');
       }
@@ -357,7 +369,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
         <KeyboardAvoidingView style={styles.keyboardAvoidingView} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}>
           <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <View style={styles.container}>
-              {showRiveAnimation && (
+              {showRiveAnimation && !rgbSendPending && (
                 <View style={styles.riveContainer}>
                   <SuccessRiveAnimation />
                 </View>
@@ -469,6 +481,12 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
         </KeyboardAvoidingView>
         {!error && !sentNotBackedUp && (
           <View style={styles.bottomDock} pointerEvents="box-none">
+            {isSuccess && rgbTransfer && (
+              <View style={styles.sendStateBox} testID={`rgb-send-state-${rgbSendState}`}>
+                <ThemedText style={styles.sendStateTitle}>{RGB_SEND_STATE_TEXT[rgbSendState].title}</ThemedText>
+                <ThemedText style={styles.sendStateText}>{RGB_SEND_STATE_TEXT[rgbSendState].text}</ThemedText>
+              </View>
+            )}
             <Pressable
               style={[styles.sendButton, (isBroadcasting || vssProbe === 'checking') && styles.disabledButton]}
               onPress={isSuccess ? handleHome : broadcast}
@@ -528,6 +546,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+  },
+  sendStateBox: {
+    marginBottom: 12,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  sendStateTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  sendStateText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: 'rgba(255, 255, 255, 0.75)',
+    textAlign: 'center',
   },
   errorTitle: {
     fontSize: 24,

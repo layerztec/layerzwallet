@@ -513,14 +513,19 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       const open = await this.findOpenDefaultRequest();
       if (open) return open;
     }
+    // The engine's own default is zero confirmations: an asset is spendable
+    // the moment its transfer is accepted. Sent on from there, it reaches the
+    // next wallet with an unconfirmed transaction in its history, which other
+    // wallets (UniSat) put aside for up to two hours. Ask for one block.
+    const request = { ...params, minConfirmations: params.minConfirmations ?? RgbWallet.RECEIVE_MIN_CONFIRMATIONS };
     try {
-      const r = await this.sdk().blindReceive(params);
+      const r = await this.sdk().blindReceive(request);
       out = { invoice: r.invoice, type: 'blind', recipientId: r.recipientId, expirationTimestamp: r.expirationTimestamp };
     } catch (e) {
       // Only fall through for the specific "no slots" error — anything else is
       // a real failure (network, validation, etc.) and should propagate.
       if (!isInsufficientAllocationSlots(e)) throw e;
-      const r = await this.sdk().witnessReceive(params);
+      const r = await this.sdk().witnessReceive(request);
       out = { invoice: r.invoice, type: 'witness', recipientId: r.recipientId, expirationTimestamp: r.expirationTimestamp };
     }
     // The invoice created pending recipient state (a concealed seal) in the
@@ -530,6 +535,9 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     await this.tryBackup();
     return out;
   }
+
+  /** Confirmations an incoming transfer needs before its assets can be spent. */
+  static readonly RECEIVE_MIN_CONFIRMATIONS = 1;
 
   /** Reuse only a request that still has this long to live. */
   private static readonly REUSE_REQUEST_MIN_LIFETIME_SEC = 6 * 3600;
@@ -699,6 +707,17 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     return result.txid;
   }
 
+  /**
+   * Where a transfer made by `transferToken` is now. `send` returns with the
+   * transaction signed and handed to the receiver's proxy, not broadcast: it
+   * goes to the network when a refresh sees the receiver's answer. Reads the
+   * engine's local state only; `watchSendUntilBroadcast` does the refreshing.
+   */
+  async getSendState(assetId: string, txid: string): Promise<RgbSendState> {
+    const transfers: { txid?: string; kind?: string; status?: string }[] = await this.sdk().listTransfers(assetId);
+    return sendStateOf(transfers.find((t) => t.txid === txid && t.kind === 'Send')?.status);
+  }
+
   private static readonly SEND_WATCH_INTERVAL_MS = 10_000;
   private static readonly SEND_WATCH_ATTEMPTS = 30;
 
@@ -719,7 +738,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
           await this.sdk().refreshWallet();
           const transfers = await this.sdk().listTransfers(assetId);
           const mine = transfers.find((t) => t.txid === txid);
-          if (!mine || !['Initiated', 'WaitingCounterparty', 'WaitingSafeHeight', 'WaitingBroadcast'].includes(mine.status)) return;
+          if (!mine || sendStateOf(mine.status) !== 'waiting_receiver') return;
         } catch (e) {
           globalThis.handleError?.(e, 'rgb-wallet.ts:watchSendUntilBroadcast');
         }
@@ -768,6 +787,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
           symbol: a.ticker ?? a.name,
           decimals: a.precision,
           balance: String(a.balance.spendable),
+          pendingBalance: incomingPending(a.balance),
           logoURI: a.media?.filePath,
         }));
 
@@ -839,6 +859,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         amount: hasTokens ? undefined : Math.abs(netSats),
         fee: tx.fee,
         status: tx.confirmationTime ? 'confirmed' : 'pending',
+        statusNote: !tx.confirmationTime && hasTokens ? 'Waiting for confirmation' : undefined,
         blockHeight: tx.confirmationTime?.height,
         tokenTransfers: hasTokens ? tokenTransfers : undefined,
         counterparty: sendCounterparty,
@@ -873,6 +894,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         timestamp,
         direction,
         status: transferStatusToCommon(t.status),
+        statusNote: transferStatusNote(t.kind, t.status),
         tokenTransfers: tokenTransfers.length > 0 ? tokenTransfers : undefined,
         counterparty: direction === 'send' ? t.recipientId : undefined,
         explorerUrl: explorerBase && t.txid ? `${explorerBase}/tx/${t.txid}` : undefined,
@@ -1242,6 +1264,44 @@ function isVssBackupMissing(e: unknown): boolean {
   if (/VSS\s+backup\s+not\s+configured|VSS\s+not\s+initialized/i.test(text)) return true;
   if (/bincode error while reading entry|failed to fill whole buffer/i.test(text)) return true;
   return false;
+}
+
+/**
+ * What is on its way in and cannot be spent yet: accepted transfers waiting
+ * for their confirmation. `future` is the balance once everything pending
+ * settles, so the part above `settled` is incoming. Undefined when nothing is.
+ */
+function incomingPending(balance: { settled: number; future: number }): string | undefined {
+  const pending = BigInt(balance.future) - BigInt(balance.settled);
+  return pending > 0n ? pending.toString() : undefined;
+}
+
+/** Where a transfer we sent is: see RgbWallet.getSendState. */
+export type RgbSendState = 'waiting_receiver' | 'broadcast' | 'confirmed' | 'failed' | 'unknown';
+
+function sendStateOf(status: string | undefined): RgbSendState {
+  switch (status) {
+    case 'Initiated':
+    case 'WaitingCounterparty':
+    case 'WaitingSafeHeight':
+    case 'WaitingBroadcast':
+      return 'waiting_receiver';
+    case 'WaitingConfirmations':
+      return 'broadcast';
+    case 'Settled':
+      return 'confirmed';
+    case 'Failed':
+      return 'failed';
+    default:
+      return 'unknown';
+  }
+}
+
+/** A line for the history row that says what a pending transfer waits for. */
+function transferStatusNote(kind: string | undefined, status: string): string | undefined {
+  if (status === 'WaitingConfirmations') return 'Waiting for confirmation';
+  if (kind === 'Send' && sendStateOf(status) === 'waiting_receiver') return 'Waiting for the receiver';
+  return undefined;
 }
 
 function transferStatusToCommon(status: string): CommonTransaction['status'] {

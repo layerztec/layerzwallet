@@ -1,11 +1,11 @@
 import assert from 'assert';
 import writeQR from '@paulmillr/qr';
-import BigNumber from 'bignumber.js';
 import { ArrowDownRightIcon, ClipboardCopy } from 'lucide-react';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { detectRgbIncoming, RgbBalanceSnapshot, RgbIncoming, snapshotRgbBalances } from '@shared/modules/rgb-incoming';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { buildRgbReceiveParams, RgbReceiveParams } from '@shared/modules/rgb-receive-params';
@@ -48,8 +48,8 @@ const ReceiveRgbToken: React.FC = () => {
   const [qrSrc, setQrSrc] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
-  const [received, setReceived] = useState<{ symbol: string; name: string; decimals: number; delta: string } | null>(null);
-  const initialBalancesRef = useRef<Map<string, string> | null>(null);
+  const [received, setReceived] = useState<RgbIncoming | null>(null);
+  const initialBalancesRef = useRef<RgbBalanceSnapshot | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | number | null>(null);
 
   const isRgb = network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
@@ -84,24 +84,23 @@ const ReceiveRgbToken: React.FC = () => {
       if (cancelled || !(wallet instanceof RgbWallet)) return;
       await wallet.fetchTokenBalances();
       if (cancelled) return;
-      const initial = new Map<string, string>();
-      for (const t of wallet.getTokenBalances()) initial.set(t.id, String(t.balance ?? '0'));
-      initialBalancesRef.current = initial;
+      initialBalancesRef.current = snapshotRgbBalances(wallet.getTokenBalances());
 
+      // Stays on after the transfer shows up: it is "incoming" until its
+      // confirmation, and the card turns to "received" when that comes.
+      let shown: RgbIncoming | undefined;
       const tick = async () => {
         const w = await BackgroundCaller.lazyInitWallet(network, accountNumber);
         if (cancelled || !(w instanceof RgbWallet)) return;
         await w.fetchTokenBalances();
-        if (cancelled) return;
-        for (const t of w.getTokenBalances()) {
-          const cur = new BigNumber(String(t.balance ?? '0'));
-          const ini = new BigNumber(initialBalancesRef.current?.get(t.id) ?? '0');
-          if (cur.gt(ini)) {
-            setReceived({ symbol: t.symbol, name: t.name, decimals: t.decimals, delta: cur.minus(ini).toString(10) });
-            if (pollTimerRef.current) clearInterval(pollTimerRef.current as number);
-            pollTimerRef.current = null;
-            return;
-          }
+        if (cancelled || !initialBalancesRef.current) return;
+        const next = detectRgbIncoming(initialBalancesRef.current, w.getTokenBalances(), shown);
+        if (!next || next === shown) return;
+        shown = next;
+        setReceived(next);
+        if (next.confirmed && pollTimerRef.current) {
+          clearInterval(pollTimerRef.current as number);
+          pollTimerRef.current = null;
         }
       };
       pollTimerRef.current = setInterval(tick, 4_000);
@@ -199,15 +198,16 @@ const ReceiveRgbToken: React.FC = () => {
     const display = formatBalance(received.delta, received.decimals, 8);
     return (
       <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">Received</ThemedText>
-        <div style={{ textAlign: 'center', padding: '20px' }}>
-          <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-          <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
+        <ThemedText type="headline">{received.confirmed ? 'Received' : 'Incoming'}</ThemedText>
+        <div style={{ textAlign: 'center', padding: '20px' }} data-testid={received.confirmed ? 'rgb-received-confirmed' : 'rgb-received-pending'}>
+          <div style={{ color: received.confirmed ? '#4CAF50' : '#E0A800', fontSize: '48px', marginBottom: '20px' }}>{received.confirmed ? '✓' : '…'}</div>
+          <h2 style={{ color: received.confirmed ? '#4CAF50' : '#E0A800', marginBottom: '15px' }}>
             <ThemedText type="headline">
               +{display} {received.symbol}
             </ThemedText>
           </h2>
           <div style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>{received.name}</div>
+          {!received.confirmed ? <div style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>Waiting for one confirmation, about 10 minutes. You can spend it after that.</div> : null}
           <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { RGB_SEND_STATE_TEXT, useRgbSendState } from '@shared/hooks/useRgbSendState';
 import { getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
@@ -56,11 +57,13 @@ const SendRgb: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [step, setStep] = useState<Step>(Step.Init);
   const [txid, setTxid] = useState<string>('');
+  const [sentAssetId, setSentAssetId] = useState<string>('');
   const [vanillaSatBalance, setVanillaSatBalance] = useState<number | null>(null);
   const [gaps, setGaps] = useState<InvoiceGaps | null>(null);
   const [assetId, setAssetId] = useState<string>('');
   const decoded = useRef<DecodedInvoiceState | DecodedTaprootState | null>(null);
   const walletRef = useRef<RgbWallet | null>(null);
+  const sendState = useRgbSendState(() => walletRef.current, sentAssetId, txid);
 
   const isRgb = network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
 
@@ -163,6 +166,7 @@ const SendRgb: React.FC = () => {
       }
       assert(id, 'Transaction failed');
       setTxid(id);
+      setSentAssetId(d.isInvoice ? d.token.id : '');
       setStep(Step.Sent);
     } catch (e: any) {
       // A post-broadcast backup failure carries the txid (see
@@ -171,6 +175,7 @@ const SendRgb: React.FC = () => {
       // second tap would broadcast a second payment.
       if (e?.txid) {
         setTxid(e.txid);
+        setSentAssetId(decoded.current?.isInvoice ? decoded.current.token.id : '');
         setError('Sent, but cloud backup failed — it will retry on the next wallet change.');
         setStep(Step.Sent);
         return;
@@ -181,11 +186,13 @@ const SendRgb: React.FC = () => {
   };
 
   if (step === Step.Sent) {
+    const sent = RGB_SEND_STATE_TEXT[sendState];
+    const color = sendState === 'failed' ? '#FF6B6B' : sendState === 'waiting_receiver' ? '#E0A800' : '#4CAF50';
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ color: '#4CAF50', fontSize: 48, marginBottom: 20 }}>✓</div>
-        <h2 style={{ color: '#4CAF50', marginBottom: 15 }}>Sent!</h2>
-        <p style={{ color: '#ccc', marginBottom: 6 }}>Your transaction is on its way.</p>
+      <div style={{ textAlign: 'center', padding: '20px' }} data-testid={`rgb-send-state-${sendState}`}>
+        <div style={{ color, fontSize: 48, marginBottom: 20 }}>{sendState === 'failed' ? '✕' : sendState === 'waiting_receiver' ? '…' : '✓'}</div>
+        <h2 style={{ color, marginBottom: 15 }}>{sent.title}</h2>
+        <p style={{ color: '#ccc', marginBottom: 6 }}>{sent.text}</p>
         {error ? <p style={{ color: '#ffb86b', fontSize: 12, marginBottom: 6 }}>{error}</p> : null}
         {txid ? <p style={{ color: '#888', fontSize: 12, wordBreak: 'break-all', marginBottom: 18 }}>txid: {txid}</p> : null}
         <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
