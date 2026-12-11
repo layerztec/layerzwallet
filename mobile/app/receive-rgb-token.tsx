@@ -447,5 +447,6 @@ const styles = StyleSheet.create({
   successSubtitle: {
     color: 'rgba(255,255,255,0.6)',
     fontSize: 14,
+    textAlign: 'center',
   },
 });

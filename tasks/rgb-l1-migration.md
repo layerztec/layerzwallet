@@ -535,3 +535,42 @@ against their library, six bugs found on our side and fixed),
 - Paste requests into the simulator through the Mac clipboard (`pbcopy`); the
   simulator shares it. `simctl pbcopy` does not stick, and Maestro
   `inputText` corrupts long requests.
+
+## 2026-12-11 (day): one confirmation before spending, send states, UTEXO dev update #001
+
+Two decisions from the UniSat night, done:
+
+- **Incoming assets need one confirmation before they can be spent.** Both
+  SDKs default a receive to zero confirmations (`rgb-sdk-rn` backend.ts,
+  `rgb-sdk-web` the same), so an asset was spendable the moment the transfer
+  was accepted. `RgbWallet.requestReceive` now asks for
+  `RECEIVE_MIN_CONFIRMATIONS = 1`. Until then the amount is in the new
+  `CachedTokenInfo.pendingBalance` (the engine's `future - settled`), the
+  token row shows "+N pending", and the Receive screen shows "Incoming" and
+  turns to "Received" on the confirmation (`shared/modules/rgb-incoming.ts`).
+  Requests made through WalletConnect keep what the dApp asked for.
+- **The screen after a send follows the transfer** like UniSat's "Awaiting
+  acceptance": "Waiting for the receiver" until the transaction is broadcast,
+  then "Sent" (`RgbWallet.getSendState`, `shared/hooks/useRgbSendState.ts`).
+  History rows say "Waiting for the receiver" / "Waiting for confirmation"
+  (`CommonTransaction.statusNote`). No cancel button yet (UniSat has one).
+
+UTEXO Dev Update #001 (rgb-lib 0.3.0-beta.8, reusable invoices with a quota,
+opt-in address reuse fixed at wallet creation):
+
+- Nothing to update on mobile: the newest `@utexo/rgb-sdk-rn` is still
+  beta.45 (1 Dec), built on `0.3.0-beta.7-upstream-dev-bfa.8`.
+- Extension: `@utexo/rgb-lib-wasm` 1.0.0-beta.8 came out on 11 Dec and
+  `rgb-sdk-web` beta.18 accepts it by its version range, but the wallet does
+  not start with it: "Invalid bitcoin network: signet", all six e2e tests
+  fail. Stay on beta.7 (the lock file pins it) until a matching
+  `rgb-sdk-web` is out. Do not run `npm update` on it.
+- Why we care: a reusable invoice is the proper fix for "every visit to
+  Receive reserves an output" (we now hand out the open request again), and
+  it makes a standing deposit address possible. Address reuse is chosen when
+  the wallet is created and cannot be changed, so it has to be decided before
+  the first mainnet wallet exists.
+
+Extension e2e uses Blockstream's public signet Esplora, which answers 429
+after a few full runs in an hour. Failing tests with "Too Many Requests" in
+the page are that, not a regression: wait and run again.

@@ -374,6 +374,12 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
                   <SuccessRiveAnimation />
                 </View>
               )}
+              {/* Not on the network yet (or failed): no checkmark, the state's own sign in its place. */}
+              {showRiveAnimation && rgbSendPending && (
+                <View style={[styles.riveContainer, styles.sendStateIcon]}>
+                  <Ionicons name={rgbSendState === 'failed' ? 'close-circle' : 'time-outline'} size={96} color={rgbSendState === 'failed' ? '#FF3B30' : '#FFCC00'} />
+                </View>
+              )}
 
               {sentNotBackedUp ? (
                 <View style={styles.errorContainer} testID="sent-not-backed-up">
@@ -546,6 +552,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+  },
+  sendStateIcon: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sendStateBox: {
     marginBottom: 12,

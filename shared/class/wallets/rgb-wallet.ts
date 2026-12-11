@@ -652,7 +652,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     // error surfaces here rather than producing a silently rounded send.
     assert(amount <= BigInt(Number.MAX_SAFE_INTEGER), `RGB send amount ${amount} exceeds Number.MAX_SAFE_INTEGER (2^53). ` + 'Reduce the amount or wait for SDK bigint support.');
     const decoded = await this.sdk().decodeRGBInvoice({ invoice });
-    const invoiceAmount = typeof decoded.assignment?.amount === 'number' ? decoded.assignment.amount : undefined;
+    const invoiceAmount = embeddedAmount(decoded);
     // The RLN-era `onchainSend` requires an explicit amount even when the
     // invoice carries one (it never reads the invoice's amount — beta.32
     // utexo-wallet.ts throws "amount required" otherwise). The old beta.9
@@ -757,7 +757,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       const d = await this.sdk().decodeRGBInvoice({ invoice });
       return {
         assetId: d.assetId,
-        amount: typeof d.assignment?.amount === 'number' ? d.assignment.amount : undefined,
+        amount: embeddedAmount(d),
         expirationTimestamp: d.expirationTimestamp,
         recipientId: d.recipientId,
       };
@@ -1274,6 +1274,16 @@ function isVssBackupMissing(e: unknown): boolean {
 function incomingPending(balance: { settled: number; future: number }): string | undefined {
   const pending = BigInt(balance.future) - BigInt(balance.settled);
   return pending > 0n ? pending.toString() : undefined;
+}
+
+/**
+ * The amount a request asks for, if it asks for one. A request that names an
+ * asset but leaves the amount open decodes to amount 0, not to no amount:
+ * read as a fixed amount it skipped the amount screen and offered to send 0.
+ */
+function embeddedAmount(decoded: { assignment?: { amount?: unknown } }): number | undefined {
+  const amount = decoded.assignment?.amount;
+  return typeof amount === 'number' && amount > 0 ? amount : undefined;
 }
 
 /** Where a transfer we sent is: see RgbWallet.getSendState. */
