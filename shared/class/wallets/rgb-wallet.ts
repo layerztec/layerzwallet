@@ -639,7 +639,16 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     }
     let result: Awaited<ReturnType<IRgbWallet['send']>>;
     try {
-      result = await this.sdk().send(params);
+      try {
+        result = await this.sdk().send(params);
+      } catch (e) {
+        // The change of an asset transfer needs a free colorable output. The
+        // background top-up keeps a few, but several receives in a row use
+        // them up; make more and try once again instead of failing the send.
+        if (!isInsufficientAllocationSlots(e)) throw e;
+        await this.sdk().createUtxos({ upTo: true, num: RgbWallet.UTXO_PREPARE_TARGET, size: RgbWallet.UTXO_PREPARE_SIZE_SATS, feeRate: params.feeRate });
+        result = await this.sdk().send(params);
+      }
     } catch (e) {
       // An asset transfer is a bitcoin transaction and pays its fee in
       // bitcoin from this same wallet. Someone holding only the asset gets

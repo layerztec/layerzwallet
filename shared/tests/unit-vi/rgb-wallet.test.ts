@@ -353,6 +353,21 @@ describe('RgbWallet', () => {
       }
     });
 
+    it('transferToken: makes colorable outputs and retries when none is free for the change', async () => {
+      const send = vi.fn().mockRejectedValueOnce(new Error('InsufficientAllocationSlots')).mockResolvedValue({ txid: 'tx-retry', batchTransferIdx: 1 });
+      const { sdkWallet } = installAdapter({
+        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
+        send,
+      });
+      const w = new RgbWallet(NETWORK_RGB_TESTNET);
+      w.setSecret(MNEMONIC);
+      await w.init({} as any);
+      const before = (sdkWallet.createUtxos as any).mock.calls.length;
+      await expect(w.transferToken('rgb:asset', 5n, 'rgb:b')).resolves.toBe('tx-retry');
+      expect((sdkWallet.createUtxos as any).mock.calls.length).toBe(before + 1);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+
     it('transferToken: says bitcoin is missing for the fee instead of the engine error', async () => {
       installAdapter({
         decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:any', recipientId: 'utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
