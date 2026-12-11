@@ -2,6 +2,7 @@
 
 Status: IN PROGRESS on branch `rgb-l1` (2026-11-18). UTEXO answered (below).
 Decisions (user, 2026-11-18):
+
 - nothing shipped with RGB → no backup compatibility needed; Lightning dropped;
 - migrate NOW without cloud backup (phase 3 option C as the interim state:
   ledger kept as scaffolding, "no cloud backup" banner, manual file
@@ -13,6 +14,7 @@ Decisions (user, 2026-11-18):
 - ext migrates in the same effort (rgb-sdk-web beta.13, `RgbLibWeb`).
 
 ## UTEXO answers (chat, 2026-11-18)
+
 - LN may come back, not anytime soon (RLN production readiness: Q1).
 - File backup only for now; VSS on L1 "soon" → option A stays the target
   for mainnet recovery, option C is the interim.
@@ -24,13 +26,13 @@ Decisions (user, 2026-11-18):
 
 ## Target stack
 
-| package | now | target |
-|---|---|---|
-| `@utexo/rgb-sdk-rn` | beta.39 (UTEXOWallet + RLN 0.17) | beta.41 (`RgbLibRn` engine, native rgb-lib bfa.6) |
-| `@utexo/rgb-sdk` | — | beta.10 (`UTEXOWallet({engine})` facade, `/webrgb` provider) |
-| `@utexo/rgb-sdk-core` | beta.9 | beta.10 (`SharedWalletApi` v1) |
-| `@utexo/webrgb` / `-walletconnect` | 0.1.3 / 0.1.3 | 0.1.6 / 0.1.5 |
-| WalletConnect / WalletKit | 2.25 / 1.6.0 | unchanged (walletkit pins 2.25) |
+| package                            | now                              | target                                                       |
+| ---------------------------------- | -------------------------------- | ------------------------------------------------------------ |
+| `@utexo/rgb-sdk-rn`                | beta.39 (UTEXOWallet + RLN 0.17) | beta.41 (`RgbLibRn` engine, native rgb-lib bfa.6)            |
+| `@utexo/rgb-sdk`                   | —                                | beta.10 (`UTEXOWallet({engine})` facade, `/webrgb` provider) |
+| `@utexo/rgb-sdk-core`              | beta.9                           | beta.10 (`SharedWalletApi` v1)                               |
+| `@utexo/webrgb` / `-walletconnect` | 0.1.3 / 0.1.3                    | 0.1.6 / 0.1.5                                                |
+| WalletConnect / WalletKit          | 2.25 / 1.6.0                     | unchanged (walletkit pins 2.25)                              |
 
 ## What the new engine gives / takes away
 
@@ -41,6 +43,7 @@ Same names, mostly same shapes (keep): `getAddress`, `getBtcBalance`,
 `decodeRGBInvoice`, `estimateFeeRate`, `isDisposed`, `dispose`.
 
 Changed:
+
 - construct: `new RgbLibRn({network:'utexo', storageDirPath, …}, mnemonic)` →
   `init()` (no params) → auto-connect / `goOnline()`. No `createWallet`, no
   RLN password, no signer, no unlock params, no LSP.
@@ -51,13 +54,14 @@ Changed:
 - errors: `WalletBackendError` with codes (`KEYS_UNAVAILABLE`,
   `WALLET_STORAGE_IN_USE`, `INSUFFICIENT_FUNDS`, …) — remap our classifiers.
 - identity: `getNodeInfo()` gone; `getWalletIdentity()` = `{id, network,
-  protocol}` (no pubkey). WalletConnect `account` needs a new stable public
+protocol}` (no pubkey). WalletConnect `account` needs a new stable public
   id (derive from the colored account xpub / master fingerprint ourselves).
 - WebRGB provider moved to `@utexo/rgb-sdk/webrgb`; `WebRgbProvider` now
   REQUIRES `burn.operations` in options even if burn isn't offered — check
   whether a no-op store is acceptable or we must gate the method list.
 
 Gone:
+
 - Lightning entirely (channels, LN invoices, LSP, lightning address).
 - VSS: `vssBackup`, `vssBackupInfo`, `restoreFromVss`, fence, auto-backup.
   Only `exportBackup({password}) → bytes`, `exportBackupToFile`, and module
@@ -67,6 +71,7 @@ Gone:
   `buildVssConfigFromMnemonic`, `DEFAULT_VSS_SERVER_URL`.
 
 Build requirements:
+
 - TurboModule-only (New Architecture) — RN 0.86 / Expo 57: already on.
 - iOS deployment target 16.0 (set via expo-build-properties).
 - Android ABIs: only `arm64-v8a`, `x86_64` (we currently also build
@@ -82,6 +87,7 @@ Build requirements:
 ## Phases
 
 ### 0. Branch + spike (½ day)
+
 - [ ] branch `rgb-l1` off `rgb-two`.
 - [ ] bump deps, add `@utexo/rgb-sdk`, drop the beta.39 patch (keep file
       until iOS send is verified).
@@ -92,6 +98,7 @@ Build requirements:
       (indexer / proxy defaults) match our signet faucet setup.
 
 ### 1. Delete Lightning (mechanical, ~−2.5k lines)
+
 - [ ] screens: `rgb-open-channel`, `send-rgb-ln`, `rgb-lightning-address`,
       `pay-rgb-external`, `request-rgb-external`, `pay-rgb-address`;
       `receive-rgb-ln` (mixed → keep only what on-chain needs, likely delete).
@@ -104,6 +111,7 @@ Build requirements:
 - [ ] LN unit tests; LN rows in the test plan → archived section.
 
 ### 2. New adapter + wallet core
+
 - [ ] `rgb-adapter.ts`: build `RgbLibRn` + `UTEXOWallet({engine})`; storage
       dir per network/account; mnemonic via reader fn (SecureStore), not a
       long-lived string.
@@ -115,24 +123,27 @@ Build requirements:
       blind→witness fallback).
 - [ ] unit tests: rewrite the adapter mock; keep on-chain cases.
 
-### 3. Backup / recovery  ← depends on UTEXO answer + decision below
+### 3. Backup / recovery ← depends on UTEXO answer + decision below
+
 Common to every option: the ledger (`pendingMutations`, banner, critical
 post-broadcast backup, pre-send probe) is transport-agnostic and stays; only
 the `vssBackup()` call site changes.
+
 - A. UTEXO ships VSS on RgbLibRn → re-point ledger at `backupToVss()` /
-     `restoreFromVss()`, keep onboarding gate. Smallest diff.
+  `restoreFromVss()`, keep onboarding gate. Smallest diff.
 - B. Our own cloud backup on `exportBackup()` bytes: encrypt-by-seed is
-     already done by the SDK password (derive password from mnemonic), upload
-     blob + monotonically increasing version to (b1) UTEXO VSS server via
-     core's `buildVssConfigFromMnemonic` if the protocol is usable from JS,
-     or (b2) our backend / user's iCloud-Drive. Restore = download →
-     `restoreBackupFromFile` into an empty dir → consistency check on first
-     sync. Needs single-writer rule (X4/#62) designed by us.
+  already done by the SDK password (derive password from mnemonic), upload
+  blob + monotonically increasing version to (b1) UTEXO VSS server via
+  core's `buildVssConfigFromMnemonic` if the protocol is usable from JS,
+  or (b2) our backend / user's iCloud-Drive. Restore = download →
+  `restoreBackupFromFile` into an empty dir → consistency check on first
+  sync. Needs single-writer rule (X4/#62) designed by us.
 - C. No cloud backup for the soft launch: banner "No cloud backup — export a
-     backup file" + manual export/import in Tools. Testnet-only acceptable;
-     not for mainnet funds.
+  backup file" + manual export/import in Tools. Testnet-only acceptable;
+  not for mainnet funds.
 
 ### 4. WalletConnect / WebRGB
+
 - [ ] imports → `@utexo/rgb-sdk/webrgb`; webrgb 0.1.6 types
       (`burnDestination`, optional `getReceivedMint` — not offered in v1).
 - [ ] WC account id from our own derivation; `resolveAccount()` no longer
@@ -143,6 +154,7 @@ the `vssBackup()` call site changes.
 - [ ] ledger-first `notePendingMutation` around `blindReceive` stays.
 
 ### 5. UI cleanup
+
 - [ ] onboarding "Verifying RGB backup…" gate → per option A/B/C.
 - [ ] `send-confirm` probe + "Sent — backup pending" → per option.
 - [ ] `RgbBackupBanner`, `useRgbBackupStatus` → per option.
@@ -150,6 +162,7 @@ the `vssBackup()` call site changes.
       as a power-user fallback in A/B).
 
 ### 6. Verification
+
 - [ ] tsc, unit suites (mobile + ext).
 - [ ] device matrix re-run on the new engine: C1–C8 core flows, X2 (wipe →
       restore), X9 (expired slots), X11/X13 (kill/wipe windows) for the
@@ -158,6 +171,7 @@ the `vssBackup()` call site changes.
 - [ ] dual review (codex + superpowers) before merge.
 
 ### 7. Ext (same effort, after mobile phase 2)
+
 - [ ] `rgb-sdk-web` beta.9 → beta.13 (`RgbLibWeb` on rgb-lib-wasm 1.0.0-beta.4),
       `rgb-sdk-core` beta.3 → beta.10, add `@utexo/rgb-sdk` facade.
 - [ ] ext adapter on the same shrunken `IRgbWallet`; drop ext LN UI
@@ -168,17 +182,20 @@ the `vssBackup()` call site changes.
 - [ ] ext tsc + units + Playwright smoke; manual restore check in Chrome.
 
 ### 8. Mainnet (last, gated)
+
 - [ ] cloud recovery live on RN (A or B) and re-tested.
 - [ ] NETWORK_RGB endpoints (indexer/proxy/evm) confirmed with UTEXO.
 - [ ] "one seed = one device" rule decided (X4/#62 equivalent on L1).
 - [ ] only then expose NETWORK_RGB in the switcher.
 
 ## Open questions
+
 - Upstream (#74): RLN future; VSS on L1; facade vs engine; release plan.
 - Ours: see the questions asked in chat on 2026-11-18 (backup option, ext
   timing, mainnet in scope?).
 
 ## Risks
+
 - No VSS on RN = no restore-by-seed. Biggest product risk; drives phase 3.
 - `WALLET_STORAGE_IN_USE` directory lock + our lazy-init cache: make sure
   dispose/re-import paths release the engine (Clear & Import, account switch).
@@ -186,6 +203,7 @@ the `vssBackup()` call site changes.
 - beta churn: two breaking releases in two weeks; pin exact versions.
 
 ## Progress log
+
 - 2026-11-18 phase 0 (code): deps bumped (rgb-sdk-rn beta.41, rgb-sdk beta.10,
   core beta.10, webrgb 0.1.6, webrgb-walletconnect 0.1.5 now a direct dep),
   beta.39 patch removed, `rgb-adapter.ts` rewritten on `RgbLibRn` +
@@ -233,10 +251,10 @@ the `vssBackup()` call site changes.
   in ≤8-char chunks with ~1.2s gaps (and chunks need `--`, some start with
   `-`). Android `input text '<invoice>'` is exact.
 - Two proxy bugs found on device and fixed (`shared/modules/rgb-facade-proxy.ts`
-  + unit test on the real `UTEXOWallet`): facade getters need `this` = the
-  wallet (#private engine), and its read-only extension properties must be
-  returned untouched. Symptoms were WebRGB `getInfo` → INTERNAL_ERROR and
-  "RGB backup export failed".
+  - unit test on the real `UTEXOWallet`): facade getters need `this` = the
+    wallet (#private engine), and its read-only extension properties must be
+    returned untouched. Symptoms were WebRGB `getInfo` → INTERNAL_ERROR and
+    "RGB backup export failed".
 - Review (independent subagent) → fixed: backup key now bound to the network,
   awaited `move()`/`copy()` (async in expo-file-system 57), old state dropped
   only after the restored wallet opens; dead Node-SDK integration test removed.
@@ -244,6 +262,7 @@ the `vssBackup()` call site changes.
   with the new account id; `getInfo` failed on the proxy bug → re-test.
 
 ## Open items
+
 - [x] iOS: backup file export + import on device — PASS (build
       `lzw-l1d-ios`): export 39KB file → wipe app → seed-only import shows NO
       tokens → Import RGB Backup File (Files picker) → relaunch → 99700 LZ and
@@ -262,9 +281,9 @@ the `vssBackup()` call site changes.
       the dApp → paid from iOS → credited. Old pre-migration sessions do not
       match the new account id (expected; re-pair).
 - [~] WalletConnect on iOS + restart/resume — pair, approve, enable, getInfo,
-      listAssets PASS; after kill + relaunch the session resumes (dApp lib
-      re-enables by itself) and the consent sheet shows. The invoice itself
-      could not be made: UTEXO dev RGB proxy was down (see below). Re-run.
+  listAssets PASS; after kill + relaunch the session resumes (dApp lib
+  re-enables by itself) and the consent sheet shows. The invoice itself
+  could not be made: UTEXO dev RGB proxy was down (see below). Re-run.
 - [x] ext: file export/import in Settings (23bc0bd8), Playwright round trip.
       A native (RN) backup file does NOT import into the web engine
       ("Invalid backup data"): files are per-platform.
@@ -274,6 +293,7 @@ the `vssBackup()` call site changes.
 - [ ] mainnet stays gated (phase 8).
 
 ## 2026-11-19 findings
+
 - BLOCKER (ext): the web engine kills the renderer (SIGTRAP, no JS error) when
   it syncs a wallet whose state was loaded rather than freshly created — a
   reopen from IndexedDB or a `restoreBackup()`. Minimal repro, no app code:
@@ -498,3 +518,20 @@ ready request; that request, pasted into Send, goes to the amount screen
 (test asset UXT issued for this) and the confirm screen shows
 "≈ 0.000003 tBTC". The send itself was not confirmed. Typing a request with
 Maestro `inputText` corrupts it ("Could not decode"): paste it instead.
+
+## 2026-12-11: UniSat interop night, RGB in the USDT layer
+
+UniSat shipped RGB on signet with its own open-source stack (not rgb-lib).
+Details in three files: `tasks/rgb-unisat-comparison.md` (how they built it,
+ideas to borrow), `tasks/rgb-unisat-interop-results.md` (live transfers
+against their library, six bugs found on our side and fixed),
+`tasks/rgb-unisat-checklist.md` (manual pass with their real wallet).
+
+- USDT layer: RGB wired in behind `shared/models/rgb-usdt.ts`, an allowlist
+  of asset ids. It is empty: no id is published. Checked on iOS and in the
+  extension with a test asset put there temporarily.
+- UniSat peer script lives outside the repo in `~/z/_unisat/peer/` (their
+  repo is cloned next to it). It keeps real signet assets in `state/`.
+- Paste requests into the simulator through the Mac clipboard (`pbcopy`); the
+  simulator shares it. `simctl pbcopy` does not stick, and Maestro
+  `inputText` corrupts long requests.
