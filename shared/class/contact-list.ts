@@ -4,11 +4,13 @@
  */
 import BIP47Factory from '@spsina/bip47';
 
-import { SilentPayment } from 'silent-payments';
+import { SPFactory } from 'silent-payments';
 
 import ecc from '@bitcoinerlab/secp256k1';
 import * as bitcoin from 'bitcoinjs-lib';
 import { concatUint8Arrays } from '../modules/uint8array-extras';
+
+const SilentPayment = SPFactory(ecc);
 
 export class ContactList {
   isBip47PaymentCodeValid(pc: string) {
