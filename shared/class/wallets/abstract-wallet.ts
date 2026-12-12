@@ -242,7 +242,7 @@ export class AbstractWallet {
         // old (or broken) format..? no square brackets, only "()"
         fpAndPath = this.secret.substring(this.secret.indexOf('('), xpubIndex).replace(/[()]/g, '');
       }
-      const xpub = this.secret.substring(xpubIndex).replace(/\(|\)/, '').split('/')[0];
+      const xpub = this.secret.substring(xpubIndex).replace(/[()]/g, '').split('/')[0];
 
       const pathIndex = fpAndPath.indexOf('/');
       const path = 'm' + fpAndPath.substring(pathIndex).replace(/[hH‘’]/g, "'");
