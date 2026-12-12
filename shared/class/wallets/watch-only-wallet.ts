@@ -180,13 +180,12 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
 
   async fetchUtxo() {
     if (this._hdWalletInstance) return this._hdWalletInstance.fetchUtxo();
-    // Single-address watch-only uses LegacyWallet UTXO + derivation from txs (no HD instance).
-    return super.fetchUtxo();
+    throw new Error('Not initialized');
   }
 
   getUtxo(...args: Parameters<HDSegwitBech32Wallet['getUtxo']>) {
     if (this._hdWalletInstance) return this._hdWalletInstance.getUtxo(...args);
-    return super.getUtxo(...args);
+    throw new Error('Not initialized');
   }
 
   // Same path as createTransaction — needed so SendDetails fee matches the PSBT (#8803)
