@@ -24,7 +24,6 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
   static readonly typeReadable = 'Watch-only';
   // @ts-ignore: override
   public readonly type = WatchOnlyWallet.type;
-  // @ts-ignore: override
   public readonly typeReadable = WatchOnlyWallet.typeReadable;
   public isWatchOnlyWarningVisible = true;
 
@@ -52,6 +51,10 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
 
   allowSend() {
     return this.useWithHardwareWalletEnabled() && this.isHd() && this._hdWalletInstance!.allowSend();
+  }
+
+  allowRBF() {
+    return this._hdWalletInstance?.allowRBF() ?? false;
   }
 
   allowSignVerifyMessage() {
@@ -95,10 +98,7 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
 
     if (this._hdWalletInstance) {
       // now, porting all properties from old object to new one
-      for (const k of Object.keys(this._hdWalletInstance)) {
-        // @ts-ignore: JS magic here
-        hdWalletInstance[k] = this._hdWalletInstance[k];
-      }
+      Object.assign(hdWalletInstance, this._hdWalletInstance);
 
       // deleting properties that cant survive serialization/deserialization:
       delete hdWalletInstance._node1;
@@ -128,29 +128,27 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
   }
 
   async fetchBalance() {
-    if (this.secret.startsWith('xpub') || this.secret.startsWith('ypub') || this.secret.startsWith('zpub')) {
+    if (this.isHd()) {
       if (!this._hdWalletInstance) this.init();
       if (!this._hdWalletInstance) throw new Error('Internal error: _hdWalletInstance is not initialized');
       return this._hdWalletInstance.fetchBalance();
     } else {
-      // return LegacyWallet.prototype.fetchBalance.call(this);
       return super.fetchBalance();
     }
   }
 
   async fetchTransactions() {
-    if (this.secret.startsWith('xpub') || this.secret.startsWith('ypub') || this.secret.startsWith('zpub')) {
+    if (this.isHd()) {
       if (!this._hdWalletInstance) this.init();
       if (!this._hdWalletInstance) throw new Error('Internal error: _hdWalletInstance is not initialized');
       return this._hdWalletInstance.fetchTransactions();
     } else {
-      // return LegacyWallet.prototype.fetchBalance.call(this);
       return super.fetchTransactions();
     }
   }
 
   async getAddressAsync(): Promise<string> {
-    if (this.isAddressValid(this.secret)) return new Promise((resolve) => resolve(this.secret));
+    if (this.isAddressValid(this.secret)) return Promise.resolve(this.secret);
     if (this._hdWalletInstance) return this._hdWalletInstance.getAddressAsync();
     throw new Error('Not initialized');
   }
@@ -190,6 +188,12 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
     throw new Error('Not initialized');
   }
 
+  // Same path as createTransaction — needed so SendDetails fee matches the PSBT (#8803)
+  coinselect(...args: Parameters<LegacyWallet['coinselect']>) {
+    if (this._hdWalletInstance) return this._hdWalletInstance.coinselect(...args);
+    return super.coinselect(...args);
+  }
+
   combinePsbt(...args: Parameters<HDSegwitBech32Wallet['combinePsbt']>) {
     if (this._hdWalletInstance) return this._hdWalletInstance.combinePsbt(...args);
     throw new Error('Not initialized');
@@ -220,8 +224,8 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
 
   getMasterFingerprintHex() {
     if (!this.masterFingerprint) return '00000000';
-    let masterFingerprintHex = Number(this.masterFingerprint).toString(16);
-    if (masterFingerprintHex.length < 8) masterFingerprintHex = '0' + masterFingerprintHex; // conversion without explicit zero might result in lost byte
+    // toString(16) drops leading zeros; one extra '0' is not enough when the high byte is 00
+    const masterFingerprintHex = Number(this.masterFingerprint).toString(16).padStart(8, '0');
     // poor man's little-endian conversion:
     // ¯\_(ツ)_/¯
     return (
@@ -252,7 +256,7 @@ export class WatchOnlyWallet extends LegacyWallet implements InterfaceSendQuotab
   }
 
   allowMasterFingerprint() {
-    return this.getSecret().startsWith('zpub') || this.getSecret().startsWith('ypub') || this.getSecret().startsWith('xpub');
+    return this.isHd();
   }
 
   useWithHardwareWalletEnabled() {
