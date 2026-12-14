@@ -365,6 +365,10 @@ test('a rejecting ready is reported, not thrown', async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.ok(handleError.mock.calls.some(([error]) => error === failure));
     assert.strictEqual(await w.getOffchainBalance(), 42);
+    // the client caches `ready`, so it can never pay: Lightning send goes off and the client is disposed
+    assert.strictEqual(w.allowLightning(), false);
+    assert.strictEqual(client[Symbol.asyncDispose].mock.calls.length, 1);
+    await assert.rejects(w.payLightningInvoice(makeInvoice()), (error: Error) => error.message === LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
   } finally {
     globalThis.handleError = previous;
   }

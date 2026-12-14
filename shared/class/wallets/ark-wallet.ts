@@ -493,7 +493,8 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
   /**
    * Start the swap client for Lightning sends. Never blocks or fails `init()`: `ready` (the
-   * restore read, which may wait on Nostr relays) is not awaited, and its rejection is reported.
+   * restore read, which may wait on Nostr relays) is not awaited. Its rejection is reported and
+   * turns sending off: the client caches it, so every later `swaps()` read would throw it again.
    */
   private _startLightning(wallet: Wallet, storage: NamespacedStorage): void {
     if (!arkadeLightningEnabled) return;
@@ -504,9 +505,13 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         discovery: ARKADE_NETWORK_CONFIG[this._arkadeNetwork].lightning.discovery,
       });
       this._swapClient = client;
-      client.ready.catch((error: unknown) => {
+      client.ready.catch(async (error: unknown) => {
         globalThis.handleError?.(error, 'ark-wallet.ts');
         console.log('ARK lightning restore error:', error);
+        // a dispose() or re-init may have replaced it already
+        if (this._swapClient !== client) return;
+        this._swapClient = undefined;
+        await this._disposeSwapClient(client);
       });
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
@@ -572,14 +577,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     this._wallet = undefined;
     this._lnurl = undefined;
     this._lastReceiveLimits = undefined;
-    if (client) {
-      try {
-        await client[Symbol.asyncDispose]();
-      } catch (error) {
-        globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARK lightning dispose error:', error);
-      }
-    }
+    if (client) await this._disposeSwapClient(client);
     if (wallet) {
       try {
         await wallet.dispose();
@@ -587,6 +585,16 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         globalThis.handleError?.(error, 'ark-wallet.ts');
         console.log('ARK dispose error:', error);
       }
+    }
+  }
+
+  /** Never throws. */
+  private async _disposeSwapClient(client: SwapClient): Promise<void> {
+    try {
+      await client[Symbol.asyncDispose]();
+    } catch (error) {
+      globalThis.handleError?.(error, 'ark-wallet.ts');
+      console.log('ARK lightning dispose error:', error);
     }
   }
 
