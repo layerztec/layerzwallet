@@ -181,6 +181,12 @@ const storageMock: IStorage = {
   },
 };
 
+test('the Ark balance is available + recoverable (decision 6)', async () => {
+  const w = new ArkWallet();
+  (w as any)._wallet = { getBalance: vi.fn().mockResolvedValue({ available: 40, recoverable: 2, assets: [] }) };
+  assert.strictEqual(await w.getOffchainBalance(), 42);
+});
+
 test('ark mainnet can getCommonTransactions', async (context) => {
   if (!process.env.TEST_MNEMONIC) {
     console.warn('TEST_MNEMONIC not set, skipping');
