@@ -8,10 +8,7 @@ import { LogBox } from 'react-native';
 LogBox.ignoreLogs(['tx fetch error']);
 
 /** Hermes exposes getRandomValues but not randomUUID; MCP SDK + others expect it */
-if (
-  typeof globalThis.crypto?.getRandomValues === 'function' &&
-  typeof globalThis.crypto?.randomUUID !== 'function'
-) {
+if (typeof globalThis.crypto?.getRandomValues === 'function' && typeof globalThis.crypto?.randomUUID !== 'function') {
   globalThis.crypto.randomUUID = function randomUUID() {
     const bytes = new Uint8Array(16);
     globalThis.crypto.getRandomValues(bytes);

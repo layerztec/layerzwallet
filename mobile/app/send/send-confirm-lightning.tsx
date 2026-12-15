@@ -2,8 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import assert from 'assert';
 import BigNumber from 'bignumber.js';
 import { Stack, useRouter } from 'expo-router';
-import React, { useContext, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useContext, useEffect, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Alignment, DataBindMode, Fit, RiveView, useRiveFile } from '@rive-app/react-native';
 import Pressable from '../../components/Pressable';
@@ -13,7 +13,9 @@ import RadialGradientScreen from '@/components/RadialGradientScreen';
 import ScreenSendHeader from '@/components/navigation/ScreenSendHeader';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { LightningQuoteExpiredError, LightningRefusal, type LightningSendQuote } from '@shared/class/wallets/arkade-lightning';
 import { ArkWallet } from '@shared/class/wallets/ark-wallet';
+import { lightningQuoteWallet } from '@shared/class/wallets/interface-lightning-wallet';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { TLightningWallet } from '@shared/types/TWallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
@@ -25,6 +27,7 @@ import { useSendFlow } from './_layout';
 import { sleep } from '@shared/modules/sleep';
 
 const maxFeePercent = 5; // hardcoded at the moment
+const LOADING_COLOR = 'rgba(255, 255, 255, 0.8)';
 
 const SuccessRiveAnimation = () => {
   const { riveFile } = useRiveFile(successRiv);
@@ -59,7 +62,13 @@ const SendConfirmLightning: React.FC = () => {
   const [isSending, setIsSending] = useState(false);
   const [showRiveAnimation, setShowRiveAnimation] = useState(false);
   const [hideHeader, setHideHeader] = useState(false);
-  const walletRef = useRef<TLightningWallet | null>(null);
+  const [wallet, setWallet] = useState<TLightningWallet | null>(null);
+  // Arkade wallets quote before the tap and show the real fee; Spark keeps the estimate
+  const quotingWallet = lightningQuoteWallet(lightning.layer, wallet);
+  const [quote, setQuote] = useState<LightningSendQuote | undefined>();
+  const [quoteRequest, setQuoteRequest] = useState(0);
+  const [canRetryQuote, setCanRetryQuote] = useState(false);
+  const [quoteRefreshed, setQuoteRefreshed] = useState(false);
 
   // Animation values
   const detailsOpacity = useSharedValue(1);
@@ -81,7 +90,7 @@ const SendConfirmLightning: React.FC = () => {
       try {
         const w = await BackgroundExecutor.lazyInitWallet(lightning.layer!, accountNumber);
         assert(w instanceof SparkWallet || w instanceof ArkWallet);
-        walletRef.current = w;
+        setWallet(w);
       } catch (err) {
         console.error('Failed to initialize wallet:', err);
         setError('Failed to initialize wallet. Please try again.');
@@ -91,11 +100,47 @@ const SendConfirmLightning: React.FC = () => {
     initializeWallet();
 
     return () => {
-      walletRef.current = null;
+      setWallet(null);
     };
   }, [lightning.layer, accountNumber]);
 
-  // Animate sections when success
+  // Ask for the quote as soon as the wallet is ready, and again whenever `quoteRequest` changes
+  useEffect(() => {
+    if (!quotingWallet) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const quoted = await quotingWallet.quoteLightningInvoice(lightning.invoice, maxFeePercent);
+        if (!cancelled) setQuote(quoted);
+      } catch (err: any) {
+        if (cancelled) return;
+        console.error('Quote error:', err);
+        setCanRetryQuote(!(err instanceof LightningRefusal));
+        setError(err.message || 'Failed to get the fee');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // `quotingWallet` is derived from `wallet`: one quote per wallet and per request
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wallet, quoteRequest]);
+
+  /** Drop the quote and the error, and quote again. */
+  const requestQuote = () => {
+    setQuote(undefined);
+    setCanRetryQuote(false);
+    setError('');
+    setQuoteRequest((n) => n + 1);
+  };
+
+  const retryQuote = () => {
+    setQuoteRefreshed(false);
+    requestQuote();
+  };
+
+  // Animate sections when success. Reanimated shared values are written through `.value`.
+  /* eslint-disable react-hooks/immutability */
   useEffect(() => {
     let timeout1: ReturnType<typeof setTimeout>;
     let timeout2: ReturnType<typeof setTimeout>;
@@ -131,9 +176,10 @@ const SendConfirmLightning: React.FC = () => {
       if (timeout2) clearTimeout(timeout2);
     };
   }, [isSuccess, detailsOpacity, sendToOpacity, totalTop]);
+  /* eslint-enable react-hooks/immutability */
 
   const sendPayment = async () => {
-    if (!walletRef.current) {
+    if (!wallet) {
       setError('Internal error: wallet not initialized');
       return;
     }
@@ -143,13 +189,19 @@ const SendConfirmLightning: React.FC = () => {
 
     try {
       await sleep(200); // propagate state
-      const paymentResponse = await walletRef.current.payLightningInvoice(lightning.invoice, maxFeePercent);
+      const paymentResponse = quotingWallet && quote ? await quotingWallet.payLightningQuote(quote.quoteId) : await wallet.payLightningInvoice(lightning.invoice, maxFeePercent);
       if (paymentResponse) {
         setIsSuccess(true);
       } else {
         setError('Payment failed');
       }
     } catch (error: any) {
+      if (error instanceof LightningQuoteExpiredError) {
+        // show the new fee and wait for another tap
+        setQuoteRefreshed(true);
+        requestQuote();
+        return;
+      }
       console.error('Send payment error:', error);
       setError(error.message || 'Failed to send payment');
     } finally {
@@ -161,22 +213,23 @@ const SendConfirmLightning: React.FC = () => {
     router.replace('/(tabs)/home');
   };
 
-  // Calculate fee from invoice amount
+  // The quoted fee, or for wallets that don't quote the most the invoice may cost
   const feeBN = new BigNumber(invoiceAmountSats).dividedBy(100).multipliedBy(maxFeePercent);
-  const feeSats = Math.max(Math.round(feeBN.toNumber()), 2);
-  const totalSats = invoiceAmountSats + feeSats;
+  const feeSats = quotingWallet ? (quote?.feeSat ?? 0) : Math.max(Math.round(feeBN.toNumber()), 2);
+  const totalSats = quotingWallet ? (quote?.totalSat ?? 0) : invoiceAmountSats + feeSats;
+  const waitingForFee = !!quotingWallet && !quote;
 
   const networkDecimals = getDecimalsByNetwork(NETWORK_BITCOIN);
   const ticker = getTickerByNetwork(NETWORK_BITCOIN);
 
   const amountDisplay = formatBalance(String(invoiceAmountSats), networkDecimals);
-  const feeDisplay = formatBalance(String(feeSats), networkDecimals);
-  const totalDisplay = formatBalance(String(totalSats), networkDecimals);
+  const feeDisplay = `${formatBalance(String(feeSats), networkDecimals)} ${ticker}`;
+  const totalDisplay = `${formatBalance(String(totalSats), networkDecimals)} ${ticker}`;
 
   // USD conversions
   const amountUsdValue = exchangeRate ? `$${new BigNumber(invoiceAmountSats).dividedBy(new BigNumber(10).pow(networkDecimals)).multipliedBy(Number(exchangeRate)).toFixed(2)}` : '';
-  const feeUsd = exchangeRate ? `$${new BigNumber(feeSats).dividedBy(new BigNumber(10).pow(networkDecimals)).multipliedBy(Number(exchangeRate)).toFixed(2)}` : '';
-  const totalUsd = exchangeRate ? `$${new BigNumber(totalSats).dividedBy(new BigNumber(10).pow(networkDecimals)).multipliedBy(Number(exchangeRate)).toFixed(2)}` : '';
+  const feeUsd = exchangeRate && !waitingForFee ? `$${new BigNumber(feeSats).dividedBy(new BigNumber(10).pow(networkDecimals)).multipliedBy(Number(exchangeRate)).toFixed(2)}` : '';
+  const totalUsd = exchangeRate && !waitingForFee ? `$${new BigNumber(totalSats).dividedBy(new BigNumber(10).pow(networkDecimals)).multipliedBy(Number(exchangeRate)).toFixed(2)}` : '';
 
   // Format invoice display
   let invoiceDisplay = lightning.invoice;
@@ -210,6 +263,11 @@ const SendConfirmLightning: React.FC = () => {
                   <Ionicons name="alert-circle" size={40} color="#FF3B30" />
                   <ThemedText style={styles.errorTitle}>Error</ThemedText>
                   <ThemedText style={styles.errorText}>{error}</ThemedText>
+                  {canRetryQuote && (
+                    <Pressable style={[styles.backButton, styles.retryButton]} onPress={retryQuote} testID="send-lightning-retry-quote-button">
+                      <ThemedText style={styles.backButtonText}>Try again</ThemedText>
+                    </Pressable>
+                  )}
                   <Pressable style={styles.backButton} onPress={() => router.back()}>
                     <ThemedText style={styles.backButtonText}>Go Back</ThemedText>
                   </Pressable>
@@ -222,9 +280,11 @@ const SendConfirmLightning: React.FC = () => {
                       <ThemedText style={styles.sectionHeaderText}>Total</ThemedText>
                     </View>
                     <View style={styles.totalCard}>
-                      <ThemedText style={styles.totalAmount}>
-                        {totalDisplay} {ticker}
-                      </ThemedText>
+                      {waitingForFee ? (
+                        <ActivityIndicator size="small" color={LOADING_COLOR} style={styles.totalLoading} testID="send-lightning-quote-loading" />
+                      ) : (
+                        <ThemedText style={styles.totalAmount}>{totalDisplay}</ThemedText>
+                      )}
                       {totalUsd && <ThemedText style={styles.totalUsd}>{totalUsd}</ThemedText>}
                     </View>
                   </Animated.View>
@@ -250,12 +310,19 @@ const SendConfirmLightning: React.FC = () => {
                       <View style={styles.detailRow}>
                         <ThemedText style={styles.detailLabel}>Network Fee</ThemedText>
                         <View style={styles.detailValueContainer}>
-                          <ThemedText style={styles.detailValue}>
-                            {feeDisplay} {ticker}
-                          </ThemedText>
+                          {waitingForFee ? <ActivityIndicator size="small" color={LOADING_COLOR} /> : <ThemedText style={styles.detailValue}>{feeDisplay}</ThemedText>}
                           {feeUsd && <ThemedText style={styles.detailUsd}>{feeUsd}</ThemedText>}
                         </View>
                       </View>
+
+                      {quoteRefreshed && quote && (
+                        <>
+                          <View style={styles.divider} />
+                          <View style={styles.detailRow}>
+                            <ThemedText style={styles.detailLabel}>The quote expired. The fee is updated: confirm again.</ThemedText>
+                          </View>
+                        </>
+                      )}
 
                       {invoiceMemo && (
                         <>
@@ -295,10 +362,19 @@ const SendConfirmLightning: React.FC = () => {
           </ScrollView>
         </KeyboardAvoidingView>
         {!error && (
-          <Pressable style={[styles.sendButton, isSending && styles.disabledButton]} onPress={isSuccess ? handleHome : sendPayment} disabled={isSending} testID="send-lightning-confirm-button">
-            <ThemedText style={styles.sendButtonText} testID={isSuccess ? 'send-lightning-success-text' : undefined}>
-              {isSuccess ? 'Back to Wallet' : isSending ? 'Sending...' : 'Confirm Send'}
-            </ThemedText>
+          <Pressable
+            style={[styles.sendButton, (isSending || waitingForFee) && styles.disabledButton]}
+            onPress={isSuccess ? handleHome : sendPayment}
+            disabled={isSending || waitingForFee}
+            testID="send-lightning-confirm-button"
+          >
+            {waitingForFee ? (
+              <ActivityIndicator size="small" color={LOADING_COLOR} />
+            ) : (
+              <ThemedText style={styles.sendButtonText} testID={isSuccess ? 'send-lightning-success-text' : undefined}>
+                {isSuccess ? 'Back to Wallet' : isSending ? 'Sending...' : 'Confirm Send'}
+              </ThemedText>
+            )}
           </Pressable>
         )}
       </View>
@@ -370,6 +446,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
     alignItems: 'center',
     gap: 4,
+  },
+  // the height of a `totalAmount` line, so the card keeps its size when the quote arrives
+  totalLoading: {
+    height: 32,
   },
   totalAmount: {
     fontSize: 24,
@@ -488,6 +568,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     width: '80%',
     alignItems: 'center',
+  },
+  retryButton: {
+    marginBottom: 12,
   },
   backButtonText: {
     color: 'rgba(255, 255, 255, 0.9)',

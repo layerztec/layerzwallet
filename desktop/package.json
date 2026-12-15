@@ -16,8 +16,9 @@
   },
   "dependencies": {
     "@aptabase/web": "^0.5.0",
-    "@arkade-os/boltz-swap": "0.3.47",
-    "@arkade-os/sdk": "0.4.42",
+    "@arkade-os/lnurl-client": "0.9.4",
+    "@arkade-os/sdk": "0.5.22",
+    "@arkade-os/swap": "0.1.24",
     "@bitcoinerlab/secp256k1": "2.0.0",
     "@breeztech/breez-sdk-liquid": "0.12.4",
     "@buildonspark/spark-sdk": "0.16.0",
