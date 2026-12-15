@@ -61,8 +61,33 @@ export const ARKADE_LIGHTNING_LOCAL_CARDS: LocalCardInput[] = [{ card: ARKADE_LI
 /** The bitcoin networks a Layerz Arkade wallet runs on, as `@arkade-os/swap` names them. */
 export type ArkadeLightningNetwork = 'bitcoin' | 'mutinynet';
 
-/** How long `payLightningInvoice` waits for the lockup to be funded before reporting it in progress. */
-export const SEND_FUNDING_WAIT_MS = 60_000;
+/** The least validity a quote needs at the tap: `accept()` uses its expiry as the send's deadline, and a send takes up to ~13 s. */
+export const QUOTE_PAY_MARGIN_S = 60;
+
+export const LIGHTNING_QUOTE_EXPIRED_MESSAGE = 'This quote has expired. Get a new one to see the current fee.';
+
+/**
+ * A refusal the user can't fix by trying again: an invalid or already paid invoice, an amount
+ * outside the limits, a fee above the maximum. The send screens show no retry for it; any other
+ * error from a quote (solver timeout, Nostr unreachable) gets one.
+ */
+export class LightningRefusal extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LightningRefusal';
+  }
+}
+
+/** The quote has expired, or has too little time left to pay: quote again. */
+export class LightningQuoteExpiredError extends Error {
+  constructor() {
+    super(LIGHTNING_QUOTE_EXPIRED_MESSAGE);
+    this.name = 'LightningQuoteExpiredError';
+  }
+}
+
+/** A quoted Lightning send, as plain data for the screens. Amounts are sats; `expiresAt` is Unix seconds. */
+export type LightningSendQuote = { quoteId: string; amountSat: number; feeSat: number; totalSat: number; expiresAt: number };
 
 export const LIGHTNING_SEND_UNAVAILABLE_MESSAGE = 'Lightning payments on Arkade are unavailable right now. Try again later.';
 export const PAYMENT_IN_PROGRESS_MESSAGE = 'Payment is in progress. It completes, or refunds automatically, while the wallet is open.';
@@ -91,23 +116,23 @@ export function checkInvoice(raw: string, network: ArkadeLightningNetwork, nowSe
     .replace(/^lightning:/i, '')
     .toLowerCase();
   const prefix = INVOICE_PREFIX.exec(invoice)?.[1];
-  if (prefix === undefined) throw new Error('This is not a valid Lightning invoice');
+  if (prefix === undefined) throw new LightningRefusal('This is not a valid Lightning invoice');
   const expected = INVOICE_NETWORKS[network];
-  if (prefix !== expected.prefix) throw new Error(`This invoice is for another network. Expected a ${expected.label} invoice.`);
+  if (prefix !== expected.prefix) throw new LightningRefusal(`This invoice is for another network. Expected a ${expected.label} invoice.`);
 
   let decoded: bolt11.PaymentRequestObject & { tagsObject: bolt11.TagsObject };
   try {
     decoded = bolt11.decode(invoice, expected.decodeAs);
   } catch {
-    throw new Error('This is not a valid Lightning invoice');
+    throw new LightningRefusal('This is not a valid Lightning invoice');
   }
 
   const msat = decoded.millisatoshis ? Number(decoded.millisatoshis) : 0;
-  if (!Number.isFinite(msat) || msat <= 0) throw new Error("Can't pay an invoice without an amount");
+  if (!Number.isFinite(msat) || msat <= 0) throw new LightningRefusal("Can't pay an invoice without an amount");
   const paymentHash = decoded.tagsObject.payment_hash;
-  if (typeof paymentHash !== 'string' || !/^[0-9a-f]{64}$/.test(paymentHash)) throw new Error('This invoice has no payment hash');
+  if (typeof paymentHash !== 'string' || !/^[0-9a-f]{64}$/.test(paymentHash)) throw new LightningRefusal('This invoice has no payment hash');
   const expiresAt = decoded.timeExpireDate ?? (decoded.timestamp ?? 0) + 3600;
-  if (expiresAt <= nowSeconds) throw new Error('This invoice has expired');
+  if (expiresAt <= nowSeconds) throw new LightningRefusal('This invoice has expired');
 
   return { invoice, sats: Math.ceil(msat / 1000), paymentHash, expiresAt };
 }
@@ -144,34 +169,22 @@ export async function blockingSwapForInvoice(client: Pick<SwapClient, 'swaps'>, 
   return live;
 }
 
-/** The outcomes at which a send is committed: our lockup holds the money, or the solver already took it. */
-const SEND_FUNDED_OUTCOMES: ReadonlySet<Outcome> = new Set(['funded', 'paid']);
+/**
+ * The outcomes at which a send is committed: `accept()` returns a swap in `funding` once arkd has
+ * taken our transaction and the sats have left the wallet; `funded` and `paid` come later.
+ */
+const SEND_COMMITTED_OUTCOMES: ReadonlySet<Outcome> = new Set(['funding', 'funded', 'paid']);
 
 /**
- * Resolves with this swap's first outcome that is `funded`, `paid` or a failure, or `undefined`
- * once `timeoutMs` passes. It doesn't wait for `paid`: funding IS acceptance, and the solver's
- * claim only shows the counterparty's pipeline. `onUpdate` replays the current outcome first, so
- * a swap that got there before we subscribed still resolves. The listener and timer are always
- * released.
+ * What the swap `accept()` returned says about the send: nothing to throw once it is committed,
+ * the failure message when it ended badly, and "in progress" for what has no funding yet
+ * (`accepted`). Waits for nothing: the solver's claim, or a refund, comes later through the swap
+ * client, which outlives the send screen.
  */
-export function waitForSendFunding(client: Pick<SwapClient, 'onUpdate'>, swapId: string, timeoutMs: number): Promise<Outcome | undefined> {
-  return new Promise((resolve) => {
-    let done = false;
-    let unsubscribe: (() => void) | undefined;
-    const finish = (outcome: Outcome | undefined) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(outcome);
-    };
-    const timer = setTimeout(() => finish(undefined), timeoutMs);
-    unsubscribe = client.onUpdate((update) => {
-      if (update.swap.id === swapId && (SEND_FUNDED_OUTCOMES.has(update.outcome) || SEND_FAILED_OUTCOMES.has(update.outcome))) finish(update.outcome);
-    });
-    // a replayed outcome can finish us before onUpdate returned the unsubscribe
-    if (done) unsubscribe();
-  });
+export function assertSendCommitted(swap: { id: string; outcome: Outcome }): void {
+  if (SEND_COMMITTED_OUTCOMES.has(swap.outcome)) return;
+  if (SEND_FAILED_OUTCOMES.has(swap.outcome)) throw new Error(sendFailureMessage(swap.outcome, swap.id));
+  throw new Error(PAYMENT_IN_PROGRESS_MESSAGE);
 }
 
 const NOT_RECOVERED_YET = "Your funds aren't lost: your wallet's key can still recover them, but the wallet doesn't do it automatically yet. Keep this payment ID.";
@@ -199,13 +212,23 @@ export function sendFailureMessage(outcome: Outcome, swapId: string): string {
   }
 }
 
+/**
+ * An error from `accept()` that means "this quote is no good any more, get a new one": `QuoteExpired`
+ * when the phone's clock and the solver's disagree, and the SDK's `SendDeadlineExceededError` when
+ * `wallet.send` ran past the quote's expiry (the swap library then records that nothing was sent).
+ * The second is matched by name: an `instanceof` check can fail across package bundles.
+ */
+export const isQuoteExpiryError = (error: unknown): boolean => isSwapError(error, 'QuoteExpired') || (error instanceof Error && error.name === 'SendDeadlineExceededError');
+
+export const feeAboveMaximumMessage = (maxFee: bigint) => `The fee for this payment is above your maximum of ${maxFee} sat`;
+
 /** A clearer message for the swap client's refusals before anything is funded; others pass through. */
 export function payRefusal(error: unknown, context: { sats: number; maxFee: bigint; limits: { minSat: number; maxSat: number } }): unknown {
-  if (isSwapError(error, 'MaxFeeExceeded')) return new Error(`The fee for this payment is above your maximum of ${context.maxFee} sat`);
-  if (isSwapError(error, 'InsufficientFunds')) return new Error('Not enough balance to pay this invoice and its fee');
+  if (isSwapError(error, 'MaxFeeExceeded')) return new LightningRefusal(feeAboveMaximumMessage(context.maxFee));
+  if (isSwapError(error, 'InsufficientFunds')) return new LightningRefusal('Not enough balance to pay this invoice and its fee');
   if (isSwapError(error, 'UnsupportedRoute')) {
-    if (context.sats < context.limits.minSat) return new Error(`Minimum you can send is ${context.limits.minSat} sat`);
-    if (context.sats > context.limits.maxSat) return new Error(`Maximum you can send is ${context.limits.maxSat} sat`);
+    if (context.sats < context.limits.minSat) return new LightningRefusal(`Minimum you can send is ${context.limits.minSat} sat`);
+    if (context.sats > context.limits.maxSat) return new LightningRefusal(`Maximum you can send is ${context.limits.maxSat} sat`);
   }
   return error;
 }

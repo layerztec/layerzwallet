@@ -24,7 +24,7 @@ import {
 } from '@arkade-os/sdk';
 import { ExpoIndexerProvider, ExpoOperatorProvider } from '@arkade-os/sdk/adapters/expo';
 import ecc from '@bitcoinerlab/secp256k1';
-import { createSwapClient, btcOn, REGISTRY_URL, type DiscoveryConfig, type SwapClient } from '@arkade-os/swap';
+import { createSwapClient, REGISTRY_URL, type DiscoveryConfig, type Quote, type SwapClient } from '@arkade-os/swap';
 import { NamespacedStorage } from './ark-namespaced-storage';
 import { LayerzAssetSwapRepository } from './ark-swap-repository';
 import {
@@ -46,16 +46,20 @@ import {
   ARKADE_LIGHTNING_LOCAL_CARDS,
   ARKADE_LIGHTNING_SEND_LIMITS,
   LIGHTNING_SEND_UNAVAILABLE_MESSAGE,
-  PAYMENT_IN_PROGRESS_MESSAGE,
-  SEND_FUNDING_WAIT_MS,
+  LightningQuoteExpiredError,
+  LightningRefusal,
+  QUOTE_PAY_MARGIN_S,
+  assertSendCommitted,
   bolt11SendLimits,
   checkInvoice,
   blockingSwapForInvoice,
+  isQuoteExpiryError,
+  feeAboveMaximumMessage,
   maxFeeSats,
   payRefusal,
-  sendFailureMessage,
-  waitForSendFunding,
   type ArkadeLightningNetwork,
+  type CheckedInvoice,
+  type LightningSendQuote,
 } from './ark-lightning';
 import assert from 'assert';
 import BIP32Factory from 'bip32';
@@ -402,9 +406,15 @@ class LayerzContractRepository implements ContractRepository {
   }
 }
 
+/** A quote waiting for its tap, with what paying it needs to explain a refusal. */
+type HeldSendQuote = { client: SwapClient; quote: Quote; checked: CheckedInvoice; maxFee: bigint; limits: { minSat: number; maxSat: number } };
+const MAX_HELD_SEND_QUOTES = 5;
+
 export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLightningWallet, InterfaceAccountBasedWallet, InterfaceCanHaveTokens {
   private _wallet: Wallet | undefined = undefined;
   private _swapClient: SwapClient | undefined = undefined;
+  /** Send quotes this client issued and not yet paid, by id: `accept()` takes only the object its own client made. */
+  private _sendQuotes = new Map<string, HeldSendQuote>();
   /** Receive state for the current account; the receiver itself is claimed on first use. */
   private _lnurl: { receivers: LnurlReceiverCache; invoices: LnurlInvoiceStore } | undefined = undefined;
   /** The last receive limits the server gave in this session, the fallback when it can't be read. */
@@ -574,6 +584,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     const client = this._swapClient;
     const wallet = this._wallet;
     this._swapClient = undefined;
+    this._sendQuotes.clear();
     this._wallet = undefined;
     this._lnurl = undefined;
     this._lastReceiveLimits = undefined;
@@ -854,40 +865,87 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   /**
-   * Pay a BOLT11 through Arkade's solver: refuse what needs no solver, quote and accept under a
-   * fee ceiling (`client.pay`), then wait up to a minute for our lockup to be funded. `true` once
-   * it is: the payment is on its way, as in Arkade's own wallet. The solver's claim, or a refund,
-   * comes later through the swap client, which outlives the send screen.
+   * Quote a BOLT11 send: refuse what needs no solver, ask Arkade's solver for binding terms and
+   * refuse a fee above `maxFeePercentage` of the amount. Nothing is persisted, funded or watched,
+   * so an abandoned quote costs nothing. The `Quote` is held here for `payLightningQuote`.
+   * Refusals are `LightningRefusal`s; other errors (solver timeout, Nostr unreachable) can be retried.
    */
-  async payLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<boolean> {
+  async quoteLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<LightningSendQuote> {
     const client = this._swapClient;
-    if (!client) throw new Error(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
+    if (!client) throw new LightningRefusal(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
     const { network } = ARKADE_NETWORK_CONFIG[this._arkadeNetwork].lightning;
 
     const checked = checkInvoice(invoice, network);
-    if (await this._lnurl?.invoices.get(checked.paymentHash)) throw new Error('This invoice was created by this wallet');
+    if (await this._lnurl?.invoices.get(checked.paymentHash)) throw new LightningRefusal('This invoice was created by this wallet');
     // the send limits only: reading the receive ones would claim an LNURL receiver
     const limits = await this._sendLimits();
-    if (checked.sats < limits.minSat) throw new Error(`Minimum you can send is ${limits.minSat} sat`);
-    if (checked.sats > limits.maxSat) throw new Error(`Maximum you can send is ${limits.maxSat} sat`);
-    const previous = await blockingSwapForInvoice(client, checked);
-    if (previous?.paid) throw new Error('This invoice is already paid');
-    if (previous) throw new Error(`This invoice already has a payment in progress (${previous.swapId}). Wait for its outcome instead of paying again.`);
+    if (checked.sats < limits.minSat) throw new LightningRefusal(`Minimum you can send is ${limits.minSat} sat`);
+    if (checked.sats > limits.maxSat) throw new LightningRefusal(`Maximum you can send is ${limits.maxSat} sat`);
+    await this._refuseIfBlocked(client, checked);
 
     const maxFee = maxFeeSats(checked.sats, maxFeePercentage);
-    let swapId: string;
+    let quote: Quote;
     try {
-      const result = await client.pay(checked.invoice, { maxFee: { amount: maxFee, asset: btcOn('arkade', network) } });
-      if (result.kind !== 'swap') throw new Error('Internal error: a Lightning invoice was paid without a swap');
-      swapId = result.swap.id;
+      quote = await client.quote({ to: checked.invoice });
     } catch (error) {
       throw payRefusal(error, { sats: checked.sats, maxFee, limits });
     }
+    // `pay()` checks the ceiling itself; with quote + accept we do
+    if (quote.fee.amount > maxFee) throw new LightningRefusal(feeAboveMaximumMessage(maxFee));
 
-    const outcome = await waitForSendFunding(client, swapId, SEND_FUNDING_WAIT_MS);
-    if (outcome === 'funded' || outcome === 'paid') return true;
-    if (outcome === undefined) throw new Error(PAYMENT_IN_PROGRESS_MESSAGE);
-    throw new Error(sendFailureMessage(outcome, swapId));
+    this._holdSendQuote(client, quote, { checked, maxFee, limits });
+    return { quoteId: quote.id, amountSat: Number(quote.take.amount), feeSat: Number(quote.fee.amount), totalSat: Number(quote.give.amount), expiresAt: quote.expiresAt };
+  }
+
+  /**
+   * Pay a quote from `quoteLightningInvoice`. `true` once `accept()` returns a swap that is
+   * committed: arkd took our transaction and the payment is on its way, as in Arkade's own wallet.
+   * Nothing is waited for after it: the solver's claim, or a refund, comes later through the swap
+   * client, which outlives the send screen. An unknown quote, or one with under
+   * `QUOTE_PAY_MARGIN_S` left, throws `LightningQuoteExpiredError` and calls nothing: `accept()`
+   * uses the quote's expiry as the send's deadline.
+   */
+  async payLightningQuote(quoteId: string): Promise<boolean> {
+    const client = this._swapClient;
+    if (!client) throw new LightningRefusal(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
+    const held = this._sendQuotes.get(quoteId);
+    // one try per quote, whatever it returns
+    this._sendQuotes.delete(quoteId);
+    if (!held || held.client !== client || held.quote.expiresAt - Math.floor(Date.now() / 1000) < QUOTE_PAY_MARGIN_S) throw new LightningQuoteExpiredError();
+
+    // another screen may have paid this invoice since the quote
+    await this._refuseIfBlocked(client, held.checked);
+    let swap: Awaited<ReturnType<SwapClient['accept']>>;
+    try {
+      swap = await client.accept(held.quote);
+    } catch (error) {
+      // the screens quote again and show the new fee
+      if (isQuoteExpiryError(error)) throw new LightningQuoteExpiredError();
+      throw payRefusal(error, { sats: held.checked.sats, maxFee: held.maxFee, limits: held.limits });
+    }
+    assertSendCommitted(swap);
+    return true;
+  }
+
+  /** The quote-then-pay of the two methods above, for callers with no screen between them. */
+  async payLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<boolean> {
+    const quote = await this.quoteLightningInvoice(invoice, maxFeePercentage);
+    return this.payLightningQuote(quote.quoteId);
+  }
+
+  /** `swaps()` lists every swap this client wrote: one that paid this invoice, or is paying it, rules out paying again. */
+  private async _refuseIfBlocked(client: SwapClient, checked: CheckedInvoice): Promise<void> {
+    const previous = await blockingSwapForInvoice(client, checked);
+    if (previous?.paid) throw new LightningRefusal('This invoice is already paid');
+    if (previous) throw new LightningRefusal(`This invoice already has a payment in progress (${previous.swapId}). Wait for its outcome instead of paying again.`);
+  }
+
+  /** Keeps the last few unexpired quotes; an older or expired one is dropped. */
+  private _holdSendQuote(client: SwapClient, quote: Quote, rest: Omit<HeldSendQuote, 'client' | 'quote'>): void {
+    const now = Math.floor(Date.now() / 1000);
+    for (const [id, held] of this._sendQuotes) if (held.quote.expiresAt <= now) this._sendQuotes.delete(id);
+    this._sendQuotes.set(quote.id, { client, quote, ...rest });
+    while (this._sendQuotes.size > MAX_HELD_SEND_QUOTES) this._sendQuotes.delete(this._sendQuotes.keys().next().value!);
   }
 
   allowLightning() {
