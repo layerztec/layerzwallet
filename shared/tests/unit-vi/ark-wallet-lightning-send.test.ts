@@ -82,7 +82,7 @@ test('an invoice already paid, or with a payment in progress, is refused before 
   assert.strictEqual(client.pay.mock.calls.length, 0);
 });
 
-test('a send succeeds only on paid: a funded lockup is not a payment', async () => {
+test('a send succeeds once its lockup is funded, without waiting for the solver to claim it', async () => {
   const client = makeClient();
   const w = await makeWallet(client);
   const settled = vi.fn();
@@ -90,11 +90,11 @@ test('a send succeeds only on paid: a funded lockup is not a payment', async () 
   await vi.waitFor(() => assert.strictEqual(client.onUpdate.mock.calls.length, 1));
 
   client.emit('accepted');
-  client.emit('funded');
+  client.emit('funding');
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.strictEqual(settled.mock.calls.length, 0);
 
-  client.emit('paid');
+  client.emit('funded');
   await pending;
   assert.deepStrictEqual(settled.mock.calls, [[true]]);
 });

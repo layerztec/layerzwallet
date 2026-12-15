@@ -47,14 +47,14 @@ import {
   ARKADE_LIGHTNING_SEND_LIMITS,
   LIGHTNING_SEND_UNAVAILABLE_MESSAGE,
   PAYMENT_IN_PROGRESS_MESSAGE,
-  SEND_SETTLE_WAIT_MS,
+  SEND_FUNDING_WAIT_MS,
   bolt11SendLimits,
   checkInvoice,
   blockingSwapForInvoice,
   maxFeeSats,
   payRefusal,
   sendFailureMessage,
-  waitForSendOutcome,
+  waitForSendFunding,
   type ArkadeLightningNetwork,
 } from './ark-lightning';
 import assert from 'assert';
@@ -855,8 +855,9 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
   /**
    * Pay a BOLT11 through Arkade's solver: refuse what needs no solver, quote and accept under a
-   * fee ceiling (`client.pay`), then wait up to a minute for the outcome. `true` only once the
-   * solver's claim proves the invoice `paid`: a funded lockup is not a payment.
+   * fee ceiling (`client.pay`), then wait up to a minute for our lockup to be funded. `true` once
+   * it is: the payment is on its way, as in Arkade's own wallet. The solver's claim, or a refund,
+   * comes later through the swap client, which outlives the send screen.
    */
   async payLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<boolean> {
     const client = this._swapClient;
@@ -883,8 +884,8 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       throw payRefusal(error, { sats: checked.sats, maxFee, limits });
     }
 
-    const outcome = await waitForSendOutcome(client, swapId, SEND_SETTLE_WAIT_MS);
-    if (outcome === 'paid') return true;
+    const outcome = await waitForSendFunding(client, swapId, SEND_FUNDING_WAIT_MS);
+    if (outcome === 'funded' || outcome === 'paid') return true;
     if (outcome === undefined) throw new Error(PAYMENT_IN_PROGRESS_MESSAGE);
     throw new Error(sendFailureMessage(outcome, swapId));
   }

@@ -61,8 +61,8 @@ export const ARKADE_LIGHTNING_LOCAL_CARDS: LocalCardInput[] = [{ card: ARKADE_LI
 /** The bitcoin networks a Layerz Arkade wallet runs on, as `@arkade-os/swap` names them. */
 export type ArkadeLightningNetwork = 'bitcoin' | 'mutinynet';
 
-/** How long `payLightningInvoice` waits for a terminal outcome before reporting it in progress. */
-export const SEND_SETTLE_WAIT_MS = 60_000;
+/** How long `payLightningInvoice` waits for the lockup to be funded before reporting it in progress. */
+export const SEND_FUNDING_WAIT_MS = 60_000;
 
 export const LIGHTNING_SEND_UNAVAILABLE_MESSAGE = 'Lightning payments on Arkade are unavailable right now. Try again later.';
 export const PAYMENT_IN_PROGRESS_MESSAGE = 'Payment is in progress. It completes, or refunds automatically, while the wallet is open.';
@@ -115,7 +115,7 @@ export function checkInvoice(raw: string, network: ArkadeLightningNetwork, nowSe
 /** The fee ceiling for `maxFeePercentage` of the amount: rounded up, at least 1 sat. */
 export const maxFeeSats = (sats: number, maxFeePercentage: number): bigint => BigInt(Math.max(1, Math.ceil((sats * maxFeePercentage) / 100)));
 
-/** Where a send ends: the outcomes after which `payLightningInvoice` stops waiting. */
+/** The send outcomes that are failures. */
 const SEND_FAILED_OUTCOMES: ReadonlySet<Outcome> = new Set(['refunding', 'refunded', 'cancelled', 'lapsed', 'failed', 'needs_recovery']);
 /** Outcomes after which a swap pays nothing more without having paid the invoice: it may be paid again. */
 const ENDED_UNPAID_OUTCOMES: ReadonlySet<Outcome> = new Set(['claimed', 'filled', ...SEND_FAILED_OUTCOMES]);
@@ -144,12 +144,17 @@ export async function blockingSwapForInvoice(client: Pick<SwapClient, 'swaps'>, 
   return live;
 }
 
+/** The outcomes at which a send is committed: our lockup holds the money, or the solver already took it. */
+const SEND_FUNDED_OUTCOMES: ReadonlySet<Outcome> = new Set(['funded', 'paid']);
+
 /**
- * Resolves with this swap's first terminal send outcome (`paid` or a failure), or `undefined`
- * once `timeoutMs` passes. `onUpdate` replays the current outcome first, so a swap that ended
- * before we subscribed still resolves. The listener and timer are always released.
+ * Resolves with this swap's first outcome that is `funded`, `paid` or a failure, or `undefined`
+ * once `timeoutMs` passes. It doesn't wait for `paid`: funding IS acceptance, and the solver's
+ * claim only shows the counterparty's pipeline. `onUpdate` replays the current outcome first, so
+ * a swap that got there before we subscribed still resolves. The listener and timer are always
+ * released.
  */
-export function waitForSendOutcome(client: Pick<SwapClient, 'onUpdate'>, swapId: string, timeoutMs: number): Promise<Outcome | undefined> {
+export function waitForSendFunding(client: Pick<SwapClient, 'onUpdate'>, swapId: string, timeoutMs: number): Promise<Outcome | undefined> {
   return new Promise((resolve) => {
     let done = false;
     let unsubscribe: (() => void) | undefined;
@@ -162,9 +167,9 @@ export function waitForSendOutcome(client: Pick<SwapClient, 'onUpdate'>, swapId:
     };
     const timer = setTimeout(() => finish(undefined), timeoutMs);
     unsubscribe = client.onUpdate((update) => {
-      if (update.swap.id === swapId && (update.outcome === 'paid' || SEND_FAILED_OUTCOMES.has(update.outcome))) finish(update.outcome);
+      if (update.swap.id === swapId && (SEND_FUNDED_OUTCOMES.has(update.outcome) || SEND_FAILED_OUTCOMES.has(update.outcome))) finish(update.outcome);
     });
-    // a replayed terminal outcome can finish us before onUpdate returned the unsubscribe
+    // a replayed outcome can finish us before onUpdate returned the unsubscribe
     if (done) unsubscribe();
   });
 }
