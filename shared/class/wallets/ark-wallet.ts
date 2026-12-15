@@ -92,7 +92,7 @@ type ArkadeNetworkConfig = {
 };
 
 const ARKADE_NETWORK_CONFIG: Record<ArkadeNetwork, ArkadeNetworkConfig> = {
-  // decision 9: Arkade's beta-solver card, pinned, merged with the registry
+  // Temporary pin of the beta-solver. Removing it requires @arkade-os/solver-discovery.
   [NETWORK_ARK]: {
     operatorUrl: 'https://arkade.computer',
     lightning: { network: 'bitcoin', discovery: { localCards: ARKADE_LIGHTNING_LOCAL_CARDS }, lnurlServer: 'https://lnurl.arkade.sh' },
