@@ -130,13 +130,9 @@ const BOOTSTRAP_FLAG = 'bootstrap:restoredV1';
  */
 const SDK05_UPGRADE_FLAG = 'upgrade:sdk05V1';
 
-/** `WalletState` and `ContractWatchState` are internal to the SDK, so we mirror them here. */
-type WalletState = {
-  settings?: Record<string, any>;
-  lastSyncTime?: number;
-};
-
-type ContractWatchState = 'watched' | 'awaiting-funds' | 'retained';
+// The SDK doesn't export these two types by name, so derive them from the public types that use them.
+type WalletState = Parameters<WalletRepository['saveWalletState']>[0];
+type ContractWatchState = NonNullable<Contract['watch']>;
 
 // The SDK does not export its own `watchStateOf` / `scopeOf`, but it does export the
 // `contractHandlers` registry they read. Deriving the defaults from that registry (instead of
