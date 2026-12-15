@@ -4,9 +4,9 @@ import bolt11 from 'bolt11';
 type LocalCardInput = NonNullable<DiscoveryConfig['localCards']>[number];
 
 /**
- * Arkade's mainnet "beta-solver" card (decision 9), pinned for cold start and offline. The swap
- * client merges it with the registry and refreshes it from the solver's live card over Nostr.
- * Copied verbatim from ArkLabsHQ/layerzwallet#1: the signature covers every field, so edit nothing.
+ * Temporary pin of one specific solver: Arkade's mainnet beta-solver. The swap client merges this card with the registry.
+ * Deleting it requires installing `@arkade-os/solver-discovery` (https://www.npmjs.com/package/@arkade-os/solver-discovery) and taking solvers from the registry instead.
+ * The signature covers every field, so edit nothing in the object.
  */
 const ARKADE_LIGHTNING_SOLVER_CARD = {
   version: 0,
