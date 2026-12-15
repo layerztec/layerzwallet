@@ -86,45 +86,36 @@ export class NamespacedStorage {
     await Promise.all(addresses.map((address) => this.storage.setItem(this.key(`wallet:vtxos:${address}`), '[]')));
   }
 
-  async readVtxos(address: string): Promise<ExtendedVirtualCoin[]> {
-    const raw = await this.storage.getItem(this.key(`wallet:vtxos:${address}`));
+  /** One corrupt bucket is skipped so boot still runs. The SDK re-fetches it. */
+  private async readParsed<T>(suffix: string, parse: (raw: string) => T[], what: string): Promise<T[]> {
+    const raw = await this.storage.getItem(this.key(suffix));
     if (!raw) return [];
     try {
-      return parseStoredVtxoList(raw);
+      return parse(raw);
     } catch (error) {
-      console.error('ARKADE storage: failed to parse vtxos for', address, error);
+      console.error('ARKADE storage: failed to parse', what, error);
       return [];
     }
+  }
+
+  readVtxos(address: string): Promise<ExtendedVirtualCoin[]> {
+    return this.readParsed(`wallet:vtxos:${address}`, parseStoredVtxoList, `vtxos for ${address}`);
   }
 
   async writeVtxos(address: string, vtxos: ExtendedVirtualCoin[]): Promise<void> {
     await this.storage.setItem(this.key(`wallet:vtxos:${address}`), stringifyVtxoList(vtxos));
   }
 
-  async readUtxos(address: string): Promise<ExtendedCoin[]> {
-    const raw = await this.storage.getItem(this.key(`wallet:utxos:${address}`));
-    if (!raw) return [];
-    try {
-      return parseStoredUtxoList(raw);
-    } catch (error) {
-      console.error('ARKADE storage: failed to parse utxos for', address, error);
-      return [];
-    }
+  readUtxos(address: string): Promise<ExtendedCoin[]> {
+    return this.readParsed(`wallet:utxos:${address}`, parseStoredUtxoList, `utxos for ${address}`);
   }
 
   async writeUtxos(address: string, utxos: ExtendedCoin[]): Promise<void> {
     await this.storage.setItem(this.key(`wallet:utxos:${address}`), stringifyUtxoList(utxos));
   }
 
-  async readTransactions(address: string): Promise<ArkTransaction[]> {
-    const raw = await this.storage.getItem(this.key(`wallet:txs:${address}`));
-    if (!raw) return [];
-    try {
-      return parseStoredTransactionList(raw);
-    } catch (error) {
-      console.error('ARKADE storage: failed to parse transactions for', address, error);
-      return [];
-    }
+  readTransactions(address: string): Promise<ArkTransaction[]> {
+    return this.readParsed(`wallet:txs:${address}`, parseStoredTransactionList, `transactions for ${address}`);
   }
 
   async writeTransactions(address: string, txs: ArkTransaction[]): Promise<void> {
