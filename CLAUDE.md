@@ -174,14 +174,14 @@ Each Layer2 follows a specific pattern:
 - Asset balance tracking (L-BTC + tokens)
 - Hardcoded to account 0 (SDK limitation)
 
-**ARK (Account-based, Lightning-capable)**
-- Uses @arkade-os/sdk 0.5.x with Layerz's own IStorage-backed repositories (`WalletRepository` v2 / `ContractRepository` v4); keep the `ark-sdk-v2:<sha256(serverUrl)[:16]>:account_N` namespace and keys
+**Arkade (Account-based, Lightning-capable)**
+- Uses @arkade-os/sdk 0.5.x with Layerz's own IStorage-backed repositories (`WalletRepository` v2 / `ContractRepository` v4); keep the `ark-sdk-v2:<sha256(operatorUrl)[:16]>:account_N` namespace and keys
 - Single identity derived from `m/86'/0'/{account}'/0/0`
 - Supports boarding (deposit) and transfers; the SDK's VtxoManager handles renewal, boarding auto-settle and deprecated-signer migration
 - Balance is `available + recoverable`; boarding is excluded
 - Network endpoints come from `ARKADE_NETWORK_CONFIG` (mainnet `arkade.computer`, mutinynet), never URL sniffing
 - Two implementations: mainnet (arkade.computer) and testnet (mutinynet)
-- Lightning send goes through `@arkade-os/swap` (Arkade's solver); receive through an Arkade LNURL server (`@arkade-os/lnurl-client`: `lnurl.arkade.sh`, `lnurl.mutinynet.arkade.sh`), whose solver pays a covenant bound to the wallet's Arkade address, so funds land as VTXOs even while the app is closed. The receiver is claimed nameless on first receive, never in `init()`; issued invoices live under `lnurl:v1:invoices` in the wallet namespace (`ark-lnurl-receive.ts`)
+- Lightning send goes through `@arkade-os/swap` (Arkade's solver); receive through an Arkade LNURL server (`@arkade-os/lnurl-client`: `lnurl.arkade.sh`, `lnurl.mutinynet.arkade.sh`), whose solver pays a covenant bound to the wallet's Arkade address, so funds land as virtual outputs even while the app is closed. The receiver is claimed nameless on first receive, never in `init()`; issued invoices live under `lnurl:v1:invoices` in the wallet namespace (`arkade-lnurl-receive.ts`)
 - The extension background calls `setArkadeLightningEnabled(false)`: only the popup runs the swap client or talks to the LNURL server
 
 **Spark (Account-based, Lightning-capable, Token-capable)**

@@ -18,7 +18,7 @@ import assert from 'assert';
 import Lnurl, { LnurlPayServicePayload } from '@shared/class/lnurl';
 import { convertMerchantQRToLightningAddress } from '@shared/modules/merchants';
 import { lightningQuoteWallet, quotesLightningSends, walletSupportsLightning } from '@shared/class/wallets/interface-lightning-wallet';
-import { LightningQuoteExpiredError, LightningRefusal, type LightningSendQuote } from '@shared/class/wallets/ark-lightning';
+import { LightningQuoteExpiredError, LightningRefusal, type LightningSendQuote } from '@shared/class/wallets/arkade-lightning';
 
 export interface SendLightningProps {
   network: typeof NETWORK_SPARK | typeof NETWORK_ARK;

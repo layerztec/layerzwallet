@@ -170,8 +170,8 @@ export async function blockingSwapForInvoice(client: Pick<SwapClient, 'swaps'>, 
 }
 
 /**
- * The outcomes at which a send is committed: `accept()` returns a swap in `funding` once arkd has
- * taken our transaction and the sats have left the wallet; `funded` and `paid` come later.
+ * The outcomes at which a send is committed: `accept()` returns a swap in `funding` once the Arkade
+ * operator has taken our transaction and the sats have left the wallet; `funded` and `paid` come later.
  */
 const SEND_COMMITTED_OUTCOMES: ReadonlySet<Outcome> = new Set(['funding', 'funded', 'paid']);
 

@@ -6,23 +6,23 @@ import { IStorage } from '@shared/types/IStorage';
 import { parseStoredTransactionList, parseStoredUtxoList, parseStoredVtxoList, stringifyTransactionList, stringifyUtxoList, stringifyVtxoList } from './ark-wallet-storage';
 
 /** The namespace prefix every persisted Arkade row lives under. Changing it orphans stored state. */
-const ARK_STORAGE_PREFIX = 'ark-sdk-v2';
+const ARKADE_STORAGE_PREFIX = 'ark-sdk-v2';
 
 /** A stored value that exists but cannot be read. Never overwrite what raised it. */
-export class ArkStorageReadError extends Error {
+export class ArkadeStorageReadError extends Error {
   constructor(
     readonly key: string,
     readonly reason: unknown
   ) {
-    super(`ARK storage: ${key} is unreadable (${reason instanceof Error ? reason.message : String(reason)})`);
-    this.name = 'ArkStorageReadError';
+    super(`ARKADE storage: ${key} is unreadable (${reason instanceof Error ? reason.message : String(reason)})`);
+    this.name = 'ArkadeStorageReadError';
   }
 }
 
 /**
- * Small helper that scopes app storage to one Ark wallet instance.
+ * Small helper that scopes app storage to one Arkade wallet instance.
  *
- * the same app can hold multiple Ark accounts and even different Ark servers.
+ * The same app can hold multiple Arkade accounts and even different Arkade operators.
  * This wrapper prevents their persisted SDK state from overwriting each other.
  */
 export class NamespacedStorage {
@@ -30,11 +30,11 @@ export class NamespacedStorage {
 
   constructor(
     private readonly storage: IStorage,
-    serverUrl: string,
+    operatorUrl: string,
     accountNumber: number
   ) {
-    const networkId = bytesToHex(sha256(serverUrl)).slice(0, 16);
-    this.namespace = `${ARK_STORAGE_PREFIX}:${networkId}:account_${accountNumber}`;
+    const networkId = bytesToHex(sha256(operatorUrl)).slice(0, 16);
+    this.namespace = `${ARKADE_STORAGE_PREFIX}:${networkId}:account_${accountNumber}`;
   }
 
   private key(suffix: string) {
@@ -50,7 +50,7 @@ export class NamespacedStorage {
       if (parsed === null) return fallback;
       return parsed as T;
     } catch (error) {
-      console.error('ARK storage: failed to read', this.key(suffix), error);
+      console.error('ARKADE storage: failed to read', this.key(suffix), error);
       return fallback;
     }
   }
@@ -66,7 +66,7 @@ export class NamespacedStorage {
     try {
       return JSON.parse(raw);
     } catch (error) {
-      throw new ArkStorageReadError(this.key(suffix), error);
+      throw new ArkadeStorageReadError(this.key(suffix), error);
     }
   }
 
@@ -79,8 +79,8 @@ export class NamespacedStorage {
   }
 
   /**
-   * Wipe only the VTXO buckets. The legacy UTXO rows must survive until the SDK's
-   * `migrateLegacyUtxos` has copied them into VTXO rows (0.5 stores boarding coins there).
+   * Wipe only the virtual-output buckets. The legacy onchain rows must survive until the SDK's
+   * `migrateLegacyUtxos` has copied them into virtual-output rows (0.5 stores boarding coins there).
    */
   async clearVtxoCacheForAddresses(addresses: string[]): Promise<void> {
     await Promise.all(addresses.map((address) => this.storage.setItem(this.key(`wallet:vtxos:${address}`), '[]')));
@@ -92,7 +92,7 @@ export class NamespacedStorage {
     try {
       return parseStoredVtxoList(raw);
     } catch (error) {
-      console.error('ARK storage: failed to parse vtxos for', address, error);
+      console.error('ARKADE storage: failed to parse vtxos for', address, error);
       return [];
     }
   }
@@ -107,7 +107,7 @@ export class NamespacedStorage {
     try {
       return parseStoredUtxoList(raw);
     } catch (error) {
-      console.error('ARK storage: failed to parse utxos for', address, error);
+      console.error('ARKADE storage: failed to parse utxos for', address, error);
       return [];
     }
   }
@@ -122,7 +122,7 @@ export class NamespacedStorage {
     try {
       return parseStoredTransactionList(raw);
     } catch (error) {
-      console.error('ARK storage: failed to parse transactions for', address, error);
+      console.error('ARKADE storage: failed to parse transactions for', address, error);
       return [];
     }
   }

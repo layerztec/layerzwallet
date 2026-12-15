@@ -25,8 +25,8 @@ import {
 import { ExpoIndexerProvider, ExpoOperatorProvider } from '@arkade-os/sdk/adapters/expo';
 import ecc from '@bitcoinerlab/secp256k1';
 import { createSwapClient, REGISTRY_URL, type DiscoveryConfig, type Quote, type SwapClient } from '@arkade-os/swap';
-import { NamespacedStorage } from './ark-namespaced-storage';
-import { LayerzAssetSwapRepository } from './ark-swap-repository';
+import { NamespacedStorage } from './arkade-namespaced-storage';
+import { LayerzAssetSwapRepository } from './arkade-swap-repository';
 import {
   DEFAULT_RECEIVE_LIMITS,
   LIGHTNING_RECEIVE_TIMEOUT_MESSAGE,
@@ -41,7 +41,7 @@ import {
   requestLnurlInvoice,
   withDeadline,
   withTimeout,
-} from './ark-lnurl-receive';
+} from './arkade-lnurl-receive';
 import {
   ARKADE_LIGHTNING_LOCAL_CARDS,
   ARKADE_LIGHTNING_SEND_LIMITS,
@@ -60,7 +60,7 @@ import {
   type ArkadeLightningNetwork,
   type CheckedInvoice,
   type LightningSendQuote,
-} from './ark-lightning';
+} from './arkade-lightning';
 import assert from 'assert';
 import BIP32Factory from 'bip32';
 import * as bip39 from 'bip39';
@@ -82,8 +82,8 @@ const bip32 = BIP32Factory(ecc);
 type ArkadeNetwork = typeof NETWORK_ARK | typeof NETWORK_ARK_MUTINYNET;
 
 type ArkadeNetworkConfig = {
-  /** Keys the storage namespace (sha256): changing it orphans persisted state. */
-  serverUrl: string;
+  /** The Arkade operator. Its URL keys the storage namespace (sha256): changing it orphans persisted state. */
+  operatorUrl: string;
   /**
    * Lightning: send through `@arkade-os/swap` (which solvers to discover), receive through an
    * Arkade LNURL server (`lnurlServer`), on one bitcoin network.
@@ -94,13 +94,13 @@ type ArkadeNetworkConfig = {
 const ARKADE_NETWORK_CONFIG: Record<ArkadeNetwork, ArkadeNetworkConfig> = {
   // decision 9: Arkade's beta-solver card, pinned, merged with the registry
   [NETWORK_ARK]: {
-    serverUrl: 'https://arkade.computer',
+    operatorUrl: 'https://arkade.computer',
     lightning: { network: 'bitcoin', discovery: { localCards: ARKADE_LIGHTNING_LOCAL_CARDS }, lnurlServer: 'https://lnurl.arkade.sh' },
   },
   // An LNURL server runs one Arkade operator, and binding an address it doesn't serve isn't
   // refused, so mutinynet has its own deployment.
   [NETWORK_ARK_MUTINYNET]: {
-    serverUrl: 'https://mutinynet.arkade.sh',
+    operatorUrl: 'https://mutinynet.arkade.sh',
     lightning: { network: 'mutinynet', discovery: { registryUrl: REGISTRY_URL.mutinynet }, lnurlServer: 'https://lnurl.mutinynet.arkade.sh' },
   },
 };
@@ -125,8 +125,8 @@ const BOOTSTRAP_FLAG = 'bootstrap:restoredV1';
 
 /**
  * 0.4 caches carry `virtualStatus` rows that read back as "not swept" under 0.5. Wipe the
- * VTXO cache once and clear the sync cursor so the SDK re-fetches canonical facts. The legacy
- * UTXO rows are deliberately kept: `migrateLegacyUtxos` copies them into VTXO rows on boot.
+ * virtual-output cache once and clear the sync cursor so the SDK re-fetches canonical facts. The legacy
+ * onchain rows are deliberately kept: `migrateLegacyUtxos` copies them into virtual-output rows on boot.
  */
 const SDK05_UPGRADE_FLAG = 'upgrade:sdk05V1';
 
@@ -211,14 +211,14 @@ class LayerzWalletRepository implements WalletRepository {
 
   /**
    * The tracked-address list is a read-modify-write over one JSON blob; serialize its writes so
-   * concurrent saves (SDK syncs vtxos, utxos and txs at once) cannot drop each other's address,
+   * concurrent saves (the SDK syncs virtual outputs, onchain outputs and transactions at once) cannot drop each other's address,
    * which would leave a bucket that `clear()` and the 0.5 upgrade wipe then miss.
    */
   private addressListQueue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly storage: NamespacedStorage) {}
 
-  /** Clear all cached SDK wallet state for this Ark wallet only. */
+  /** Clear all cached SDK wallet state for this Arkade wallet only. */
   async clear(): Promise<void> {
     const addresses = await this.storage.readTrackedAddresses();
     await Promise.all(addresses.flatMap((address) => [this.storage.writeVtxos(address, []), this.storage.writeUtxos(address, []), this.storage.writeTransactions(address, [])]));
@@ -278,7 +278,7 @@ class LayerzWalletRepository implements WalletRepository {
 
   /**
    * Merge new transaction snapshots into persisted history for one address.
-   * The same Ark transaction may be seen many times as its status evolves.
+   * The same transaction may be seen many times as its status evolves.
    */
   async saveTransactions(address: string, txs: ArkTransaction[]): Promise<void> {
     const existing = await this.storage.readTransactions(address);
@@ -424,15 +424,15 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   private _arkTokenBalances: CachedTokenInfo[] = [];
   _lastTokensFetch: number = 0;
 
-  private get _arkServerUrl(): string {
-    return ARKADE_NETWORK_CONFIG[this._arkadeNetwork].serverUrl;
+  private get _arkadeOperatorUrl(): string {
+    return ARKADE_NETWORK_CONFIG[this._arkadeNetwork].operatorUrl;
   }
 
   setAccountNumber(value: number) {
     this._accountNumber = value;
   }
 
-  /** Server endpoints derive from ARKADE_NETWORK_CONFIG; no URL sniffing anywhere else. */
+  /** Arkade operator endpoints come from ARKADE_NETWORK_CONFIG; no URL sniffing anywhere else. */
   setArkadeNetwork(network: ArkadeNetwork) {
     assert(!this._wallet, 'Wallet already initialized');
     this._arkadeNetwork = network;
@@ -460,7 +460,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     await this.dispose();
 
     const identity = this._getIdentity();
-    const storage = new NamespacedStorage(layerzStorage, this._arkServerUrl, this._accountNumber);
+    const storage = new NamespacedStorage(layerzStorage, this._arkadeOperatorUrl, this._accountNumber);
     const walletRepository = new LayerzWalletRepository(storage);
     const contractRepository = new LayerzContractRepository(storage);
 
@@ -474,8 +474,8 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         walletRepository,
         contractRepository,
       },
-      operatorProvider: new ExpoOperatorProvider(this._arkServerUrl),
-      indexerProvider: new ExpoIndexerProvider(this._arkServerUrl),
+      operatorProvider: new ExpoOperatorProvider(this._arkadeOperatorUrl),
+      indexerProvider: new ExpoIndexerProvider(this._arkadeOperatorUrl),
     });
     this._wallet = wallet;
     // No request here: the receiver is claimed on the first receive call, so a context that never
@@ -493,7 +493,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         await storage.writeJson(SDK05_UPGRADE_FLAG, true);
       } catch (error) {
         globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARK 0.5 upgrade error:', error);
+        console.log('ARKADE 0.5 upgrade error:', error);
       }
     }
 
@@ -517,7 +517,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       this._swapClient = client;
       client.ready.catch(async (error: unknown) => {
         globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARK lightning restore error:', error);
+        console.log('ARKADE lightning restore error:', error);
         // a dispose() or re-init may have replaced it already
         if (this._swapClient !== client) return;
         this._swapClient = undefined;
@@ -525,7 +525,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       });
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARK lightning init error:', error);
+      console.log('ARKADE lightning init error:', error);
     }
   }
 
@@ -542,7 +542,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       return true;
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARK 0.5 cache wipe error:', error);
+      console.log('ARKADE 0.5 cache wipe error:', error);
       return false;
     }
   }
@@ -558,7 +558,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       }
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARK bootstrap error:', error);
+      console.log('ARKADE bootstrap error:', error);
     }
   }
 
@@ -569,7 +569,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       return true;
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARK restore error:', error);
+      console.log('ARKADE restore error:', error);
       return false;
     }
   }
@@ -594,7 +594,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         await wallet.dispose();
       } catch (error) {
         globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARK dispose error:', error);
+        console.log('ARKADE dispose error:', error);
       }
     }
   }
@@ -605,7 +605,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       await client[Symbol.asyncDispose]();
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARK lightning dispose error:', error);
+      console.log('ARKADE lightning dispose error:', error);
     }
   }
 
@@ -812,7 +812,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       this._lastReceiveLimits = limits;
       return { ...limits };
     } catch (error) {
-      console.log('ARK lightning receive limits error:', error);
+      console.log('ARKADE lightning receive limits error:', error);
       return fallback;
     }
   }
@@ -828,7 +828,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       const markets = await Promise.race([client.markets(), sleep(MARKETS_READ_TIMEOUT_MS).then(() => [])]);
       return bolt11SendLimits(markets) ?? { ...ARKADE_LIGHTNING_SEND_LIMITS };
     } catch (error) {
-      console.log('ARK lightning markets read error:', error);
+      console.log('ARKADE lightning markets read error:', error);
       return { ...ARKADE_LIGHTNING_SEND_LIMITS };
     }
   }
@@ -859,7 +859,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     } catch (error) {
       // it is paid either way; the next check asks the server again
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARK lnurl: failed to store a paid mark:', error);
+      console.log('ARKADE lnurl: failed to store a paid mark:', error);
     }
     return true;
   }
@@ -899,7 +899,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
   /**
    * Pay a quote from `quoteLightningInvoice`. `true` once `accept()` returns a swap that is
-   * committed: arkd took our transaction and the payment is on its way, as in Arkade's own wallet.
+   * committed: the Arkade operator took our transaction and the payment is on its way, as in Arkade's own wallet.
    * Nothing is waited for after it: the solver's claim, or a refund, comes later through the swap
    * client, which outlives the send screen. An unknown quote, or one with under
    * `QUOTE_PAY_MARGIN_S` left, throws `LightningQuoteExpiredError` and calls nothing: `accept()`

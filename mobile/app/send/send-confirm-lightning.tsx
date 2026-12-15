@@ -13,7 +13,7 @@ import RadialGradientScreen from '@/components/RadialGradientScreen';
 import ScreenSendHeader from '@/components/navigation/ScreenSendHeader';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
-import { LightningQuoteExpiredError, LightningRefusal, type LightningSendQuote } from '@shared/class/wallets/ark-lightning';
+import { LightningQuoteExpiredError, LightningRefusal, type LightningSendQuote } from '@shared/class/wallets/arkade-lightning';
 import { ArkWallet } from '@shared/class/wallets/ark-wallet';
 import { lightningQuoteWallet } from '@shared/class/wallets/interface-lightning-wallet';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';

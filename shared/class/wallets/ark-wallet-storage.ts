@@ -308,7 +308,7 @@ export const parseStoredVtxoList = (raw: string): ExtendedVirtualCoin[] => {
       const coerced = coerceStoredVtxo(entry);
       if (coerced) vtxos.push(deserializeVtxo(coerced));
     } catch (error) {
-      console.warn('ARK storage: skipping corrupt vtxo row', (entry as { txid?: string })?.txid, error);
+      console.warn('ARKADE storage: skipping corrupt vtxo row', (entry as { txid?: string })?.txid, error);
     }
   }
   return vtxos;
@@ -329,7 +329,7 @@ export const parseStoredUtxoList = (raw: string): ExtendedCoin[] => {
       const coerced = coerceStoredUtxo(entry);
       if (coerced) utxos.push(deserializeUtxo(coerced));
     } catch (error) {
-      console.warn('ARK storage: skipping corrupt utxo row', (entry as { txid?: string })?.txid, error);
+      console.warn('ARKADE storage: skipping corrupt utxo row', (entry as { txid?: string })?.txid, error);
     }
   }
   return utxos;
@@ -349,12 +349,12 @@ export const parseStoredTransactionList = (raw: string): ArkTransaction[] => {
     try {
       // downstream code addresses transactions by tx.key, so a row without one is unusable
       if (!row?.key || typeof row.key !== 'object' || Array.isArray(row.key)) {
-        console.warn('ARK storage: skipping malformed transaction row');
+        console.warn('ARKADE storage: skipping malformed transaction row');
         continue;
       }
       txs.push(deserializeTransaction(row));
     } catch (error) {
-      console.warn('ARK storage: skipping corrupt transaction row', row?.key?.arkTxid, error);
+      console.warn('ARKADE storage: skipping corrupt transaction row', row?.key?.arkTxid, error);
     }
   }
   return txs;

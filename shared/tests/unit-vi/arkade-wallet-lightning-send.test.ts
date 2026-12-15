@@ -3,7 +3,7 @@ import { QuoteExpired, type Outcome, type Quote } from '@arkade-os/swap';
 import bolt11 from 'bolt11';
 import { test, vi } from 'vitest';
 
-import { LIGHTNING_SEND_UNAVAILABLE_MESSAGE, LightningQuoteExpiredError, LightningRefusal } from '../../class/wallets/ark-lightning';
+import { LIGHTNING_SEND_UNAVAILABLE_MESSAGE, LightningQuoteExpiredError, LightningRefusal } from '../../class/wallets/arkade-lightning';
 import { ArkWallet } from '../../class/wallets/ark-wallet';
 import { lightningQuoteWallet } from '../../class/wallets/interface-lightning-wallet';
 import { IStorage } from '../../types/IStorage';
@@ -136,8 +136,8 @@ test('an expiry error from accept asks for a new quote instead of showing an err
   client.accept.mockRejectedValueOnce(Object.assign(new Error('deadline'), { name: 'SendDeadlineExceededError' }));
   await assert.rejects(w.payLightningQuote((await w.quoteLightningInvoice(INVOICE, 5)).quoteId), LightningQuoteExpiredError);
   // any other error still passes through
-  client.accept.mockRejectedValueOnce(new Error('arkd down'));
-  await assert.rejects(w.payLightningQuote((await w.quoteLightningInvoice(INVOICE, 5)).quoteId), /arkd down/);
+  client.accept.mockRejectedValueOnce(new Error('operator down'));
+  await assert.rejects(w.payLightningQuote((await w.quoteLightningInvoice(INVOICE, 5)).quoteId), /operator down/);
 });
 
 test('a swap that failed or has no funding yet is not reported as sent', async () => {

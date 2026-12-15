@@ -1,5 +1,5 @@
 import { NETWORK_ARK, NETWORK_ARK_MUTINYNET } from '../../types/networks';
-import type { LightningSendQuote } from './ark-lightning';
+import type { LightningSendQuote } from './arkade-lightning';
 
 export interface Limits {
   minSat: number;

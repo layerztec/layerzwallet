@@ -2,8 +2,8 @@ import assert from 'assert';
 import bolt11 from 'bolt11';
 import { beforeEach, test, vi } from 'vitest';
 
-import { LNURL_INVOICES_KEY } from '../../class/wallets/ark-lnurl-receive';
-import { ArkStorageReadError } from '../../class/wallets/ark-namespaced-storage';
+import { LNURL_INVOICES_KEY } from '../../class/wallets/arkade-lnurl-receive';
+import { ArkadeStorageReadError } from '../../class/wallets/arkade-namespaced-storage';
 import { ArkWallet } from '../../class/wallets/ark-wallet';
 import { IStorage } from '../../types/IStorage';
 import { NETWORK_ARK } from '../../types/networks';
@@ -82,7 +82,7 @@ test('an unreadable invoice store fails before the server is touched', async () 
   const setItem = vi.fn(async () => {});
   const w = await makeWallet({ setItem, getItem: async (key: string) => (key.endsWith(LNURL_INVOICES_KEY) ? '{not json' : '') });
 
-  await assert.rejects(w.createLightningInvoice(1000, 'memo'), ArkStorageReadError);
+  await assert.rejects(w.createLightningInvoice(1000, 'memo'), ArkadeStorageReadError);
   assert.strictEqual(arkadeLnurlMock.mock.calls.length, 0, 'no claim');
   assert.strictEqual(lnurlClient.requestInvoice.mock.calls.length, 0, 'nothing minted');
   assert.ok(!setItem.mock.calls.some((args: unknown[]) => String(args[0]).endsWith(LNURL_INVOICES_KEY)), 'never overwritten');

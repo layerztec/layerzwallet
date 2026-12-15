@@ -275,18 +275,18 @@ export const sanitizeAndValidateMnemonic = (mnemonic: string): string => {
 };
 
 /**
- * Drop the wallet cache, stopping each Ark wallet's SDK settle poll and watchers first.
+ * Drop the wallet cache, stopping each Arkade wallet's SDK settle poll and watchers first.
  * Awaited so a fresh init() never races the previous instance's `dispose()`.
  */
 export const clearWalletCache = async (): Promise<void> => {
-  const arkWallets: ArkWallet[] = [];
+  const arkadeWallets: ArkWallet[] = [];
   (Object.keys(cachedWallets) as TSupportedLazyInitWalletNetworks[]).forEach((network) => {
     Object.values(cachedWallets[network]).forEach((wallet) => {
-      if (wallet instanceof ArkWallet) arkWallets.push(wallet);
+      if (wallet instanceof ArkWallet) arkadeWallets.push(wallet);
     });
     cachedWallets[network] = {};
   });
-  await Promise.all(arkWallets.map((wallet) => wallet.dispose()));
+  await Promise.all(arkadeWallets.map((wallet) => wallet.dispose()));
 };
 
 /**

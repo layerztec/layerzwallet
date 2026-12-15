@@ -1,13 +1,13 @@
 import { createLnurlClient, LnurlTimeoutError, type Bolt11Result, type LnurlClient, type PayRequest } from '@arkade-os/lnurl-client';
 import { arkadeLnurl, lnurlRailLimits, type ArkadeSigner, type Receiver } from '@arkade-os/lnurl-client/arkade';
 
-import { checkInvoice, type ArkadeLightningNetwork } from './ark-lightning';
-import { ArkStorageReadError, NamespacedStorage } from './ark-namespaced-storage';
+import { checkInvoice, type ArkadeLightningNetwork } from './arkade-lightning';
+import { ArkadeStorageReadError, NamespacedStorage } from './arkade-namespaced-storage';
 
 /**
  * Lightning receive on Arkade through an Arkade LNURL server (migration step 3). The server mints
  * the BOLT11 and its solver pays into a covenant bound to the wallet's Arkade address, so the funds
- * land as plain VTXOs even while the app is closed. No swap of ours runs and nothing is claimed.
+ * land as plain virtual outputs even while the app is closed. No swap of ours runs and nothing is claimed.
  */
 
 export const LIGHTNING_RECEIVE_UNAVAILABLE_MESSAGE = 'Lightning receive is unavailable right now';
@@ -69,8 +69,8 @@ const isIssuedInvoice = (value: unknown): value is IssuedInvoice => {
 /**
  * The issued-invoice store: one JSON array under {@link LNURL_INVOICES_KEY}.
  *
- * - Every write goes through one queue, as the other Ark repositories do.
- * - A blob that exists but can't be read throws `ArkStorageReadError` and is never overwritten.
+ * - Every write goes through one queue, as the other Arkade repositories do.
+ * - A blob that exists but can't be read throws `ArkadeStorageReadError` and is never overwritten.
  *   A single malformed row is skipped and logged.
  * - Each save drops the rows that expired more than {@link ISSUED_INVOICE_RETENTION_MS} ago, paid
  *   or not. Until then a row answers the MCP paid check by hash, and a payment that arrived while
@@ -121,10 +121,10 @@ export class LnurlInvoiceStore {
   private async read(): Promise<IssuedInvoice[]> {
     const parsed = await this.storage.readJsonStrict(LNURL_INVOICES_KEY);
     if (parsed === undefined || parsed === null) return [];
-    if (!Array.isArray(parsed)) throw new ArkStorageReadError(LNURL_INVOICES_KEY, new Error('not an array'));
+    if (!Array.isArray(parsed)) throw new ArkadeStorageReadError(LNURL_INVOICES_KEY, new Error('not an array'));
     return parsed.filter((row): row is IssuedInvoice => {
       if (isIssuedInvoice(row)) return true;
-      console.log('ARK lnurl: skipping a malformed issued invoice', row);
+      console.log('ARKADE lnurl: skipping a malformed issued invoice', row);
       return false;
     });
   }
@@ -159,7 +159,7 @@ export type LnurlReceiverSource = { identity: ArkadeSigner; getAddress(): Promis
  * - The receiver the key already owns is adopted (`owned({ refresh: true })`, which re-binds it if
  *   the Arkade address moved), else a nameless one is claimed. Never `upgrade()`: naming publicly
  *   links the LNURL to the name.
- * - No boarding address: there's no on-chain rail on an LNURL nobody is shown, and a refresh never
+ * - No boarding address: there's no onchain rail on an LNURL nobody is shown, and a refresh never
  *   withdraws one registered elsewhere.
  * - Concurrent callers share one claim. A failed claim isn't kept, so the next call retries.
  * - A new Arkade address (a signer rotation, say) re-binds.
@@ -285,7 +285,7 @@ export async function lookUpSettlement(
     if (!status?.settled) return undefined;
     return status.kind === 'bolt11' && status.preimage ? { preimage: status.preimage } : {};
   } catch (error) {
-    if (!(error instanceof LnurlTimeoutError)) console.log('ARK lnurl verify error:', error);
+    if (!(error instanceof LnurlTimeoutError)) console.log('ARKADE lnurl verify error:', error);
     return undefined;
   }
 }

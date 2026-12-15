@@ -5,7 +5,7 @@ import { IStorage } from '../../types/IStorage';
 import { NETWORK_ARK } from '../../types/networks';
 
 // In-memory storage — do not persist under /tmp; stale VTXO caches survive CI/local
-// reruns and block incremental sync after Arkade server signer rotation.
+// reruns and block incremental sync after an Arkade operator signer rotation.
 const storageCache: Record<string, string> = {};
 const storageMock: IStorage = {
   async setItem(key: string, value: string) {

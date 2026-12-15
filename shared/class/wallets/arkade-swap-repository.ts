@@ -3,7 +3,7 @@ import type { AssetSwap, AssetSwapRepository, MarketsCacheEntry, RfqSwapPageCurs
 import { claimedFunding } from '@arkade-os/swap/advanced';
 import type { RfqSwapRecord } from '@arkade-os/swap/protocol';
 
-import { ArkStorageReadError, NamespacedStorage } from './ark-namespaced-storage';
+import { ArkadeStorageReadError, NamespacedStorage } from './arkade-namespaced-storage';
 
 /**
  * Keys under the wallet's `ark-sdk-v2:<network>:account_N` namespace. Deliberately not under
@@ -212,7 +212,7 @@ export class LayerzAssetSwapRepository implements AssetSwapRepository {
   private async readList(key: string): Promise<unknown[]> {
     const parsed = await this.storage.readJsonStrict(key);
     if (parsed === undefined || parsed === null) return [];
-    if (!Array.isArray(parsed)) throw new ArkStorageReadError(key, new TypeError('expected an array'));
+    if (!Array.isArray(parsed)) throw new ArkadeStorageReadError(key, new TypeError('expected an array'));
     return parsed;
   }
 
@@ -220,7 +220,7 @@ export class LayerzAssetSwapRepository implements AssetSwapRepository {
     const rows: T[] = [];
     for (const row of await this.readList(key)) {
       if (isRow(row) && isValid(row)) rows.push(row as T);
-      else console.warn('ARK swap storage: skipping a malformed row in', key);
+      else console.warn('ARKADE swap storage: skipping a malformed row in', key);
     }
     return rows;
   }
@@ -245,7 +245,7 @@ export class LayerzAssetSwapRepository implements AssetSwapRepository {
   private async readMarkets(): Promise<Record<string, MarketsCacheEntry>> {
     const parsed = await this.storage.readJsonStrict(SWAP_STORAGE_KEYS.markets);
     if (parsed === undefined || parsed === null) return {};
-    if (!isRow(parsed)) throw new ArkStorageReadError(SWAP_STORAGE_KEYS.markets, new TypeError('expected an object'));
+    if (!isRow(parsed)) throw new ArkadeStorageReadError(SWAP_STORAGE_KEYS.markets, new TypeError('expected an object'));
     const markets: Record<string, MarketsCacheEntry> = {};
     for (const [key, entry] of Object.entries(parsed)) {
       if (isRow(entry) && Array.isArray(entry.markets) && typeof entry.fetchedAt === 'number') markets[key] = entry as unknown as MarketsCacheEntry;
