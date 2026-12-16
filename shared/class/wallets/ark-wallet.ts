@@ -7,13 +7,13 @@ import {
   SingleKey,
   TxType,
   Wallet,
-  assertPageRequest,
-  contractHandlers,
-  pageResult,
+  pageContracts,
+  pageOutpoints,
+  pageTransactionHistory,
+  utxoEntries,
   type Contract,
   type ContractFilter,
   type ContractRepository,
-  type ContractScope,
   type Outpoint,
   type PageRequest,
   type PageResult,
@@ -21,6 +21,7 @@ import {
   type TransactionHistoryPageFilter,
   type WalletBalance,
   type WalletRepository,
+  type WalletState,
 } from '@arkade-os/sdk';
 import { ExpoIndexerProvider, ExpoOperatorProvider } from '@arkade-os/sdk/adapters/expo';
 import ecc from '@bitcoinerlab/secp256k1';
@@ -130,57 +131,6 @@ const BOOTSTRAP_FLAG = 'bootstrap:restoredV1';
  */
 const SDK05_UPGRADE_FLAG = 'upgrade:sdk05V1';
 
-// The SDK doesn't export these two types by name, so derive them from the public types that use them.
-type WalletState = Parameters<WalletRepository['saveWalletState']>[0];
-type ContractWatchState = NonNullable<Contract['watch']>;
-
-// The SDK does not export its own `watchStateOf` / `scopeOf`, but it does export the
-// `contractHandlers` registry they read. Deriving the defaults from that registry (instead of
-// mirroring its contents here) keeps our filters in lockstep with the SDK across version bumps:
-// a handler that gains a `defaultScope` is picked up without a code change on our side.
-const watchStateOf = (contract: Pick<Contract, 'watch'>): ContractWatchState => contract.watch ?? 'watched';
-const scopeOf = (contract: Pick<Contract, 'type' | 'scope'>): ContractScope => contract.scope ?? contractHandlers.get(contract.type)?.defaultScope ?? 'offchain';
-
-const contractFilterMatchesNothing = (filter?: ContractFilter): boolean =>
-  [filter?.script, filter?.state, filter?.type, filter?.watch, filter?.scope].some((value) => Array.isArray(value) && value.length === 0);
-
-const matches = <T>(value: T, criterion?: T | T[]): boolean => {
-  if (criterion === undefined) return true;
-  return Array.isArray(criterion) ? criterion.includes(value) : value === criterion;
-};
-
-const compareOutpoints = (a: Outpoint, b: Outpoint): number => (a.txid < b.txid ? -1 : a.txid > b.txid ? 1 : a.vout - b.vout);
-
-const compareTxKeys = (a: TransactionHistoryPageCursor['key'], b: TransactionHistoryPageCursor['key']): number => {
-  for (const field of ['boardingTxid', 'commitmentTxid', 'arkTxid'] as const) {
-    if (a[field] < b[field]) return -1;
-    if (a[field] > b[field]) return 1;
-  }
-  return 0;
-};
-
-const compareHistoryCursors = (a: TransactionHistoryPageCursor, b: TransactionHistoryPageCursor): number => a.createdAt - b.createdAt || compareTxKeys(a.key, b.key);
-
-const assertHistoryPageFilter = (filter: TransactionHistoryPageFilter): void => {
-  if (filter.since !== undefined && (!Number.isSafeInteger(filter.since) || filter.since < 0)) {
-    throw new RangeError('history since must be non-negative Unix milliseconds');
-  }
-};
-
-/** Copied from the SDK's in-memory repository: sort by outpoint, `after` exclusive, bounded result. */
-const pageOutpoints = <Item extends Outpoint>(rows: Item[], page: PageRequest<Outpoint>): PageResult<Item, Outpoint> => {
-  assertPageRequest(page);
-  const selected = rows
-    .filter((row) => page.after === undefined || compareOutpoints(row, page.after) > 0)
-    .sort(compareOutpoints)
-    .slice(0, page.limit + 1);
-  return pageResult(selected, page.limit, ({ txid, vout }) => ({ txid, vout }));
-};
-
-/** Both saveUtxos call shapes, as `[address, utxos]` entries. */
-const utxoEntries = (addressOrBatch: string | ReadonlyMap<string, ExtendedCoin[]>, utxos: ExtendedCoin[] = []): [string, ExtendedCoin[]][] =>
-  typeof addressOrBatch === 'string' ? [[addressOrBatch, utxos]] : [...addressOrBatch];
-
 /**
  * Merge persisted and freshly fetched SDK records without creating duplicates.
  *
@@ -198,8 +148,9 @@ const mergeByKey = <T>(existing: T[], incoming: T[], toKey: (value: T) => string
 };
 
 /**
- * WalletRepository v2 over Layerz's IStorage. Mirrors the SDK's InMemoryWalletRepository,
- * with paged reads, the `saveUtxos(Map)` overload and the same namespace/keys as 0.4.
+ * WalletRepository v2 over Layerz's IStorage, with the `saveUtxos(Map)` overload and the same
+ * namespace/keys as 0.4. Paged reads go through the SDK's own page functions, as its
+ * InMemoryWalletRepository's do.
  * The optional script-based VTXO methods are omitted: the SDK falls back to address buckets.
  */
 class LayerzWalletRepository implements WalletRepository {
@@ -263,13 +214,7 @@ class LayerzWalletRepository implements WalletRepository {
   }
 
   async getTransactionHistoryPage(filter: TransactionHistoryPageFilter, page: PageRequest<TransactionHistoryPageCursor>): Promise<PageResult<ArkTransaction, TransactionHistoryPageCursor>> {
-    assertPageRequest(page);
-    assertHistoryPageFilter(filter);
-    const rows = (await this.storage.readTransactions(filter.address))
-      .filter((tx) => (filter.since === undefined || tx.createdAt >= filter.since) && (page.after === undefined || compareHistoryCursors({ createdAt: tx.createdAt, key: tx.key }, page.after) > 0))
-      .sort((a, b) => compareHistoryCursors({ createdAt: a.createdAt, key: a.key }, { createdAt: b.createdAt, key: b.key }))
-      .slice(0, page.limit + 1);
-    return pageResult(rows, page.limit, (tx) => ({ createdAt: tx.createdAt, key: tx.key }));
+    return pageTransactionHistory(await this.storage.readTransactions(filter.address), filter, page);
   }
 
   /**
@@ -319,9 +264,9 @@ class LayerzWalletRepository implements WalletRepository {
 type StoredContract = Contract & { expiresAt?: number };
 
 /**
- * ContractRepository v4 over Layerz's IStorage. Mirrors the SDK's InMemoryContractRepository:
- * paged script-order reads, `watch`/`scope` filters (with their defaults), empty-array filters
- * matching nothing, and serialized read-modify-write mutations.
+ * ContractRepository v4 over Layerz's IStorage. Paged reads go through the SDK's `pageContracts`
+ * (script order, `watch`/`scope` defaults, empty-array filters matching nothing); mutations are
+ * serialized read-modify-writes.
  */
 class LayerzContractRepository implements ContractRepository {
   readonly version = 4 as const;
@@ -336,24 +281,7 @@ class LayerzContractRepository implements ContractRepository {
   }
 
   async getContractsPage(filter: ContractFilter | undefined, page: PageRequest): Promise<PageResult<Contract>> {
-    assertPageRequest(page);
-    if (contractFilterMatchesNothing(filter)) return { items: [] };
-
-    const contracts = await this.readContracts();
-    const rows = contracts
-      .filter((contract) => page.after === undefined || contract.script > page.after)
-      .filter(
-        (contract) =>
-          !filter ||
-          (matches(contract.script, filter.script) &&
-            matches(contract.state, filter.state) &&
-            matches(contract.type, filter.type) &&
-            matches(watchStateOf(contract), filter.watch) &&
-            matches(scopeOf(contract), filter.scope))
-      )
-      .sort((a, b) => (a.script < b.script ? -1 : a.script > b.script ? 1 : 0))
-      .slice(0, page.limit + 1);
-    return pageResult(rows, page.limit, (contract) => contract.script);
+    return pageContracts(await this.readContracts(), filter, page);
   }
 
   /** Upsert a contract using its script as the stable identifier. */

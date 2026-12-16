@@ -7,8 +7,8 @@
       "dependencies": {
         "@aptabase/web": "^0.5.0",
         "@arkade-os/lnurl-client": "0.9.4",
-        "@arkade-os/sdk": "0.5.22",
-        "@arkade-os/swap": "0.1.24",
+        "@arkade-os/sdk": "0.5.24",
+        "@arkade-os/swap": "0.1.26",
         "@bitcoinerlab/secp256k1": "2.0.0",
         "@breeztech/breez-sdk-liquid": "0.12.4",
         "@buildonspark/spark-sdk": "0.16.0",
@@ -84,11 +84,11 @@
 
     "@arkade-os/lnurl-client": ["@arkade-os/lnurl-client@0.9.4", "", { "dependencies": { "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "@scure/base": "^2.0.0" }, "peerDependencies": { "@arkade-os/sdk": ">=0.5.0-rc.0" }, "optionalPeers": ["@arkade-os/sdk"] }, "sha512-12wNIa7A/Jdkl0SU/UFiT1qihy2UvIncxWaGxYrnIClLW9gjaRP4cfUjo5Q4swtoGh8O16WVOhoF5BuHQ0RSqw=="],
 
-    "@arkade-os/sdk": ["@arkade-os/sdk@0.5.22", "", { "dependencies": { "@bitcoinerlab/descriptors-scure": "3.1.7", "@marcbachmann/cel-js": "8.0.0", "@noble/ciphers": "2.1.1", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "@scure/base": "2.4.0", "@scure/bip39": "2.4.0", "@scure/btc-signer": "2.4.1", "bip68": "1.0.4", "micro-packed": "0.11.1", "ws-electrumx-client": "1.0.5" }, "peerDependencies": { "@arkade-os/compiler": "^0.1.0 || ^0.2.0", "@react-native-async-storage/async-storage": ">=1.0.0", "expo": ">=54.0.0", "expo-background-task": "~1.0.10 || >=55.0.0", "expo-sqlite": "~16.0.10 || >=55.0.0", "expo-task-manager": "~14.0.9 || >=55.0.0" }, "optionalPeers": ["@arkade-os/compiler", "@react-native-async-storage/async-storage", "expo", "expo-background-task", "expo-sqlite", "expo-task-manager"] }, "sha512-BlWLGqq/tLgcOLsDz9ZFyZbRnOoeRp2WX0PYTHqPFFCi2wgttNgoX5k60icNhv6ZMiFLopnen6WWfeazcUXA/g=="],
+    "@arkade-os/sdk": ["@arkade-os/sdk@0.5.24", "", { "dependencies": { "@bitcoinerlab/descriptors-scure": "3.1.7", "@marcbachmann/cel-js": "8.0.0", "@noble/ciphers": "2.1.1", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "@scure/base": "2.4.0", "@scure/bip39": "2.4.0", "@scure/btc-signer": "2.4.1", "bip68": "1.0.4", "micro-packed": "0.11.1", "ws-electrumx-client": "1.0.5" }, "peerDependencies": { "@arkade-os/compiler": "^0.1.0 || ^0.2.0", "@react-native-async-storage/async-storage": ">=1.0.0", "expo": ">=54.0.0", "expo-background-task": "~1.0.10 || >=55.0.0", "expo-sqlite": "~16.0.10 || >=55.0.0", "expo-task-manager": "~14.0.9 || >=55.0.0" }, "optionalPeers": ["@arkade-os/compiler", "@react-native-async-storage/async-storage", "expo", "expo-background-task", "expo-sqlite", "expo-task-manager"] }, "sha512-4PwpBZI70B8gZwforVAKIe+ExdAveAUae76RorkEgLi1f1IFZlxy6AarFGh9+vah52eiP2LwZS6jhThyjlV6rg=="],
 
     "@arkade-os/solver-discovery": ["@arkade-os/solver-discovery@0.5.0", "", { "dependencies": { "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "nostr-tools": "2.24.1", "ws": "8.23.1" } }, "sha512-yeLbevIUMXsCYI61EeFrjN39I4HPUPe9MdEml1FPw6qn2phm8unQewcyg50U75E8SJsyP0b/XTBeH0KdvT1qEA=="],
 
-    "@arkade-os/swap": ["@arkade-os/swap@0.1.24", "", { "dependencies": { "@arkade-os/sdk": "0.5.22", "@arkade-os/solver-discovery": "0.5.0", "@noble/ciphers": "2.1.1", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "@scure/base": "2.4.0", "@scure/btc-signer": "2.4.1", "light-bolt11-decoder": "3.2.0", "nostr-tools": "2.24.1" } }, "sha512-kjdivFYoDuL+1wMw2DRCNn5hgSSoA/jf+VohbejDc/b/01xgUWfEM4UHhcUPm06wHVRlS14tyMHxm+V46OXpRw=="],
+    "@arkade-os/swap": ["@arkade-os/swap@0.1.26", "", { "dependencies": { "@arkade-os/sdk": "0.5.24", "@arkade-os/solver-discovery": "0.5.0", "@noble/ciphers": "2.1.1", "@noble/curves": "2.4.0", "@noble/hashes": "2.4.0", "@scure/base": "2.4.0", "@scure/btc-signer": "2.4.1", "light-bolt11-decoder": "3.2.0", "nostr-tools": "2.24.1" } }, "sha512-Y1VVmoDCf4JGmpZrOliNlBjq/PcgVXVu6fR1nP2sfIb0UnUxfYfzoVjD3jOldoCmbUKbdRNXllZOLFBe85nrQw=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
