@@ -16,8 +16,8 @@ import { MCP_BALANCE_ACCOUNT_NUMBER } from '../../hooks/AccountNumberContext';
 import { HDSegwitBech32Wallet } from '../../class/wallets/hd-segwit-bech32-wallet';
 import { WatchOnlyWallet } from '../../class/wallets/watch-only-wallet';
 import { WalletSerializer } from '../../modules/wallet-serializer';
-import { clearWalletCache, lazyInitWallet, setMasterSeed } from '../../modules/wallet-utils';
-import { IStorage, getSerializedStorageKey } from '../../types/IStorage';
+import { clearWalletCache, lazyInitWallet, saveBitcoinXpubs, saveWalletState, setMasterSeed } from '../../modules/wallet-utils';
+import { IStorage, STORAGE_KEY_BTC_XPUB, getSerializedStorageKey } from '../../types/IStorage';
 import { NETWORK_BITCOIN } from '../../types/networks';
 
 const { mockBroadcastV2, mockConnectMain } = vi.hoisted(() => ({
@@ -31,6 +31,8 @@ vi.mock('../../blue_modules/BlueElectrum', () => ({
 }));
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+// A second seed, standing in for the one a persisted wallet was created from before the seed changed.
+const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 // P2WPKH example address from BIP173 — just a valid mainnet receiver.
 const RECEIVER = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 
@@ -42,6 +44,20 @@ function makeMemStorage(): IStorage {
       m.set(k, v);
     },
   } as IStorage;
+}
+
+function zpubOf(mnemonic: string, accountNumber: number): string {
+  const hd = new HDSegwitBech32Wallet();
+  hd.setSecret(mnemonic);
+  hd.setDerivationPath(`m/84'/0'/${accountNumber}'`);
+  return hd.getXpub();
+}
+
+async function persistWallet(storage: IStorage, zpub: string, accountNumber: number) {
+  const wallet = new WatchOnlyWallet();
+  wallet.setSecret(zpub);
+  wallet.init();
+  await storage.setItem(getSerializedStorageKey(NETWORK_BITCOIN, accountNumber), await WalletSerializer.serialize(wallet));
 }
 
 beforeEach(() => {
@@ -108,5 +124,85 @@ describe('executeSendQuote signing for a non-zero account', () => {
 
     expect(txid).toMatch(/^[0-9a-f]{64}$/);
     expect(mockBroadcastV2).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A wallet persisted under one seed can still be in storage after the seed changed (a new wallet created
+ * over leftover app storage). Restoring it shows addresses the current seed can't sign for:
+ * "Could not sign input #0 (...): Can not sign for this input with the key ...".
+ */
+describe('lazyInitWallet bitcoin wallet left over from another seed', () => {
+  it('replaces it with the wallet of the current seed, so a send can be signed', async () => {
+    const storage = makeMemStorage();
+    await persistWallet(storage, zpubOf(OTHER_MNEMONIC, 0), 0);
+    await saveBitcoinXpubs(storage, MNEMONIC); // what creating or importing a seed does
+
+    const wallet = (await lazyInitWallet(NETWORK_BITCOIN, 0, storage, storage)) as WatchOnlyWallet;
+
+    const hdInstance = wallet._hdWalletInstance!;
+    const utxos = [{ txid: 'aa'.repeat(32), vout: 0, value: 100000, address: hdInstance._getExternalAddressByIndex(1) }];
+    const { fee, psbt } = wallet.createTransaction(utxos, [{ address: RECEIVER, value: 50000 }], 1, hdInstance._getInternalAddressByIndex(0));
+    const quote = { request: { toAddress: RECEIVER, amount: '50000', feeRate: 1 }, fee: String(fee), feeTicker: 'BTC', _prepared: { psbt } };
+    await expect(wallet.executeSendQuote(quote, MNEMONIC, 0)).resolves.toMatch(/^[0-9a-f]{64}$/);
+    expect(wallet.getSecret()).toBe(zpubOf(MNEMONIC, 0));
+  });
+
+  it('keeps the persisted state of a wallet that matches the seed', async () => {
+    const storage = makeMemStorage();
+    const first = (await lazyInitWallet(NETWORK_BITCOIN, 0, storage, storage)) as WatchOnlyWallet;
+    first._hdWalletInstance!.next_free_address_index = 7;
+    await saveWalletState(storage, first, NETWORK_BITCOIN, 0);
+    clearWalletCache();
+
+    const restored = (await lazyInitWallet(NETWORK_BITCOIN, 0, storage, storage)) as WatchOnlyWallet;
+
+    expect(restored.getNextFreeAddressIndex()).toBe(7);
+  });
+
+  it('keeps a persisted wallet when there is no xpub to check it against', async () => {
+    const storage = makeMemStorage();
+    const zpub = zpubOf(MNEMONIC, 0);
+    await persistWallet(storage, zpub, 0);
+    setMasterSeed('');
+
+    const wallet = (await lazyInitWallet(NETWORK_BITCOIN, 0, storage, storage)) as WatchOnlyWallet;
+
+    expect(wallet.getSecret()).toBe(zpub);
+  });
+
+  it('drops a wallet cached under a seed that got replaced', async () => {
+    const storage = makeMemStorage();
+    setMasterSeed(OTHER_MNEMONIC);
+    await lazyInitWallet(NETWORK_BITCOIN, 0, storage, storage);
+    await saveBitcoinXpubs(storage, MNEMONIC);
+    setMasterSeed(MNEMONIC);
+
+    const wallet = (await lazyInitWallet(NETWORK_BITCOIN, 0, storage, storage)) as WatchOnlyWallet;
+
+    expect(wallet.getSecret()).toBe(zpubOf(MNEMONIC, 0));
+  });
+
+  it('re-derives the xpub of an account that saveBitcoinXpubs does not cover', async () => {
+    const storage = makeMemStorage();
+    const account = MCP_BALANCE_ACCOUNT_NUMBER;
+    await storage.setItem(STORAGE_KEY_BTC_XPUB + account, zpubOf(OTHER_MNEMONIC, account));
+    await persistWallet(storage, zpubOf(OTHER_MNEMONIC, account), account);
+
+    const wallet = (await lazyInitWallet(NETWORK_BITCOIN, account, storage, storage)) as WatchOnlyWallet;
+
+    expect(wallet.getSecret()).toBe(zpubOf(MNEMONIC, account));
+  });
+
+  it('uses the stored xpub of such an account while the seed is not loaded', async () => {
+    const storage = makeMemStorage();
+    const account = MCP_BALANCE_ACCOUNT_NUMBER;
+    const zpub = zpubOf(MNEMONIC, account);
+    await storage.setItem(STORAGE_KEY_BTC_XPUB + account, zpub);
+    setMasterSeed('');
+
+    const wallet = (await lazyInitWallet(NETWORK_BITCOIN, account, storage, storage)) as WatchOnlyWallet;
+
+    expect(wallet.getSecret()).toBe(zpub);
   });
 });
