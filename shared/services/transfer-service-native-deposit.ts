@@ -11,6 +11,7 @@ const QUOTE_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const PRUNE_AGE_SECONDS = 7 * 24 * 60 * 60;
 const MAX_AUTO_CLAIM_ATTEMPTS = 5;
 const CLAIM_COOLDOWN_SECONDS = 300; // 5 minutes between auto-claim attempts
+const DEPOSIT_WAIT_SECONDS = 15 * 60; // how long a committed transfer may stay without a visible deposit
 
 export type NativeDepositSwapsFetcher = (network: Networks, accountNumber: number) => Promise<CommonSwap[]>;
 
@@ -114,7 +115,7 @@ export class NativeDepositTransferService implements ITransferService {
   }
 
   async commitTransfer(execution: TransferExecution): Promise<void> {
-    const stored: NativeClaimExecution = { autoClaim: false, autoClaimAttempts: 0, ...execution, type: EXECUTION_CLAIM };
+    const stored: NativeClaimExecution = { autoClaim: false, autoClaimAttempts: 0, ...execution, type: EXECUTION_CLAIM, updatedAt: Math.floor(Date.now() / 1000) };
     if (stored.depositTxid) {
       stored.status = 'confirming';
     }
@@ -188,13 +189,17 @@ export class NativeDepositTransferService implements ITransferService {
         if (transfer.depositTxid) {
           // Match by known deposit txid
           match = swaps.find((s: CommonSwap) => s.id === transfer.depositTxid || (s.depositTxid && s.depositTxid === transfer.depositTxid));
-        } else if (transfer.status === 'waiting') {
+        } else if (transfer.status === 'waiting' || transfer.status === 'expired') {
           // No depositTxid yet (e.g. send threw after broadcast) — try to discover a swap
           // that appeared after this transfer was created and isn't claimed by another transfer
           match = swaps.find((s: CommonSwap) => s.direction === 'receive' && !allClaimedTxids.has(s.id) && s.timestamp && s.timestamp / 1000 >= transfer.createdAt - 60);
           if (match) {
             transfer.depositTxid = match.id;
             allClaimedTxids.add(match.id);
+          } else if (transfer.status === 'waiting' && now - transfer.updatedAt > DEPOSIT_WAIT_SECONDS) {
+            transfer.status = 'expired';
+            transfer.updatedAt = now;
+            changed = true;
           }
         }
         if (match) {
@@ -301,13 +306,20 @@ export class NativeDepositTransferService implements ITransferService {
     if (execution.type !== EXECUTION_CLAIM) return [];
     const { status, createdAt, updatedAt, confirmations, targetConfirmations, autoClaim, autoClaimError } = execution;
 
+    if (status === 'expired') {
+      return [
+        { title: 'Transfer Created', description: 'Waiting for deposit', status: 'completed', timestamp: createdAt },
+        { title: 'Expired', description: 'No deposit was detected', status: 'error', timestamp: updatedAt },
+      ];
+    }
+
     const step1Done = status === 'claimable' || status === 'completed' || status === 'refunded';
     const step1Active = status === 'waiting' || status === 'confirming';
     const confirmLabel = confirmations !== undefined ? `${confirmations}/${targetConfirmations} confirmations` : 'Waiting for on-chain confirmations';
 
     const step1: TimelineStep = {
-      title: 'Deposit Sent',
-      description: confirmLabel,
+      title: status === 'waiting' ? 'Waiting for Deposit' : 'Deposit Sent',
+      description: status === 'waiting' ? 'No deposit detected yet' : confirmLabel,
       status: step1Done ? 'completed' : step1Active ? 'active' : 'upcoming',
       timestamp: createdAt,
     };

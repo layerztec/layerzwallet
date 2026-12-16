@@ -107,6 +107,7 @@ Atomiq Labs took every swap route offline on 20 Aug 2026. As of Dec 2026 the app
 - **Pairs**: BTC → Ark, BTC → Spark
 - **Model**: 1:1 quotes. Wallet-driven status via `swapsFetcher`. Boarding/deposit address as deposit.
 - **Status flow**: `waiting → confirming → claimable → completed` (or `→ refunded`)
+- **Stuck-send expiry**: `confirm.tsx` commits the record before broadcasting, so a failed send (or the app closing mid-send) leaves a `waiting` record with no `depositTxid`. Each processing pass first tries to discover its deposit; if a successful swaps lookup finds none and more than `DEPOSIT_WAIT_SECONDS` (15 min) passed since the last `commitTransfer` (which stamps `updatedAt`), the record becomes `expired`. A lookup error never expires anything. An `expired` record without a `depositTxid` keeps being matched until it is pruned, so a deposit that surfaces late revives it. The timeline says "Waiting for Deposit" until a deposit is seen, "Deposit Sent" after.
 - **Auto-claim**: Monitors claimable transfers and claims automatically when enabled:
   - `AutoClaimMonitor` component (`mobile/components/AutoClaimMonitor.tsx`) — renderless, mounts in root provider tree. Defers startup 5s + `requestIdleCallback`. Triggers on: app start, app foreground, 60s interval.
   - ARK: passive — SDK `VtxoManager` auto-settles boarding UTXOs; executor polls `getSettledBoardingAmount()` and returns result when ready (no manual claim in auto path). Claim toggle hidden for ARK (always auto).

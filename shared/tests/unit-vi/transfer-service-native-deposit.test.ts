@@ -153,6 +153,94 @@ describe('NativeDepositTransferService', () => {
       expect(result[0].depositTxid).toBe(swapTxid);
     });
 
+    it('expires a waiting transfer when no deposit ever shows up', async () => {
+      const transfer = makeTransfer({ status: 'waiting', depositTxid: undefined, updatedAt: 1700000000 });
+      const storage = createMockStorage([transfer]);
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => []);
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('expired');
+      expect(storage.setItem).toHaveBeenCalledWith(STORAGE_KEY_NATIVE_DEPOSIT_TRANSFERS, expect.stringContaining('"expired"'));
+    });
+
+    it('keeps a transfer waiting while its send is still in flight', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const transfer = makeTransfer({ status: 'waiting', depositTxid: undefined, createdAt: now, updatedAt: now });
+      const storage = createMockStorage([transfer]);
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => []);
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('waiting');
+    });
+
+    it('counts the wait from commit, not from when the transfer was prepared', async () => {
+      const longAgo = Math.floor(Date.now() / 1000) - 3600;
+      const storage = createMockStorage();
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => []);
+      await service.commitTransfer(makeTransfer({ status: 'waiting', depositTxid: undefined, createdAt: longAgo, updatedAt: longAgo }));
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('waiting');
+    });
+
+    it('picks up a deposit found late instead of expiring', async () => {
+      const dayAgo = Math.floor(Date.now() / 1000) - 86400;
+      const transfer = makeTransfer({ status: 'waiting', depositTxid: undefined, createdAt: dayAgo, updatedAt: dayAgo });
+      const storage = createMockStorage([transfer]);
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => [makeSwap({ id: 'late-txid', status: 'claimable', timestamp: (dayAgo + 600) * 1000 })]);
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('claimable');
+      expect(result[0].depositTxid).toBe('late-txid');
+    });
+
+    it('does not expire a waiting transfer when the deposit lookup fails', async () => {
+      const transfer = makeTransfer({ status: 'waiting', depositTxid: undefined, updatedAt: 1700000000 });
+      const storage = createMockStorage([transfer]);
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => {
+        throw new Error('network error');
+      });
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('waiting');
+    });
+
+    it('revives an expired transfer when its deposit shows up after all', async () => {
+      const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+      const transfer = makeTransfer({ status: 'expired', depositTxid: undefined, createdAt: hourAgo, updatedAt: hourAgo });
+      const storage = createMockStorage([transfer]);
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => [makeSwap({ id: 'late-txid', status: 'pending', timestamp: (hourAgo + 1800) * 1000, confirmations: 0, targetConfirmations: 3 })]);
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('confirming');
+      expect(result[0].depositTxid).toBe('late-txid');
+    });
+
+    it('keeps an expired transfer expired while no deposit is found', async () => {
+      const hourAgo = Math.floor(Date.now() / 1000) - 3600;
+      const transfer = makeTransfer({ status: 'expired', depositTxid: undefined, createdAt: hourAgo, updatedAt: hourAgo });
+      const storage = createMockStorage([transfer]);
+      const service = new NativeDepositTransferService(storage);
+      service.setSwapsFetcher(async () => []);
+
+      const result = await service.getOngoingTransfers(0);
+
+      expect(result[0].status).toBe('expired');
+      expect(result[0].updatedAt).toBe(hourAgo);
+    });
+
     it('keeps last state on fetcher error', async () => {
       const transfer = makeTransfer({ status: 'confirming' });
       const storage = createMockStorage([transfer]);
@@ -180,6 +268,25 @@ describe('NativeDepositTransferService', () => {
       expect(steps[0].status).toBe('active');
       expect(steps[1].status).toBe('upcoming');
       expect(steps[2].status).toBe('upcoming');
+    });
+
+    it('does not say the deposit was sent while none has been seen', () => {
+      const steps = service.getTimelineSteps(makeTransfer({ status: 'waiting', depositTxid: undefined }));
+      expect(steps[0].title).toBe('Waiting for Deposit');
+      expect(steps[0].status).toBe('active');
+    });
+
+    it('says the deposit was sent once it is confirming', () => {
+      const steps = service.getTimelineSteps(makeTransfer({ status: 'confirming' }));
+      expect(steps[0].title).toBe('Deposit Sent');
+    });
+
+    it('ends with an error step for expired', () => {
+      const steps = service.getTimelineSteps(makeTransfer({ status: 'expired', depositTxid: undefined, updatedAt: 1700001000 }));
+      const last = steps[steps.length - 1];
+      expect(last.title).toBe('Expired');
+      expect(last.status).toBe('error');
+      expect(steps.map((s) => s.title)).not.toContain('Deposit Sent');
     });
 
     it('returns active step 2 for claimable', () => {
