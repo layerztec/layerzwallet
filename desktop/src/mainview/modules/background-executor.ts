@@ -51,8 +51,7 @@ export async function getOnchainDepositAddress(network: Networks, accountNumber:
  */
 export const BackgroundExecutor: IBackgroundCaller = {
   setMasterSeed(seed: string): Promise<void> {
-    setMasterSeedOrig(seed);
-    return Promise.resolve();
+    return setMasterSeedOrig(seed);
   },
 
   getMasterSeed(): Promise<string> {
