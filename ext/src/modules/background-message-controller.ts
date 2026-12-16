@@ -66,8 +66,7 @@ export const BackgroundExtensionExecutor: Pick<IBackgroundCaller, TMethods> = {
   },
 
   setMasterSeed(seed: string): Promise<void> {
-    setMasterSeed(seed);
-    return Promise.resolve();
+    return setMasterSeed(seed);
   },
 
   async getAddress(network, accountNumber) {
