@@ -125,9 +125,8 @@ export function setArkadeLightningEnabled(enabled: boolean) {
 const BOOTSTRAP_FLAG = 'bootstrap:restoredV1';
 
 /**
- * 0.4 caches carry `virtualStatus` rows that read back as "not swept" under 0.5. Wipe the
- * virtual-output cache once and clear the sync cursor so the SDK re-fetches canonical facts. The legacy
- * onchain rows are deliberately kept: `migrateLegacyUtxos` copies them into virtual-output rows on boot.
+ * 0.4 coin caches are in a format 0.5 doesn't read. Wipe them once and clear the sync cursor: the
+ * indexer and the chain hand every row back. Swaps, contracts and LNURL invoices are never wiped.
  */
 const SDK05_UPGRADE_FLAG = 'upgrade:sdk05V1';
 
@@ -388,8 +387,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     const walletRepository = new LayerzWalletRepository(storage);
     const contractRepository = new LayerzContractRepository(storage);
 
-    // Wipe the legacy VTXO cache BEFORE the SDK boots: migrateLegacyUtxos needs the old
-    // UTXO rows, and copies them into VTXO rows during Wallet.create.
+    // Wipe the 0.4 coin caches BEFORE the SDK boots, so Wallet.create never reads them.
     const needsUpgrade = await this._prepareSdk05Upgrade(storage);
 
     const wallet = await Wallet.create({
@@ -411,7 +409,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
     if (needsUpgrade) {
       try {
-        // Force a full re-bootstrap now that the 0.4 coin cache is gone; the flag is only
+        // Force a full re-bootstrap now that the 0.4 coin caches are gone; the flag is only
         // written after the cursor has actually been cleared.
         await wallet.clearSyncCursor();
         await storage.writeJson(SDK05_UPGRADE_FLAG, true);
@@ -454,15 +452,16 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   /**
-   * One-time 0.4 → 0.5 coin-cache upgrade. Legacy `virtualStatus` rows read back as
-   * "not swept", so drop them and let the SDK re-fetch canonical facts from the indexer.
-   * Only VTXO buckets are cleared; the UTXO rows are left for `migrateLegacyUtxos`.
+   * One-time 0.4 → 0.5 coin-cache upgrade: empty the VTXO, UTXO and transaction buckets instead of
+   * converting their rows. Wallet.create then rediscovers boarding coins on chain (`syncOnchain`;
+   * `migrateLegacyUtxos` finds nothing to copy), and restore() re-fetches VTXOs from the indexer.
+   * History is built from those, not from the transaction bucket.
    */
   private async _prepareSdk05Upgrade(storage: NamespacedStorage): Promise<boolean> {
     try {
       if (await storage.readJson<boolean>(SDK05_UPGRADE_FLAG, false)) return false;
       const addresses = await storage.readTrackedAddresses();
-      if (addresses.length > 0) await storage.clearVtxoCacheForAddresses(addresses);
+      if (addresses.length > 0) await storage.clearCoinCachesForAddresses(addresses);
       return true;
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');

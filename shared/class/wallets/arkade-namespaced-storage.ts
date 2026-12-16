@@ -78,12 +78,10 @@ export class NamespacedStorage {
     return this.readJson<string[]>('wallet:addresses', []);
   }
 
-  /**
-   * Wipe only the virtual-output buckets. The legacy onchain rows must survive until the SDK's
-   * `migrateLegacyUtxos` has copied them into virtual-output rows (0.5 stores boarding coins there).
-   */
-  async clearVtxoCacheForAddresses(addresses: string[]): Promise<void> {
-    await Promise.all(addresses.map((address) => this.storage.setItem(this.key(`wallet:vtxos:${address}`), '[]')));
+  /** Empty the coin caches (VTXOs, UTXOs, transactions) of these addresses; all of them can be downloaded again. */
+  async clearCoinCachesForAddresses(addresses: string[]): Promise<void> {
+    const buckets = addresses.flatMap((address) => [`wallet:vtxos:${address}`, `wallet:utxos:${address}`, `wallet:txs:${address}`]);
+    await Promise.all(buckets.map((bucket) => this.storage.setItem(this.key(bucket), '[]')));
   }
 
   async readVtxos(address: string): Promise<ExtendedVirtualCoin[]> {

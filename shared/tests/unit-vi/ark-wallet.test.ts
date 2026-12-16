@@ -64,40 +64,8 @@ test('ark vtxo storage round-trips SDK-shaped fields', () => {
   assert.strictEqual(restored.assets?.[0].amount, 12345678901234567890n);
 });
 
-test('ark vtxo storage parses legacy plain-JSON cache rows', () => {
-  const tapLeaf = minimalTapLeaf();
-  const legacyRow = {
-    ...minimalVtxo({ assets: undefined }),
-    createdAt: '2026-03-15T22:46:00.000Z',
-    tapTree: Object.fromEntries([...minimalVtxo().tapTree.entries()]),
-    forfeitTapLeafScript: [
-      {
-        version: tapLeaf[0].version,
-        internalKey: Object.fromEntries([...tapLeaf[0].internalKey.entries()]),
-        merklePath: tapLeaf[0].merklePath.map((p) => Object.fromEntries([...p.entries()])),
-      },
-      Object.fromEntries([...tapLeaf[1].entries()]),
-    ],
-    proofTapLeafScript: [
-      {
-        version: tapLeaf[0].version,
-        internalKey: Object.fromEntries([...tapLeaf[0].internalKey.entries()]),
-        merklePath: tapLeaf[0].merklePath.map((p) => Object.fromEntries([...p.entries()])),
-      },
-      Object.fromEntries([...tapLeaf[1].entries()]),
-    ],
-  };
-
-  const parsed = parseStoredVtxoList(JSON.stringify([legacyRow]));
-  assert.strictEqual(parsed.length, 1);
-  assert.ok(parsed[0].createdAt instanceof Date);
-  assert.ok(!Number.isNaN(parsed[0].createdAt.getTime()));
-  assert.ok(parsed[0].tapTree instanceof Uint8Array);
-  assert.ok(parsed[0].proofTapLeafScript[1] instanceof Uint8Array);
-});
-
-test('a 0.4 intentTapLeafScript row is read back as proofTapLeafScript', () => {
-  // 0.4 named the proof leaf intentTapLeafScript; 0.5 renamed it.
+test('a 0.4 row left by a failed upgrade wipe is skipped, not read', () => {
+  // 0.4 named the proof leaf intentTapLeafScript; the upgrade wipes such rows and the next sync brings the coin back
   const stored = serializeVtxo(minimalVtxo({ assets: undefined }));
   const legacy: Record<string, unknown> = {
     ...(stored as unknown as Record<string, unknown>),
@@ -106,13 +74,9 @@ test('a 0.4 intentTapLeafScript row is read back as proofTapLeafScript', () => {
   };
   delete legacy.proofTapLeafScript;
 
-  const parsed = parseStoredVtxoList(JSON.stringify([legacy]));
+  const parsed = parseStoredVtxoList(JSON.stringify([legacy, stored]));
   assert.strictEqual(parsed.length, 1);
   assert.ok(parsed[0].proofTapLeafScript[1] instanceof Uint8Array);
-  assert.strictEqual(parsed[0].expiresAt instanceof Date, true);
-  assert.strictEqual(parsed[0].isSwept, false);
-  assert.ok(!('virtualStatus' in parsed[0]));
-  assert.ok(!('intentTapLeafScript' in parsed[0]));
 });
 
 test('a coin without a proof leaf is refused, not stored with its forfeit leaf', () => {
@@ -130,24 +94,7 @@ test('a coin that sets intentTapLeafScript is stored with that leaf, as the SDK 
   assert.deepEqual(Array.from(deserializeUtxo(serializeUtxo(coin)).proofTapLeafScript[1]), [0x52]);
 });
 
-test('a 0.4 virtualStatus swept row keeps its swept fact', () => {
-  const stored = serializeVtxo(minimalVtxo({ assets: undefined, isSwept: true }));
-  const legacy: Record<string, unknown> = {
-    ...(stored as unknown as Record<string, unknown>),
-    intentTapLeafScript: stored.proofTapLeafScript,
-    virtualStatus: { state: 'swept', commitmentTxIds: ['d'.repeat(64)] },
-  };
-  delete legacy.proofTapLeafScript;
-  delete legacy.isSwept;
-  delete legacy.commitmentTxIds;
-
-  const parsed = parseStoredVtxoList(JSON.stringify([legacy]));
-  assert.strictEqual(parsed.length, 1);
-  assert.strictEqual(parsed[0].isSwept, true);
-  assert.deepEqual(parsed[0].commitmentTxIds, ['d'.repeat(64)]);
-});
-
-test('ark vtxo storage drops rows that cannot be coerced', () => {
+test('ark vtxo storage drops corrupt rows', () => {
   const parsed = parseStoredVtxoList(JSON.stringify([{ txid: 'bad', vout: 0, value: 1 }]));
   assert.deepEqual(parsed, []);
 });

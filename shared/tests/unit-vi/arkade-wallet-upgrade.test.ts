@@ -86,8 +86,10 @@ const legacyContract = (script: string, type: string): Contract =>
     createdAt: 1756199879000,
   }) as Contract;
 
+const legacyTxRow = () => ({ key: { boardingTxid: '', commitmentTxid: '', arkTxid: 'd'.repeat(64) }, type: 'RECEIVED', amount: 2100, settled: true, createdAt: 1756199879000 });
+
 /**
- * A 0.4.42 Layerz data dump: old VTXO rows, old UTXO rows, a boarding contract,
+ * A 0.4.42 Layerz data dump: old VTXO, UTXO and transaction rows, a boarding contract,
  * a stale sync cursor and the Boltz swap rows step 6 still needs. No real device dump
  * was available, so the rows are built in the exact shape the 0.4.42 codec wrote.
  */
@@ -102,7 +104,7 @@ const legacyDump = (): Record<string, string> => {
     [`${NAMESPACE}:wallet:addresses`]: JSON.stringify([OFFCHAIN_ADDRESS, BOARDING_ADDRESS]),
     [`${NAMESPACE}:wallet:vtxos:${OFFCHAIN_ADDRESS}`]: JSON.stringify([legacyVtxoRow('a'.repeat(64))]),
     [`${NAMESPACE}:wallet:utxos:${BOARDING_ADDRESS}`]: JSON.stringify([legacyUtxoRow('b'.repeat(64))]),
-    [`${NAMESPACE}:wallet:txs:${OFFCHAIN_ADDRESS}`]: '[]',
+    [`${NAMESPACE}:wallet:txs:${OFFCHAIN_ADDRESS}`]: JSON.stringify([legacyTxRow()]),
     [`${NAMESPACE}:wallet:state`]: JSON.stringify({ lastSyncTime: 1756199879000 }),
     [`${NAMESPACE}:contracts`]: JSON.stringify([legacyContract('5120aa', 'boarding'), legacyContract('5120bb', 'default')]),
     ...swapRows,
@@ -130,19 +132,17 @@ beforeEach(() => {
   createMock.mockReset();
 });
 
-test('a 0.4.42 data dump upgrades in place: VTXOs wiped, UTXOs kept, swap rows untouched', async () => {
+test('a 0.4.42 data dump upgrades in place: coin caches wiped, contracts and swap rows untouched', async () => {
   const cache = legacyDump();
-  const swapRows = Object.fromEntries(Object.entries(cache).filter(([key]) => key.includes(':swaps:')));
-  const utxoRowBefore = cache[`${NAMESPACE}:wallet:utxos:${BOARDING_ADDRESS}`];
+  const keptRows = Object.fromEntries(Object.entries(cache).filter(([key]) => key.includes(':swaps:') || key.endsWith(':contracts')));
 
   let capturedConfig: any;
   let walletStub: ReturnType<typeof makeWalletStub>;
   createMock.mockImplementation(async (config: any) => {
     capturedConfig = config;
-    // Simulate what the SDK does during Wallet.create: migrateLegacyUtxos reads the
-    // legacy UTXO buckets through the paged repository before copying them.
+    // Wallet.create (migrateLegacyUtxos) must find the coin caches already empty, and the contracts intact.
     const legacyUtxos = await config.storage.walletRepository.getUtxosPage(BOARDING_ADDRESS, { limit: MAX_PAGE_SIZE });
-    assert.strictEqual(legacyUtxos.items.length, 1, 'legacy UTXOs must still be readable at boot');
+    assert.strictEqual(legacyUtxos.items.length, 0, 'the 0.4 UTXO rows must be gone before the SDK boots');
     const contracts = await config.storage.contractRepository.getContractsPage(undefined, { limit: MAX_PAGE_SIZE });
     assert.strictEqual(contracts.items.length, 2);
 
@@ -164,9 +164,12 @@ test('a 0.4.42 data dump upgrades in place: VTXOs wiped, UTXOs kept, swap rows u
   assert.ok(!capturedConfig.arkProvider);
   assert.ok(!capturedConfig.delegateProvider);
 
-  // the legacy virtualStatus VTXO cache is gone, but the legacy UTXO rows survive
-  assert.strictEqual(cache[`${NAMESPACE}:wallet:vtxos:${OFFCHAIN_ADDRESS}`], '[]');
-  assert.strictEqual(cache[`${NAMESPACE}:wallet:utxos:${BOARDING_ADDRESS}`], utxoRowBefore);
+  // every coin cache of every tracked address is empty; the indexer and the chain refill them
+  for (const address of [OFFCHAIN_ADDRESS, BOARDING_ADDRESS]) {
+    for (const bucket of ['vtxos', 'utxos', 'txs']) {
+      assert.strictEqual(cache[`${NAMESPACE}:wallet:${bucket}:${address}`], '[]', `${bucket} of ${address}`);
+    }
+  }
   assert.strictEqual(JSON.parse(cache[`${NAMESPACE}:wallet:state`]).lastSyncTime, undefined);
 
   // flags are written only after the pieces succeeded
@@ -175,15 +178,10 @@ test('a 0.4.42 data dump upgrades in place: VTXOs wiped, UTXOs kept, swap rows u
   assert.strictEqual(walletStub!.clearSyncCursor.mock.calls.length, 1);
   assert.strictEqual(walletStub!.restore.mock.calls.length, 1);
 
-  // step 6 still has its rows, byte for byte
-  for (const [key, value] of Object.entries(swapRows)) {
-    assert.strictEqual(cache[key], value, `${key} must stay untouched for the step 6 refund`);
+  // contracts (the Boltz HTLCs awaiting refund) and step 6's swap rows stay, byte for byte
+  for (const [key, value] of Object.entries(keptRows)) {
+    assert.strictEqual(cache[key], value, `${key} must stay untouched`);
   }
-
-  // the surviving legacy UTXO row is decoded with the new codec
-  const rows = await capturedConfig.storage.walletRepository.getUtxosPage(BOARDING_ADDRESS, { limit: MAX_PAGE_SIZE });
-  assert.strictEqual(rows.items.length, 1);
-  assert.ok(rows.items[0].proofTapLeafScript[1] instanceof Uint8Array);
 });
 
 test('the 0.5 upgrade and restore run once per namespace', async () => {
@@ -209,7 +207,7 @@ test('the 0.5 upgrade and restore run once per namespace', async () => {
   await w1.init(storage);
 
   // a fresh SDK row written after the first boot must not be wiped by the next one
-  cache[`${NAMESPACE}:wallet:vtxos:${OFFCHAIN_ADDRESS}`] = JSON.stringify([legacyVtxoRow('c'.repeat(64))]);
+  cache[`${NAMESPACE}:wallet:vtxos:${OFFCHAIN_ADDRESS}`] = JSON.stringify([serializeVtxo(vtxo('c'.repeat(64)))]);
 
   const w2 = new ArkWallet();
   w2.setSecret(TEST_MNEMONIC);
