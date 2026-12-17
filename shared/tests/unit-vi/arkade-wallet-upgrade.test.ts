@@ -5,7 +5,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { MAX_PAGE_SIZE, type Contract, type ExtendedCoin, type ExtendedVirtualCoin } from '@arkade-os/sdk';
 
 import { ArkWallet } from '../../class/wallets/ark-wallet';
-import { serializeUtxo, serializeVtxo } from '../../class/wallets/ark-wallet-storage';
+import { serializeUtxo, serializeVtxo } from '../../class/wallets/arkade-storage';
 import { IStorage } from '../../types/IStorage';
 import { NETWORK_ARK_MUTINYNET } from '../../types/networks';
 

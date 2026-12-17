@@ -26,23 +26,21 @@ import {
 import { ExpoIndexerProvider, ExpoOperatorProvider } from '@arkade-os/sdk/adapters/expo';
 import ecc from '@bitcoinerlab/secp256k1';
 import { createSwapClient, REGISTRY_URL, type DiscoveryConfig, type Quote, type SwapClient } from '@arkade-os/swap';
-import { NamespacedStorage } from './arkade-namespaced-storage';
-import { LayerzAssetSwapRepository } from './arkade-swap-repository';
+import { MutationQueue, NamespacedStorage } from './arkade-storage';
+import { LayerzAssetSwapRepository, LayerzContractRepository, LayerzWalletRepository, LnurlInvoiceStore, normalizeBolt11 } from './arkade-repositories';
 import {
   DEFAULT_RECEIVE_LIMITS,
   LIGHTNING_RECEIVE_TIMEOUT_MESSAGE,
   LIGHTNING_RECEIVE_UNAVAILABLE_MESSAGE,
   LNURL_INVOICE_TIMEOUT_MS,
   LNURL_READ_TIMEOUT_MS,
-  LnurlInvoiceStore,
   LnurlReceiverCache,
   lightningReceiveLimits,
   lookUpSettlement,
-  normalizeBolt11,
   requestLnurlInvoice,
   withDeadline,
   withTimeout,
-} from './arkade-lnurl-receive';
+} from './arkade-lightning';
 import {
   ARKADE_LIGHTNING_LOCAL_CARDS,
   ARKADE_LIGHTNING_SEND_LIMITS,
@@ -58,6 +56,7 @@ import {
   feeAboveMaximumMessage,
   maxFeeSats,
   payRefusal,
+  HeldSendQuoteManager,
   type ArkadeLightningNetwork,
   type CheckedInvoice,
   type LightningSendQuote,
@@ -130,214 +129,11 @@ const BOOTSTRAP_FLAG = 'bootstrap:restoredV1';
  */
 const SDK05_UPGRADE_FLAG = 'upgrade:sdk05V1';
 
-/**
- * Merge persisted and freshly fetched SDK records without creating duplicates.
- *
- * the SDK writes data over time as wallet state changes. We need one place that
- * says "keep the latest value for each logical record" so our simple storage
- * does not accumulate duplicate VTXOs, UTXOs or transactions forever.
- */
-const mergeByKey = <T>(existing: T[], incoming: T[], toKey: (value: T) => string): T[] => {
-  const next = new Map<string, T>();
-
-  existing.forEach((value) => next.set(toKey(value), value));
-  incoming.forEach((value) => next.set(toKey(value), value));
-
-  return [...next.values()];
-};
-
-/**
- * WalletRepository v2 over Layerz's IStorage, with the `saveUtxos(Map)` overload and the same
- * namespace/keys as 0.4. Paged reads go through the SDK's own page functions, as its
- * InMemoryWalletRepository's do.
- * The optional script-based VTXO methods are omitted: the SDK falls back to address buckets.
- */
-class LayerzWalletRepository implements WalletRepository {
-  readonly version = 2 as const;
-
-  /**
-   * The tracked-address list is a read-modify-write over one JSON blob; serialize its writes so
-   * concurrent saves (the SDK syncs virtual outputs, onchain outputs and transactions at once) cannot drop each other's address,
-   * which would leave a bucket that `clear()` and the 0.5 upgrade wipe then miss.
-   */
-  private addressListQueue: Promise<unknown> = Promise.resolve();
-
-  constructor(private readonly storage: NamespacedStorage) {}
-
-  /** Clear all cached SDK wallet state for this Arkade wallet only. */
-  async clear(): Promise<void> {
-    const addresses = await this.storage.readTrackedAddresses();
-    await Promise.all(addresses.flatMap((address) => [this.storage.writeVtxos(address, []), this.storage.writeUtxos(address, []), this.storage.writeTransactions(address, [])]));
-    await this.storage.writeJson('wallet:state', null);
-    // Routed through the queue so a save that started concurrently cannot re-track an address
-    // into a wallet whose buckets clear() has already emptied.
-    await this.mutate(async () => this.storage.writeJson('wallet:addresses', []));
-  }
-
-  async getVtxosPage(address: string, page: PageRequest<Outpoint>): Promise<PageResult<ExtendedVirtualCoin, Outpoint>> {
-    return pageOutpoints(await this.storage.readVtxos(address), page);
-  }
-
-  async saveVtxos(address: string, vtxos: ExtendedVirtualCoin[]): Promise<void> {
-    const existing = await this.storage.readVtxos(address);
-    await this.trackAddress(address);
-    await this.storage.writeVtxos(
-      address,
-      mergeByKey(existing, vtxos, (item) => `${item.txid}:${item.vout}`)
-    );
-  }
-
-  async deleteVtxos(address: string): Promise<void> {
-    await this.storage.writeVtxos(address, []);
-  }
-
-  async getUtxosPage(address: string, page: PageRequest<Outpoint>): Promise<PageResult<ExtendedCoin, Outpoint>> {
-    return pageOutpoints(await this.storage.readUtxos(address), page);
-  }
-
-  async saveUtxos(address: string, utxos: ExtendedCoin[]): Promise<void>;
-  async saveUtxos(utxosByAddress: ReadonlyMap<string, ExtendedCoin[]>): Promise<void>;
-  async saveUtxos(addressOrBatch: string | ReadonlyMap<string, ExtendedCoin[]>, utxos: ExtendedCoin[] = []): Promise<void> {
-    for (const [address, list] of utxoEntries(addressOrBatch, utxos)) {
-      const existing = await this.storage.readUtxos(address);
-      await this.trackAddress(address);
-      await this.storage.writeUtxos(
-        address,
-        mergeByKey(existing, list, (item) => `${item.txid}:${item.vout}`)
-      );
-    }
-  }
-
-  async deleteUtxos(address: string): Promise<void> {
-    await this.storage.writeUtxos(address, []);
-  }
-
-  async getTransactionHistoryPage(filter: TransactionHistoryPageFilter, page: PageRequest<TransactionHistoryPageCursor>): Promise<PageResult<ArkTransaction, TransactionHistoryPageCursor>> {
-    return pageTransactionHistory(await this.storage.readTransactions(filter.address), filter, page);
-  }
-
-  /**
-   * Merge new transaction snapshots into persisted history for one address.
-   * The same transaction may be seen many times as its status evolves.
-   */
-  async saveTransactions(address: string, txs: ArkTransaction[]): Promise<void> {
-    const existing = await this.storage.readTransactions(address);
-    await this.trackAddress(address);
-    await this.storage.writeTransactions(
-      address,
-      mergeByKey(existing, txs, (tx) => `${tx.key.boardingTxid}:${tx.key.commitmentTxid}:${tx.key.arkTxid}`)
-    );
-  }
-
-  async deleteTransactions(address: string): Promise<void> {
-    await this.storage.writeTransactions(address, []);
-  }
-
-  async getWalletState(): Promise<WalletState | null> {
-    return this.storage.readJson<WalletState | null>('wallet:state', null);
-  }
-
-  async saveWalletState(state: WalletState): Promise<void> {
-    await this.storage.writeJson('wallet:state', state);
-  }
-
-  async [Symbol.asyncDispose](): Promise<void> {
-    // no-op
-  }
-
-  private async trackAddress(address: string): Promise<void> {
-    await this.mutate(async () => {
-      const addresses = await this.storage.readTrackedAddresses();
-      if (addresses.includes(address)) return;
-      await this.storage.writeJson('wallet:addresses', [...addresses, address]);
-    });
-  }
-
-  private mutate<T>(operation: () => Promise<T>): Promise<T> {
-    const run = this.addressListQueue.then(operation);
-    this.addressListQueue = run.catch(() => undefined);
-    return run;
-  }
-}
-
-type StoredContract = Contract & { expiresAt?: number };
-
-/**
- * ContractRepository v4 over Layerz's IStorage. Paged reads go through the SDK's `pageContracts`
- * (script order, `watch`/`scope` defaults, empty-array filters matching nothing); mutations are
- * serialized read-modify-writes.
- */
-class LayerzContractRepository implements ContractRepository {
-  readonly version = 4 as const;
-
-  /** Mutations are read-modify-write over one JSON blob; serialize them so a concurrent save cannot drop another's row. */
-  private mutationQueue: Promise<unknown> = Promise.resolve();
-
-  constructor(private readonly storage: NamespacedStorage) {}
-
-  async clear(): Promise<void> {
-    await this.mutate(async () => this.writeContracts([]));
-  }
-
-  async getContractsPage(filter: ContractFilter | undefined, page: PageRequest): Promise<PageResult<Contract>> {
-    return pageContracts(await this.readContracts(), filter, page);
-  }
-
-  /** Upsert a contract using its script as the stable identifier. */
-  async saveContract(contract: Contract): Promise<void> {
-    await this.mutate(async () => {
-      const contracts = await this.readContracts();
-      const nextContracts = contracts.filter((existingContract) => existingContract.script !== contract.script);
-      nextContracts.push(contract as StoredContract);
-      await this.writeContracts(nextContracts);
-    });
-  }
-
-  async deleteContract(script: string): Promise<void> {
-    await this.mutate(async () => {
-      const contracts = await this.readContracts();
-      await this.writeContracts(contracts.filter((contract) => contract.script !== script));
-    });
-  }
-
-  async [Symbol.asyncDispose](): Promise<void> {
-    // no-op
-  }
-
-  private mutate<T>(operation: () => Promise<T>): Promise<T> {
-    const run = this.mutationQueue.then(operation);
-    this.mutationQueue = run.catch(() => undefined);
-    return run;
-  }
-
-  /** Read all persisted contracts and keep only structurally valid entries. */
-  private async readContracts(): Promise<StoredContract[]> {
-    const parsed = await this.storage.readJson<StoredContract[]>('contracts', []);
-    return parsed.filter(
-      (contract): contract is StoredContract =>
-        !!contract &&
-        typeof contract === 'object' &&
-        typeof contract.script === 'string' &&
-        typeof contract.address === 'string' &&
-        typeof contract.type === 'string' &&
-        typeof contract.createdAt === 'number'
-    );
-  }
-
-  private async writeContracts(contracts: StoredContract[]): Promise<void> {
-    await this.storage.writeJson('contracts', contracts);
-  }
-}
-
-/** A quote waiting for its tap, with what paying it needs to explain a refusal. */
-type HeldSendQuote = { client: SwapClient; quote: Quote; checked: CheckedInvoice; maxFee: bigint; limits: { minSat: number; maxSat: number } };
-const MAX_HELD_SEND_QUOTES = 5;
-
 export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLightningWallet, InterfaceAccountBasedWallet, InterfaceCanHaveTokens {
   private _wallet: Wallet | undefined = undefined;
   private _swapClient: SwapClient | undefined = undefined;
   /** Send quotes this client issued and not yet paid, by id: `accept()` takes only the object its own client made. */
-  private _sendQuotes = new Map<string, HeldSendQuote>();
+  private _sendQuotes = new HeldSendQuoteManager();
   /** Receive state for the current account; the receiver itself is claimed on first use. */
   private _lnurl: { receivers: LnurlReceiverCache; invoices: LnurlInvoiceStore } | undefined = undefined;
   /** The last receive limits the server gave in this session, the fallback when it can't be read. */
@@ -790,7 +586,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     // `pay()` checks the ceiling itself; with quote + accept we do
     if (quote.fee.amount > maxFee) throw new LightningRefusal(feeAboveMaximumMessage(maxFee));
 
-    this._holdSendQuote(client, quote, { checked, maxFee, limits });
+    this._sendQuotes.hold(client, quote, { checked, maxFee, limits });
     return { quoteId: quote.id, amountSat: Number(quote.take.amount), feeSat: Number(quote.fee.amount), totalSat: Number(quote.give.amount), expiresAt: quote.expiresAt };
   }
 
@@ -805,10 +601,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   async payLightningQuote(quoteId: string): Promise<boolean> {
     const client = this._swapClient;
     if (!client) throw new LightningRefusal(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
-    const held = this._sendQuotes.get(quoteId);
-    // one try per quote, whatever it returns
-    this._sendQuotes.delete(quoteId);
-    if (!held || held.client !== client || held.quote.expiresAt - Math.floor(Date.now() / 1000) < QUOTE_PAY_MARGIN_S) throw new LightningQuoteExpiredError();
+    const held = this._sendQuotes.consumeValid(quoteId, client);
 
     // another screen may have paid this invoice since the quote
     await this._refuseIfBlocked(client, held.checked);
@@ -816,7 +609,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     try {
       swap = await client.accept(held.quote);
     } catch (error) {
-      // the screens quote again and show the new fee
       if (isQuoteExpiryError(error)) throw new LightningQuoteExpiredError();
       throw payRefusal(error, { sats: held.checked.sats, maxFee: held.maxFee, limits: held.limits });
     }
@@ -835,14 +627,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     const previous = await blockingSwapForInvoice(client, checked);
     if (previous?.paid) throw new LightningRefusal('This invoice is already paid');
     if (previous) throw new LightningRefusal(`This invoice already has a payment in progress (${previous.swapId}). Wait for its outcome instead of paying again.`);
-  }
-
-  /** Keeps the last few unexpired quotes; an older or expired one is dropped. */
-  private _holdSendQuote(client: SwapClient, quote: Quote, rest: Omit<HeldSendQuote, 'client' | 'quote'>): void {
-    const now = Math.floor(Date.now() / 1000);
-    for (const [id, held] of this._sendQuotes) if (held.quote.expiresAt <= now) this._sendQuotes.delete(id);
-    this._sendQuotes.set(quote.id, { client, quote, ...rest });
-    while (this._sendQuotes.size > MAX_HELD_SEND_QUOTES) this._sendQuotes.delete(this._sendQuotes.keys().next().value!);
   }
 
   allowLightning() {

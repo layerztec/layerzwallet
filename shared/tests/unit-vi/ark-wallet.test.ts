@@ -4,7 +4,7 @@ import { ArkTransaction, TxType } from '@arkade-os/sdk';
 import type { ExtendedVirtualCoin } from '@arkade-os/sdk';
 
 import { ArkWallet } from '../../class/wallets/ark-wallet';
-import { deserializeUtxo, deserializeVtxo, parseStoredVtxoList, serializeUtxo, serializeVtxo, stringifyVtxoList } from '../../class/wallets/ark-wallet-storage';
+import { deserializeUtxo, deserializeVtxo, parseStoredVtxoList, serializeUtxo, serializeVtxo, stringifyVtxoList } from '../../class/wallets/arkade-storage';
 import { IStorage } from '../../types/IStorage';
 import { NETWORK_ARK } from '../../types/networks';
 import { DeepPartial } from '../../class/wallets/types';

@@ -2,8 +2,8 @@ import assert from 'assert';
 import bolt11 from 'bolt11';
 import { beforeEach, test, vi } from 'vitest';
 
-import { LNURL_INVOICES_KEY } from '../../class/wallets/arkade-lnurl-receive';
-import { ArkadeStorageReadError } from '../../class/wallets/arkade-namespaced-storage';
+import { LNURL_INVOICES_KEY } from '../../class/wallets/arkade-repositories';
+import { ArkadeStorageReadError } from '../../class/wallets/arkade-storage';
 import { ArkWallet } from '../../class/wallets/ark-wallet';
 import { IStorage } from '../../types/IStorage';
 import { NETWORK_ARK } from '../../types/networks';

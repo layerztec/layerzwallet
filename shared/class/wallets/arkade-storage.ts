@@ -1,6 +1,24 @@
 import type { ArkTransaction, ExtendedCoin, ExtendedVirtualCoin } from '@arkade-os/sdk';
 import { hex } from '@scure/base';
 import { TaprootControlBlock } from '@scure/btc-signer';
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex } from '@noble/hashes/utils';
+
+import { IStorage } from '@shared/types/IStorage';
+
+/**
+ * Serializes async operations so a previous run's failure does not poison later runs.
+ * Callers still observe the rejection of their own operation.
+ */
+export class MutationQueue {
+  private q: Promise<unknown> = Promise.resolve();
+
+  mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const run = this.q.then(operation);
+    this.q = run.catch(() => undefined);
+    return run;
+  }
+}
 
 type TapLeafTuple = ExtendedVirtualCoin['proofTapLeafScript'];
 type StoredTapLeaf = { cb: string; s: string };
@@ -50,7 +68,6 @@ const serializeAsset = (a: { assetId: string; amount: bigint }) => ({
 });
 
 const deserializeAsset = (a: StoredAsset) => {
-  // only these three shapes are amounts; anything else (null, false, '', floats) must not coerce to 0n
   const valid =
     (typeof a.amount === 'bigint' && a.amount >= 0n) || (typeof a.amount === 'number' && Number.isSafeInteger(a.amount) && a.amount >= 0) || (typeof a.amount === 'string' && /^\d+$/.test(a.amount));
   if (!valid) throw new Error(`Malformed asset amount for ${a.assetId}`);
@@ -61,19 +78,12 @@ const deserializeAsset = (a: StoredAsset) => {
   };
 };
 
-/**
- * The leaf a proof signs for this coin. Read as the SDK reads it: a coin that sets the deprecated
- * 0.4 key `intentTapLeafScript` signs with it. Every coin sdk 0.5.21 builds has a proof leaf, and
- * its own codec throws on one that doesn't; do the same rather than store a guess.
- */
 const proofLeafOf = (coin: ExtendedCoin): TapLeafTuple => {
   const proof = coin.intentTapLeafScript ?? coin.proofTapLeafScript;
   if (!proof) throw new Error(`Coin ${coin.txid}:${coin.vout} has no proof leaf; refusing to store it`);
   return proof;
 };
 
-// operatorKeyTweaks is not persisted, as in the SDK's own codec: it is a runtime annotation the SDK
-// re-derives from the coin's contract before signing (withOperatorKeyTweaks), and only for coins that lack it.
 export const serializeVtxo = (v: ExtendedVirtualCoin): StoredVtxo => {
   const { createdAt, expiresAt, tapTree, forfeitTapLeafScript, proofTapLeafScript: _proof, intentTapLeafScript: _intent, extraWitness, assets, operatorKeyTweaks: _tweaks, ...rest } = v;
   const proof = proofLeafOf(v);
@@ -136,11 +146,6 @@ export const deserializeTransaction = (o: ArkTransaction & { assets?: StoredAsse
   assets: o.assets?.map(deserializeAsset),
 });
 
-/**
- * Only the current row shape is read. The 0.4 rows are wiped once on upgrade (`_prepareSdk05Upgrade`);
- * one that survives a failed wipe has no `proofTapLeafScript`, fails here and is skipped like a corrupt
- * row, and the next sync downloads the coin again.
- */
 export const parseStoredVtxoList = (raw: string): ExtendedVirtualCoin[] => {
   const parsed: unknown = JSON.parse(raw);
   if (!Array.isArray(parsed)) return [];
@@ -183,7 +188,6 @@ export const parseStoredTransactionList = (raw: string): ArkTransaction[] => {
   for (const entry of parsed) {
     const row = entry as ArkTransaction & { assets?: StoredAsset[] };
     try {
-      // downstream code addresses transactions by tx.key, so a row without one is unusable
       if (!row?.key || typeof row.key !== 'object' || Array.isArray(row.key)) {
         console.warn('ARKADE storage: skipping malformed transaction row');
         continue;
@@ -197,3 +201,116 @@ export const parseStoredTransactionList = (raw: string): ArkTransaction[] => {
 };
 
 export const stringifyTransactionList = (txs: ArkTransaction[]): string => JSON.stringify(txs.map(serializeTransaction));
+
+/** The namespace prefix every persisted Arkade row lives under. Changing it orphans stored state. */
+const ARKADE_STORAGE_PREFIX = 'ark-sdk-v2';
+
+/** A stored value that exists but cannot be read. Never overwrite what raised it. */
+export class ArkadeStorageReadError extends Error {
+  constructor(
+    readonly key: string,
+    readonly reason: unknown
+  ) {
+    super(`ARKADE storage: ${key} is unreadable (${reason instanceof Error ? reason.message : String(reason)})`);
+    this.name = 'ArkadeStorageReadError';
+  }
+}
+
+export class NamespacedStorage {
+  private readonly namespace: string;
+
+  constructor(
+    private readonly storage: IStorage,
+    operatorUrl: string,
+    accountNumber: number
+  ) {
+    const networkId = bytesToHex(sha256(operatorUrl)).slice(0, 16);
+    this.namespace = `${ARKADE_STORAGE_PREFIX}:${networkId}:account_${accountNumber}`;
+  }
+
+  private key(suffix: string) {
+    return `${this.namespace}:${suffix}`;
+  }
+
+  async readJson<T>(suffix: string, fallback: T): Promise<T> {
+    const raw = await this.storage.getItem(this.key(suffix));
+    if (!raw) return fallback;
+
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed === null) return fallback;
+      return parsed as T;
+    } catch (error) {
+      console.error('ARKADE storage: failed to read', this.key(suffix), error);
+      return fallback;
+    }
+  }
+
+  async readJsonStrict(suffix: string): Promise<unknown> {
+    const raw = await this.storage.getItem(this.key(suffix));
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    try {
+      return JSON.parse(raw);
+    } catch (error) {
+      throw new ArkadeStorageReadError(this.key(suffix), error);
+    }
+  }
+
+  async writeJson(suffix: string, value: unknown): Promise<void> {
+    await this.storage.setItem(this.key(suffix), JSON.stringify(value));
+  }
+
+  async readTrackedAddresses(): Promise<string[]> {
+    return this.readJson<string[]>('wallet:addresses', []);
+  }
+
+  async clearCoinCachesForAddresses(addresses: string[]): Promise<void> {
+    const buckets = addresses.flatMap((address) => [`wallet:vtxos:${address}`, `wallet:utxos:${address}`, `wallet:txs:${address}`]);
+    await Promise.all(buckets.map((bucket) => this.storage.setItem(this.key(bucket), '[]')));
+  }
+
+  async readVtxos(address: string): Promise<ExtendedVirtualCoin[]> {
+    const raw = await this.storage.getItem(this.key(`wallet:vtxos:${address}`));
+    if (!raw) return [];
+    try {
+      return parseStoredVtxoList(raw);
+    } catch (error) {
+      console.error('ARKADE storage: failed to parse vtxos for', address, error);
+      return [];
+    }
+  }
+
+  async writeVtxos(address: string, vtxos: ExtendedVirtualCoin[]): Promise<void> {
+    await this.storage.setItem(this.key(`wallet:vtxos:${address}`), stringifyVtxoList(vtxos));
+  }
+
+  async readUtxos(address: string): Promise<ExtendedCoin[]> {
+    const raw = await this.storage.getItem(this.key(`wallet:utxos:${address}`));
+    if (!raw) return [];
+    try {
+      return parseStoredUtxoList(raw);
+    } catch (error) {
+      console.error('ARKADE storage: failed to parse utxos for', address, error);
+      return [];
+    }
+  }
+
+  async writeUtxos(address: string, utxos: ExtendedCoin[]): Promise<void> {
+    await this.storage.setItem(this.key(`wallet:utxos:${address}`), stringifyUtxoList(utxos));
+  }
+
+  async readTransactions(address: string): Promise<ArkTransaction[]> {
+    const raw = await this.storage.getItem(this.key(`wallet:txs:${address}`));
+    if (!raw) return [];
+    try {
+      return parseStoredTransactionList(raw);
+    } catch (error) {
+      console.error('ARKADE storage: failed to parse transactions for', address, error);
+      return [];
+    }
+  }
+
+  async writeTransactions(address: string, txs: ArkTransaction[]): Promise<void> {
+    await this.storage.setItem(this.key(`wallet:txs:${address}`), stringifyTransactionList(txs));
+  }
+}

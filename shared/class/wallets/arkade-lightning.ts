@@ -1,5 +1,8 @@
 import { isSwapError, type DiscoveryConfig, type Market, type Outcome, type SwapClient } from '@arkade-os/swap';
 import bolt11 from 'bolt11';
+import { createLnurlClient, LnurlTimeoutError, type Bolt11Result, type LnurlClient, type PayRequest } from '@arkade-os/lnurl-client';
+import { arkadeLnurl, lnurlRailLimits, type ArkadeSigner, type Receiver } from '@arkade-os/lnurl-client/arkade';
+import type { IssuedInvoice } from './arkade-repositories';
 
 type LocalCardInput = NonNullable<DiscoveryConfig['localCards']>[number];
 
@@ -248,4 +251,167 @@ export function bolt11SendLimits(markets: readonly Market[]): { minSat: number; 
     }
   }
   return minSat === undefined || maxSat === undefined ? undefined : { minSat: Number(minSat), maxSat: Number(maxSat) };
+}
+
+// ---------------------------------------------------------------------------
+// Lightning receive (LNURL) helpers
+// ---------------------------------------------------------------------------
+
+export const LIGHTNING_RECEIVE_UNAVAILABLE_MESSAGE = 'Lightning receive is unavailable right now';
+
+export const LNURL_READ_TIMEOUT_MS = 10_000;
+
+export const LNURL_INVOICE_TIMEOUT_MS = 30_000;
+
+export const LIGHTNING_RECEIVE_TIMEOUT_MESSAGE = 'The Lightning receive server did not answer in time';
+
+export const DEFAULT_RECEIVE_LIMITS = { minSat: 333, maxSat: 100_000_000 } as const;
+
+export type LnurlReceiverSource = { identity: ArkadeSigner; getAddress(): Promise<string> };
+
+export class LnurlReceiverCache {
+  private current: Promise<{ arkadeAddress: string; receiver: Receiver }> | undefined;
+
+  constructor(private readonly baseUrl: string) {}
+
+  get(wallet: LnurlReceiverSource): Promise<Receiver> {
+    const previous = this.current;
+    const next = (async () => {
+      const arkadeAddress = await wallet.getAddress();
+      const held = await previous?.catch(() => undefined);
+      if (held?.arkadeAddress === arkadeAddress) return held;
+      const lnurl = arkadeLnurl({ identity: wallet.identity, arkadeAddress, baseUrl: this.baseUrl });
+      const receiver = (await lnurl.owned({ refresh: true })) ?? (await lnurl.claim({ nameless: true }));
+      return { arkadeAddress, receiver };
+    })();
+    this.current = next;
+    next.catch(() => {
+      if (this.current === next) this.current = undefined;
+    });
+    return next.then(({ receiver }) => receiver);
+  }
+}
+
+export function lightningReceiveLimits(payRequest: PayRequest): { minSat: number; maxSat: number } | undefined {
+  const rail = lnurlRailLimits(payRequest).find((limits) => limits.type === 'lightning');
+  if (!rail || !Number.isSafeInteger(rail.min) || !Number.isSafeInteger(rail.max) || rail.min <= 0 || rail.min > rail.max) return undefined;
+  return { minSat: rail.min, maxSat: rail.max };
+}
+
+export function receiveFeeSat(answer: Pick<Bolt11Result, 'paymentQuote'>, invoiceSat: number): number {
+  const receive = answer.paymentQuote?.receive;
+  if (!receive || receive.unit !== 'msat' || !/^\d+$/.test(receive.amount)) return 0;
+  const creditedSat = Math.floor(Number(receive.amount) / 1000);
+  if (!Number.isSafeInteger(creditedSat) || creditedSat > invoiceSat) return 0;
+  return invoiceSat - creditedSat;
+}
+
+export async function requestLnurlInvoice(
+  payRequest: PayRequest,
+  amountSat: number,
+  network: ArkadeLightningNetwork,
+  client: Pick<LnurlClient, 'requestInvoice'> = createLnurlClient(),
+  now: number = Date.now()
+): Promise<{ invoice: string; serviceFeeSat: number; issued: IssuedInvoice }> {
+  const options = payRequest.paymentOptions;
+  const option = options?.find((candidate) => candidate.type === 'lightning' && candidate.available !== false);
+  if (options && !option) throw new Error(LIGHTNING_RECEIVE_UNAVAILABLE_MESSAGE);
+
+  const answer = await client.requestInvoice(payRequest, { amountSat, ...(option ? { paymentOption: option.id } : {}) });
+  if (answer.kind !== 'bolt11') throw new Error('The Lightning receive server did not return a Lightning invoice');
+  if (!answer.verify) throw new Error('The Lightning receive server returned an invoice it cannot track');
+
+  let checked: ReturnType<typeof checkInvoice>;
+  try {
+    checked = checkInvoice(answer.pr, network, Math.floor(now / 1000));
+  } catch (error) {
+    throw new Error(`The Lightning receive server returned an unusable invoice: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (checked.sats !== amountSat) throw new Error(`The Lightning receive server returned an invoice for ${checked.sats} sat instead of ${amountSat} sat`);
+
+  return {
+    invoice: answer.pr,
+    serviceFeeSat: receiveFeeSat(answer, checked.sats),
+    issued: {
+      paymentHash: checked.paymentHash,
+      bolt11: checked.invoice,
+      verify: answer.verify,
+      amountSat: checked.sats,
+      createdAt: now,
+      expiresAt: checked.expiresAt * 1000,
+    },
+  };
+}
+
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([promise, new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))]).finally(() => clearTimeout(timer));
+}
+
+export function withDeadline<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([promise, new Promise<never>((_resolve, reject) => (timer = setTimeout(() => reject(new Error(message)), ms)))]).finally(() => clearTimeout(timer));
+}
+
+export async function lookUpSettlement(
+  invoice: Pick<IssuedInvoice, 'verify' | 'bolt11'>,
+  client: Pick<LnurlClient, 'pollVerify'> = createLnurlClient(),
+  timeoutMs: number = LNURL_READ_TIMEOUT_MS
+): Promise<{ preimage?: string } | undefined> {
+  try {
+    const status = await withTimeout(client.pollVerify(invoice.verify, { timeoutMs: 0, expect: { pr: invoice.bolt11 } }), timeoutMs);
+    if (!status?.settled) return undefined;
+    return status.kind === 'bolt11' && status.preimage ? { preimage: status.preimage } : {};
+  } catch (error) {
+    if (!(error instanceof LnurlTimeoutError)) console.log('ARKADE lnurl verify error:', error);
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Held send quotes (in-memory, per wallet instance)
+// ---------------------------------------------------------------------------
+
+export type HeldSendQuote = {
+  client: SwapClient;
+  quote: import('@arkade-os/swap').Quote;
+  checked: CheckedInvoice;
+  maxFee: bigint;
+  limits: { minSat: number; maxSat: number };
+};
+
+const MAX_HELD_SEND_QUOTES = 5;
+
+export class HeldSendQuoteManager {
+  private quotes = new Map<string, HeldSendQuote>();
+
+  hold(client: SwapClient, quote: import('@arkade-os/swap').Quote, rest: Omit<HeldSendQuote, 'client' | 'quote'>): void {
+    const now = Math.floor(Date.now() / 1000);
+    for (const [id, held] of this.quotes) {
+      if (held.quote.expiresAt <= now) this.quotes.delete(id);
+    }
+    this.quotes.set(quote.id, { client, quote, ...rest });
+    while (this.quotes.size > MAX_HELD_SEND_QUOTES) {
+      const first = this.quotes.keys().next().value;
+      if (first === undefined) break;
+      this.quotes.delete(first);
+    }
+  }
+
+  /**
+   * Consume a held quote if it exists, belongs to currentClient, and has enough time left.
+   * Returns the held quote or throws LightningQuoteExpiredError.
+   */
+  consumeValid(quoteId: string, currentClient: SwapClient): HeldSendQuote {
+    const held = this.quotes.get(quoteId);
+    this.quotes.delete(quoteId);
+    if (!held || held.client !== currentClient) throw new LightningQuoteExpiredError();
+    const now = Math.floor(Date.now() / 1000);
+    if (held.quote.expiresAt - now < QUOTE_PAY_MARGIN_S) throw new LightningQuoteExpiredError();
+    return held;
+  }
+
+  clear(): void {
+    this.quotes.clear();
+  }
 }

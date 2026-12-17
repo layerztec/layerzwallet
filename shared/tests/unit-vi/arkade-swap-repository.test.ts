@@ -4,8 +4,8 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { test } from 'vitest';
 
-import { ArkadeStorageReadError, NamespacedStorage } from '../../class/wallets/arkade-namespaced-storage';
-import { LayerzAssetSwapRepository, SWAP_STORAGE_KEYS } from '../../class/wallets/arkade-swap-repository';
+import { ArkadeStorageReadError, NamespacedStorage } from '../../class/wallets/arkade-storage';
+import { LayerzAssetSwapRepository, SWAP_STORAGE_KEYS } from '../../class/wallets/arkade-repositories';
 import { IStorage } from '../../types/IStorage';
 
 const OPERATOR_URL = 'https://arkade.computer';
