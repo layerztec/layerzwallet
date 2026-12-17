@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import * as FileSystem from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { captureRef } from 'react-native-view-shot';
+import { BROWSER_STORAGE_KEYS } from '@/src/modules/browser-storage';
 
 interface ScreenshotManifestEntry {
   key: string;
@@ -12,7 +13,7 @@ interface ScreenshotManifestEntry {
 
 type ScreenshotManifest = { [tabId: string]: ScreenshotManifestEntry };
 
-const SCREENSHOT_MANIFEST_KEY = '@browser_screenshot_manifest';
+const SCREENSHOT_MANIFEST_KEY = BROWSER_STORAGE_KEYS.SCREENSHOT_MANIFEST_KEY;
 const MAX_SCREENSHOTS_CACHE = 20;
 const MAX_TOTAL_SIZE = MAX_SCREENSHOTS_CACHE * 500 * 1024;
 const SCREENSHOT_EXPIRE_MS = 7 * 24 * 60 * 60 * 1000;

@@ -41,6 +41,7 @@ import { NETWORK_BITCOIN } from '@shared/types/networks';
 import { ActionPopupButton } from '@/components/ActionPopupButton';
 import { DAppBrowserTabs } from './DAppBrowserTabs';
 import { useWebViewPreviewManager } from './hooks/useWebViewPreviewManager';
+import { BROWSER_STORAGE_KEYS, clearBrowserSession } from '@/src/modules/browser-storage';
 import PlatformBlurView from '@/components/PlatformBlurView';
 import { sleep } from '@shared/modules/sleep';
 
@@ -64,11 +65,7 @@ export const BROWSER_CONSTANTS = {
     EDGE_THRESHOLD: 50,
     MIN_SWIPE_DX: 10,
   },
-  STORAGE: {
-    TABS_KEY: '@browser_tabs',
-    ACTIVE_TAB_KEY: '@browser_active_tab',
-    AUTOFILL_BTC_DISABLED_KEY: '@browser_autofill_btc_disabled',
-  },
+  STORAGE: BROWSER_STORAGE_KEYS,
 } as const;
 
 const homeIcon = require('@/assets/images/home.svg');
@@ -528,7 +525,7 @@ const DAppBrowser: React.FC = () => {
       isPurgingRef.current = true;
       try {
         try {
-          await AsyncStorage.clear();
+          await clearBrowserSession();
         } catch (purgeErr) {}
 
         try {
