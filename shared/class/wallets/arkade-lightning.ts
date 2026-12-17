@@ -47,10 +47,10 @@ const lightningMarket = ARKADE_LIGHTNING_SOLVER_CARD.markets.find((market) => ma
 if (!lightningMarket) throw new Error('pinned solver card has no lightning market');
 
 /** The invoice amounts the pinned card pays: the `bolt11` (quote) leg's bounds. */
-export const ARKADE_LIGHTNING_SEND_LIMITS = {
+export const ARKADE_LIGHTNING_SEND_LIMITS = Object.freeze({
   minSat: Number(lightningMarket.min_quote_amount),
   maxSat: Number(lightningMarket.max_quote_amount),
-};
+});
 
 export const ARKADE_LIGHTNING_LOCAL_CARDS: LocalCardInput[] = [{ card: ARKADE_LIGHTNING_SOLVER_CARD, network: 'bitcoin' }];
 
