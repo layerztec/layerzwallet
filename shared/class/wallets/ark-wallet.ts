@@ -415,7 +415,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         await storage.writeJson(SDK05_UPGRADE_FLAG, true);
       } catch (error) {
         globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARKADE 0.5 upgrade error:', error);
       }
     }
 
@@ -439,7 +438,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       this._swapClient = client;
       client.ready.catch(async (error: unknown) => {
         globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARKADE lightning restore error:', error);
         // a dispose() or re-init may have replaced it already
         if (this._swapClient !== client) return;
         this._swapClient = undefined;
@@ -447,7 +445,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       });
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARKADE lightning init error:', error);
     }
   }
 
@@ -465,35 +462,19 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       return true;
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARKADE 0.5 cache wipe error:', error);
       return false;
     }
   }
 
-  /**
-   * restore() is a full indexer re-bootstrap, so it runs once per namespace: BOOTSTRAP_FLAG
-   * is written only after it succeeds, and a failed restore is retried on the next boot.
-   */
+  /** restore() re-bootstraps from the indexer, so the flag is written only after it succeeds. */
   private async _bootstrapWalletState(storage: NamespacedStorage): Promise<void> {
     try {
-      if (!(await storage.readJson<boolean>(BOOTSTRAP_FLAG, false)) && (await this._restoreWallet())) {
-        await storage.writeJson(BOOTSTRAP_FLAG, true);
-      }
-    } catch (error) {
-      globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARKADE bootstrap error:', error);
-    }
-  }
-
-  private async _restoreWallet(): Promise<boolean> {
-    assert(this._wallet, 'Ark wallet not initialized');
-    try {
+      if (await storage.readJson<boolean>(BOOTSTRAP_FLAG, false)) return;
+      assert(this._wallet, 'Arkade wallet not initialized');
       await this._wallet.restore();
-      return true;
+      await storage.writeJson(BOOTSTRAP_FLAG, true);
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARKADE restore error:', error);
-      return false;
     }
   }
 
@@ -517,7 +498,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
         await wallet.dispose();
       } catch (error) {
         globalThis.handleError?.(error, 'ark-wallet.ts');
-        console.log('ARKADE dispose error:', error);
       }
     }
   }
@@ -528,12 +508,11 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       await client[Symbol.asyncDispose]();
     } catch (error) {
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARKADE lightning dispose error:', error);
     }
   }
 
   async getOffchainBalance() {
-    assert(this._wallet, 'Ark wallet not initialized');
+    assert(this._wallet, 'Arkade wallet not initialized');
 
     const balance = await this._wallet.getBalance();
     await this._populateArkTokenCacheFromWalletBalance(balance);
@@ -545,13 +524,13 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
   /** Full re-sync from the indexer now. */
   async resyncFromIndexer() {
-    assert(this._wallet, 'Ark wallet not initialized');
+    assert(this._wallet, 'Arkade wallet not initialized');
     await this._wallet.restore();
     return this.getOffchainBalance();
   }
 
   private async _populateArkTokenCacheFromWalletBalance(balance: WalletBalance): Promise<void> {
-    assert(this._wallet, 'Ark wallet not initialized');
+    assert(this._wallet, 'Arkade wallet not initialized');
     const assets = balance.assets ?? [];
     const cached: CachedTokenInfo[] = [];
 
@@ -602,12 +581,12 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   getTokenBalances(): CachedTokenInfo[] {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
     return this._arkTokenBalances;
   }
 
   async transferToken(tokenId: string, amount: bigint, address: string, _memo?: string): Promise<string> {
-    assert(this._wallet, 'Ark wallet not initialized');
+    assert(this._wallet, 'Arkade wallet not initialized');
     if (amount < 0n) throw new Error('Invalid amount');
 
     return await this._wallet.send({
@@ -617,9 +596,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   async pay(address: string, amount: number): Promise<string> {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
-
-    console.log(`paying ${amount} sat...`);
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
     return await this._wallet.send({
       address,
       amount,
@@ -627,21 +604,19 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   async getOffchainReceiveAddress(): Promise<string> {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
-
-    const address = await this._wallet.getAddress();
-    return address;
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
+    return this._wallet.getAddress();
   }
 
   async getCommonTransactions(): Promise<CommonTransaction[]> {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
 
     const transactions = await this._wallet.getTransactionHistory();
 
     const commonTransactions: CommonTransaction[] = [];
 
     for (const transaction of transactions) {
-      if (!transaction.key.arkTxid) continue; // here we only show ark transactions
+      if (!transaction.key.arkTxid) continue; // virtual transactions only; `arkTxid` is the SDK field
 
       const rawCreatedAt = transaction.createdAt ?? 0; // 0 when tx is still pending
       const isPending = rawCreatedAt === 0;
@@ -709,7 +684,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   private _requireLnurl() {
-    if (!this._wallet || !this._lnurl) throw new Error('Ark wallet not initialized');
+    if (!this._wallet || !this._lnurl) throw new Error('Arkade wallet not initialized');
     return this._lnurl;
   }
 
@@ -717,7 +692,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   private _lnurlReceiver() {
     if (!arkadeLightningEnabled) throw new Error(LIGHTNING_RECEIVE_UNAVAILABLE_MESSAGE);
     const { receivers } = this._requireLnurl();
-    assert(this._wallet, 'Ark wallet not initialized');
+    assert(this._wallet, 'Arkade wallet not initialized');
     return receivers.get(this._wallet);
   }
 
@@ -746,13 +721,13 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
    */
   private async _sendLimits(): Promise<{ minSat: number; maxSat: number }> {
     const client = this._swapClient;
-    if (this._arkadeNetwork === NETWORK_ARK || !client) return { ...ARKADE_LIGHTNING_SEND_LIMITS };
+    if (this._arkadeNetwork === NETWORK_ARK || !client) return ARKADE_LIGHTNING_SEND_LIMITS;
     try {
-      const markets = await Promise.race([client.markets(), sleep(MARKETS_READ_TIMEOUT_MS).then(() => [])]);
-      return bolt11SendLimits(markets) ?? { ...ARKADE_LIGHTNING_SEND_LIMITS };
+      const markets = await withTimeout(client.markets(), MARKETS_READ_TIMEOUT_MS);
+      return (markets && bolt11SendLimits(markets)) || ARKADE_LIGHTNING_SEND_LIMITS;
     } catch (error) {
       console.log('ARKADE lightning markets read error:', error);
-      return { ...ARKADE_LIGHTNING_SEND_LIMITS };
+      return ARKADE_LIGHTNING_SEND_LIMITS;
     }
   }
 
@@ -782,7 +757,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     } catch (error) {
       // it is paid either way; the next check asks the server again
       globalThis.handleError?.(error, 'ark-wallet.ts');
-      console.log('ARKADE lnurl: failed to store a paid mark:', error);
     }
     return true;
   }
@@ -876,13 +850,13 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   async getOnchainDepositAddress(): Promise<string> {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
 
     return await this._wallet.getBoardingAddress();
   }
 
   async getCommonSwaps(): Promise<CommonSwap[]> {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
     if (!BlueElectrum.mainConnected) await BlueElectrum.connectMain();
 
     const swaps: CommonSwap[] = [];
@@ -938,7 +912,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   async claimDepositArk(txid: string): Promise<{ txid: string; creditAmountSats?: number }> {
-    if (!this._wallet) throw new Error('Ark wallet not initialized');
+    if (!this._wallet) throw new Error('Arkade wallet not initialized');
 
     const boardingUtxos = (await this._wallet.getBoardingUtxos()).filter((utxo) => utxo.txid === txid);
     if (boardingUtxos.length === 0) {
@@ -976,12 +950,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     return { txid: resultTxid, creditAmountSats };
   }
 
-  /**
-   * Static method to validate ARK addresses
-   * Uses ArkAddress.decode from @arkade-os/sdk to validate the address format
-   * @param address The address to validate
-   * @returns true if the address is valid, false otherwise
-   */
+  /** `ArkAddress.decode` is the SDK's address check. */
   static isAddressValid(address: string): boolean {
     try {
       ArkAddress.decode(address);
