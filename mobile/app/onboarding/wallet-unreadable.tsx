@@ -9,7 +9,7 @@ import { LayerzStorage } from '@/src/class/layerz-storage';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { reportWalletUnreadable } from '@/src/modules/wallet-unreadable-report';
-import { getRouteForStep } from '@/src/utils/navigationUtils';
+import { getRouteForStep, isSeedReadableStep } from '@/src/utils/navigationUtils';
 import { Colors } from '@shared/constants/Colors';
 import { EStep, InitializationContext, resolveInitialStep } from '@shared/hooks/InitializationContext';
 import { useSettings } from '@shared/hooks/useSettings';
@@ -37,12 +37,12 @@ export default function WalletUnreadableScreen() {
     setError('');
     try {
       const step = await resolveInitialStep(BackgroundExecutor, LayerzStorage, 'MOBILE');
-      if (step === EStep.WALLET_UNREADABLE) {
-        setError(STILL_UNREADABLE);
-      } else {
+      if (isSeedReadableStep(step)) {
         reportWalletUnreadable('recovered');
         setStep(step);
         router.replace(getRouteForStep(step));
+      } else {
+        setError(STILL_UNREADABLE);
       }
     } catch (e) {
       console.error('Error re-reading the wallet:', e);

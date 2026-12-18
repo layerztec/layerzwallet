@@ -61,3 +61,11 @@ export function getRouteForStep(step: EStep) {
 }
 
 export { MAIN_APP_SCREENS };
+
+/**
+ * True when the step belongs to a wallet whose seed was read.
+ * INTRO does not count: onboarding writes a new seed.
+ */
+export function isSeedReadableStep(step: EStep): boolean {
+  return step !== EStep.WALLET_UNREADABLE && step !== EStep.INTRO;
+}
