@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { LayerzStorage } from '@/src/class/layerz-storage';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { reportWalletUnreadable } from '@/src/modules/wallet-unreadable-report';
 import { getRouteForStep } from '@/src/utils/navigationUtils';
 import { Colors } from '@shared/constants/Colors';
 import { EStep, InitializationContext, resolveInitialStep } from '@shared/hooks/InitializationContext';
@@ -27,6 +28,10 @@ export default function WalletUnreadableScreen() {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    reportWalletUnreadable('shown');
+  }, []);
+
   const handleTryAgain = async () => {
     setIsBusy(true);
     setError('');
@@ -35,6 +40,7 @@ export default function WalletUnreadableScreen() {
       if (step === EStep.WALLET_UNREADABLE) {
         setError(STILL_UNREADABLE);
       } else {
+        reportWalletUnreadable('recovered');
         setStep(step);
         router.replace(getRouteForStep(step));
       }
