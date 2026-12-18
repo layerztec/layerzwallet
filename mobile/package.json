@@ -8,6 +8,13 @@
     "url": "https://github.com/layerztec/layerzwallet.git"
   },
   "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-secure-store"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "typescript"

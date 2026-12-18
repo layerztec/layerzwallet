@@ -1,0 +1,82 @@
+diff --git a/node_modules/expo-secure-store/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt b/node_modules/expo-secure-store/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
+index a8e50e8..fe66e71 100644
+--- a/node_modules/expo-secure-store/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
++++ b/node_modules/expo-secure-store/android/src/main/java/expo/modules/securestore/SecureStoreModule.kt
+@@ -137,9 +137,8 @@ open class SecureStoreModule : Module() {
+             Log.w(
+               TAG,
+               "An entry was found for key $key under keychain ${options.keychainService}, but there is no corresponding KeyStore key. " +
+-                "This situation occurs when the app is reinstalled. The value will be removed to avoid future errors. Returning null"
++                "This situation occurs when the app is reinstalled. Returning null"
+             )
+-            deleteItemImpl(key, options)
+             return null
+           }
+           return mAESEncryptor.decryptItem(key, encryptedItem, secretKeyEntry, options, authenticationHelper)
+@@ -162,9 +161,8 @@ open class SecureStoreModule : Module() {
+       Log.w(
+         TAG,
+         "Failed to decrypt the entry for $key under keychain ${options.keychainService}. " +
+-          "The entry in shared preferences is out of sync with the keystore. It will be removed, returning null."
++          "The entry in shared preferences is out of sync with the keystore. Returning null."
+       )
+-      deleteItemImpl(key, options)
+       return null
+     } catch (e: GeneralSecurityException) {
+       throw (DecryptException(e.message, key, options.keychainService, e))
+@@ -215,7 +213,9 @@ open class SecureStoreModule : Module() {
+         prefs.edit().remove(key).apply()
+       }
+     } catch (e: KeyPermanentlyInvalidatedException) {
+-      if (!keyIsInvalidated) {
++      // Only a key that requires authentication can be invalidated. The key of unauthenticated items is never deleted here:
++      // the other items stored under it would be lost with it.
++      if (!keyIsInvalidated && options.requireAuthentication) {
+         Log.w(TAG, "Key has been invalidated, retrying with the key deleted")
+         return setItemImpl(key, value, options, true)
+       }
+@@ -299,7 +299,7 @@ open class SecureStoreModule : Module() {
+     options: SecureStoreOptions
+   ): E? {
+     val keystoreAlias = encryptor.getKeyStoreAlias(options)
+-    if (!keyStore.containsAlias(encryptor.getKeyStoreAlias(options))) {
++    if (!keyStoreHasKey(encryptor.getKeyStoreAlias(options))) {
+       return null
+     }
+ 
+@@ -317,7 +317,7 @@ open class SecureStoreModule : Module() {
+     requireAuthentication: Boolean
+   ): E? {
+     val keystoreAlias = encryptor.getExtendedKeyStoreAlias(options, requireAuthentication)
+-    return if (keyStore.containsAlias(keystoreAlias)) {
++    return if (keyStoreHasKey(keystoreAlias)) {
+       val entry = keyStore.getEntry(keystoreAlias, null)
+       if (!keyStoreEntryClass.isInstance(entry)) {
+         throw KeyStoreException("The entry for the keystore alias \"$keystoreAlias\" is not a ${keyStoreEntryClass.simpleName}")
+@@ -329,6 +329,26 @@ open class SecureStoreModule : Module() {
+     }
+   }
+ 
++  /**
++   * KeyStore.containsAlias() answers false both when the key does not exist and when the KeyStore failed to answer.
++   * Android 11 and older: a KeyStore object keeps one connection to the keystore daemon. It answers false for every key
++   * once that daemon has restarted, and throws when load() ran while the daemon was down. load() opens a new connection.
++   * Android 12+: KeyStore.getKey() returns null only for a key that does not exist and throws when the lookup failed,
++   * so a failed lookup is reported as an error and never treated as a missing key.
++   */
++  private fun keyStoreHasKey(keystoreAlias: String): Boolean {
++    val isFound = try {
++      keyStore.containsAlias(keystoreAlias)
++    } catch (e: Exception) {
++      false
++    }
++    if (isFound) {
++      return true
++    }
++    keyStore.load(null)
++    return keyStore.containsAlias(keystoreAlias) || keyStore.getKey(keystoreAlias, null) != null
++  }
++
+   private fun <E : KeyStore.Entry> getOrCreateKeyEntry(
+     keyStoreEntryClass: Class<E>,
+     encryptor: KeyBasedEncryptor<E>,
