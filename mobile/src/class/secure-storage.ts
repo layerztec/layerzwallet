@@ -44,6 +44,13 @@ const ensureFirstLaunchCheckComplete = async () => {
   await firstLaunchCheckPromise;
 };
 
+const readErrors = new Map<string, unknown>();
+
+/** The error of the last read of `key`, when that read failed. */
+export function getSecureStorageReadError(key: string): unknown {
+  return readErrors.get(key);
+}
+
 export const SecureStorage: IStorage = {
   async setItem(key: string, value: string) {
     await ensureFirstLaunchCheckComplete();
@@ -54,8 +61,10 @@ export const SecureStorage: IStorage = {
     await ensureFirstLaunchCheckComplete();
     try {
       let result = await SecureStore.getItemAsync(key);
+      readErrors.delete(key);
       return result || '';
-    } catch {
+    } catch (error) {
+      readErrors.set(key, error);
       return '';
     }
   },
