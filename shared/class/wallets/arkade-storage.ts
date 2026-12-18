@@ -6,10 +6,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 
 import { IStorage } from '@shared/types/IStorage';
 
-/**
- * Serializes async operations so a previous run's failure does not poison later runs.
- * Callers still observe the rejection of their own operation.
- */
+/** Serializes async operations; a failure does not poison later runs, and callers still see their own rejection. */
 export class MutationQueue {
   private q: Promise<unknown> = Promise.resolve();
 
@@ -25,12 +22,7 @@ type StoredTapLeaf = { cb: string; s: string };
 
 type StoredAsset = { assetId: string; amount: string | number | bigint };
 
-/**
- * JSON-safe VTXO row persisted in app storage (matches the @arkade-os/sdk 0.5 repository shape).
- *
- * 0.5 replaced the `intentTapLeafScript` proof leaf with `proofTapLeafScript` and the
- * `virtualStatus` blob with flat fields. `expiresAt` is a Date in memory, a timestamp here.
- */
+/** JSON-safe VTXO row in the @arkade-os/sdk 0.5 shape (`proofTapLeafScript` and flat fields); `expiresAt` is a timestamp here. */
 export type StoredVtxo = Omit<
   ExtendedVirtualCoin,
   'createdAt' | 'expiresAt' | 'tapTree' | 'forfeitTapLeafScript' | 'proofTapLeafScript' | 'intentTapLeafScript' | 'extraWitness' | 'assets' | 'operatorKeyTweaks'

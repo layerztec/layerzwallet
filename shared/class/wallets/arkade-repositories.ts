@@ -36,12 +36,7 @@ const mergeByKey = <T>(existing: T[], incoming: T[], toKey: (value: T) => string
 
 // --- LayerzWalletRepository ---
 
-/**
- * WalletRepository v2 over Layerz's IStorage, with the `saveUtxos(Map)` overload and the same
- * namespace/keys as 0.4. Paged reads go through the SDK's own page functions, as its
- * InMemoryWalletRepository's do.
- * The optional script-based VTXO methods are omitted: the SDK falls back to address buckets.
- */
+/** WalletRepository v2 over Layerz's IStorage, with the `saveUtxos(Map)` overload and the same namespace/keys as 0.4. The optional script-based VTXO methods are omitted: the SDK falls back to address buckets. */
 export class LayerzWalletRepository implements WalletRepository {
   readonly version = 2 as const;
 

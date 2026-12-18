@@ -25,7 +25,7 @@ import {
 } from '@arkade-os/sdk';
 import { ExpoIndexerProvider, ExpoOperatorProvider } from '@arkade-os/sdk/adapters/expo';
 import ecc from '@bitcoinerlab/secp256k1';
-import { createSwapClient, REGISTRY_URL, type DiscoveryConfig, type Quote, type SwapClient } from '@arkade-os/swap';
+import { createSwapClient, btcOn, REGISTRY_URL, type DiscoveryConfig, type SwapClient } from '@arkade-os/swap';
 import { MutationQueue, NamespacedStorage } from './arkade-storage';
 import { LayerzAssetSwapRepository, LayerzContractRepository, LayerzWalletRepository, LnurlInvoiceStore, normalizeBolt11 } from './arkade-repositories';
 import {
@@ -45,21 +45,13 @@ import {
   ARKADE_LIGHTNING_LOCAL_CARDS,
   ARKADE_LIGHTNING_SEND_LIMITS,
   LIGHTNING_SEND_UNAVAILABLE_MESSAGE,
-  LightningQuoteExpiredError,
-  LightningRefusal,
-  QUOTE_PAY_MARGIN_S,
   assertSendCommitted,
   bolt11SendLimits,
   checkInvoice,
   blockingSwapForInvoice,
-  isQuoteExpiryError,
-  feeAboveMaximumMessage,
   maxFeeSats,
   payRefusal,
-  HeldSendQuoteManager,
   type ArkadeLightningNetwork,
-  type CheckedInvoice,
-  type LightningSendQuote,
 } from './arkade-lightning';
 import assert from 'assert';
 import BIP32Factory from 'bip32';
@@ -84,10 +76,7 @@ type ArkadeNetwork = typeof NETWORK_ARK | typeof NETWORK_ARK_MUTINYNET;
 type ArkadeNetworkConfig = {
   /** The Arkade operator. Its URL keys the storage namespace (sha256): changing it orphans persisted state. */
   operatorUrl: string;
-  /**
-   * Lightning: send through `@arkade-os/swap` (which solvers to discover), receive through an
-   * Arkade LNURL server (`lnurlServer`), on one bitcoin network.
-   */
+  /** Lightning: send through `@arkade-os/swap`, receive through an Arkade LNURL server, on one bitcoin network. */
   lightning: { network: ArkadeLightningNetwork; discovery: DiscoveryConfig; lnurlServer: string };
 };
 
@@ -97,46 +86,31 @@ const ARKADE_NETWORK_CONFIG: Record<ArkadeNetwork, ArkadeNetworkConfig> = {
     operatorUrl: 'https://arkade.computer',
     lightning: { network: 'bitcoin', discovery: { localCards: ARKADE_LIGHTNING_LOCAL_CARDS }, lnurlServer: 'https://lnurl.arkade.sh' },
   },
-  // An LNURL server runs one Arkade operator, and binding an address it doesn't serve isn't
-  // refused, so mutinynet has its own deployment.
+  // an LNURL server runs one operator and doesn't refuse an address it doesn't serve, so mutinynet has its own
   [NETWORK_ARK_MUTINYNET]: {
     operatorUrl: 'https://mutinynet.arkade.sh',
     lightning: { network: 'mutinynet', discovery: { registryUrl: REGISTRY_URL.mutinynet }, lnurlServer: 'https://lnurl.mutinynet.arkade.sh' },
   },
 };
 
-/** How long a send-limits read waits on the solver registry before falling back to the card. */
 const MARKETS_READ_TIMEOUT_MS = 10_000;
 
 let arkadeLightningEnabled = true;
 
-/**
- * Whether this JS context runs Lightning: `init()` starts a swap client, and receive talks to the
- * LNURL server. Only one context may run a swap client over the same storage: the repository's
- * queue makes funding claims atomic within a context, not across contexts. The extension's
- * background script turns it off, so the popup, where Lightning is used, owns it.
- */
+/** Whether this JS context runs Lightning. Only one context may run a swap client over the same storage (decision 14): the extension background turns it off, so the popup owns it. */
 export function setArkadeLightningEnabled(enabled: boolean) {
   arkadeLightningEnabled = enabled;
 }
 
-/** Set once restore() has succeeded in this namespace; gates the boot-time full restore. */
 const BOOTSTRAP_FLAG = 'bootstrap:restoredV1';
 
-/**
- * 0.4 coin caches are in a format 0.5 doesn't read. Wipe them once and clear the sync cursor: the
- * indexer and the chain hand every row back. Swaps, contracts and LNURL invoices are never wiped.
- */
+/** 0.4 coin caches are in a format 0.5 doesn't read: wipe them once, the indexer hands every row back. Swaps, contracts and LNURL invoices are never wiped. */
 const SDK05_UPGRADE_FLAG = 'upgrade:sdk05V1';
 
 export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLightningWallet, InterfaceAccountBasedWallet, InterfaceCanHaveTokens {
   private _wallet: Wallet | undefined = undefined;
   private _swapClient: SwapClient | undefined = undefined;
-  /** Send quotes this client issued and not yet paid, by id: `accept()` takes only the object its own client made. */
-  private _sendQuotes = new HeldSendQuoteManager();
-  /** Receive state for the current account; the receiver itself is claimed on first use. */
   private _lnurl: { receivers: LnurlReceiverCache; invoices: LnurlInvoiceStore } | undefined = undefined;
-  /** The last receive limits the server gave in this session, the fallback when it can't be read. */
   private _lastReceiveLimits: { minSat: number; maxSat: number } | undefined = undefined;
   private _arkadeNetwork: ArkadeNetwork = NETWORK_ARK_MUTINYNET;
   protected _accountNumber: number = 0;
@@ -196,8 +170,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
       indexerProvider: new ExpoIndexerProvider(this._arkadeOperatorUrl),
     });
     this._wallet = wallet;
-    // No request here: the receiver is claimed on the first receive call, so a context that never
-    // receives (the extension background) never reaches the LNURL server.
+    // no request here: the receiver is claimed on the first receive, so the extension background never reaches the LNURL server
     this._lnurl = {
       receivers: new LnurlReceiverCache(ARKADE_NETWORK_CONFIG[this._arkadeNetwork].lightning.lnurlServer),
       invoices: new LnurlInvoiceStore(storage),
@@ -205,8 +178,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
     if (needsUpgrade) {
       try {
-        // Force a full re-bootstrap now that the 0.4 coin caches are gone; the flag is only
-        // written after the cursor has actually been cleared.
         await wallet.clearSyncCursor();
         await storage.writeJson(SDK05_UPGRADE_FLAG, true);
       } catch (error) {
@@ -218,11 +189,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     this._startLightning(wallet, storage);
   }
 
-  /**
-   * Start the swap client for Lightning sends. Never blocks or fails `init()`: `ready` (the
-   * restore read, which may wait on Nostr relays) is not awaited. Its rejection is reported and
-   * turns sending off: the client caches it, so every later `swaps()` read would throw it again.
-   */
+  /** Start the swap client. Never blocks or fails `init()`: a rejected `ready` is cached by the client, so it is reported and turns sending off. */
   private _startLightning(wallet: Wallet, storage: NamespacedStorage): void {
     if (!arkadeLightningEnabled) return;
     try {
@@ -244,12 +211,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     }
   }
 
-  /**
-   * One-time 0.4 → 0.5 coin-cache upgrade: empty the VTXO, UTXO and transaction buckets instead of
-   * converting their rows. Wallet.create then rediscovers boarding coins on chain (`syncOnchain`;
-   * `migrateLegacyUtxos` finds nothing to copy), and restore() re-fetches VTXOs from the indexer.
-   * History is built from those, not from the transaction bucket.
-   */
+  /** One-time 0.4 → 0.5 upgrade: empty the VTXO, UTXO and transaction buckets instead of converting them; `Wallet.create` and `restore()` refill them. */
   private async _prepareSdk05Upgrade(storage: NamespacedStorage): Promise<boolean> {
     try {
       if (await storage.readJson<boolean>(SDK05_UPGRADE_FLAG, false)) return false;
@@ -262,7 +224,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     }
   }
 
-  /** restore() re-bootstraps from the indexer, so the flag is written only after it succeeds. */
   private async _bootstrapWalletState(storage: NamespacedStorage): Promise<void> {
     try {
       if (await storage.readJson<boolean>(BOOTSTRAP_FLAG, false)) return;
@@ -275,16 +236,13 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
   }
 
   /**
-   * Stop the swap client, then the SDK's background settle poll and watchers; safe to call
-   * before init() or repeatedly. The client goes first: its drive spends through the wallet.
-   * SparkWallet/StacksWallet inherit this but never set `_wallet` or `_swapClient`, so it is a
-   * no-op for them (they override init()).
+   * Stop the swap client (first: its drive spends through the wallet), then the SDK wallet. Safe to call
+   * before init() or repeatedly. SparkWallet/StacksWallet inherit it as a no-op: they never set `_wallet`.
    */
   async dispose() {
     const client = this._swapClient;
     const wallet = this._wallet;
     this._swapClient = undefined;
-    this._sendQuotes.clear();
     this._wallet = undefined;
     this._lnurl = undefined;
     this._lastReceiveLimits = undefined;
@@ -313,12 +271,10 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     const balance = await this._wallet.getBalance();
     await this._populateArkTokenCacheFromWalletBalance(balance);
     this._lastBalanceFetch = Date.now();
-    // decision 6: spendable offchain + recoverable. Boarding is excluded so a settling
-    // refill is never double counted while the UTXO and the new VTXO both exist.
+    // decision 6: available + recoverable; boarding is excluded so a settling refill isn't counted twice
     return balance.available + balance.recoverable;
   }
 
-  /** Full re-sync from the indexer now. */
   async resyncFromIndexer() {
     assert(this._wallet, 'Arkade wallet not initialized');
     await this._wallet.restore();
@@ -448,22 +404,13 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     return commonTransactions;
   }
 
-  /**
-   * A BOLT11 for `amountSats` from the LNURL server (see `requestLnurlInvoice`). It is stored
-   * before it is returned, so the paid check and the self-payment refusal survive a restart.
-   * `memo` is dropped: the server mints the invoice, and its description is the server's metadata.
-   *
-   * The store is read first, so an unreadable one fails before the server mints anything. The
-   * server gets {@link LNURL_INVOICE_TIMEOUT_MS} for the claim, `payRequest()` and the invoice.
-   */
+  /** A BOLT11 from the LNURL server, stored before it is returned so the paid check survives a restart. `memo` is dropped: the server mints the invoice. An unreadable store fails before the server is touched. */
   async createLightningInvoice(amountSats: number, _memo: string): Promise<createLightningInvoiceResponse> {
     if (!Number.isSafeInteger(amountSats) || amountSats <= 0) throw new Error('Amount must be a whole number of sats above 0');
     const { invoices } = this._requireLnurl();
     await invoices.assertReadable();
     const { network } = ARKADE_NETWORK_CONFIG[this._arkadeNetwork].lightning;
-    // The deadline only stops this call waiting. The claim is shared with other callers, so it runs
-    // on, and `requestInvoice` takes no abort signal. An invoice minted after the deadline is never
-    // returned or stored: it expires unused.
+    // the deadline only stops this call waiting: the claim is shared and `requestInvoice` can't be aborted
     const minted = (async () => requestLnurlInvoice(await (await this._lnurlReceiver()).payRequest(), amountSats, network))();
     const { invoice, serviceFeeSat, issued } = await withDeadline(minted, LNURL_INVOICE_TIMEOUT_MS, LIGHTNING_RECEIVE_TIMEOUT_MESSAGE);
     await invoices.save(issued);
@@ -484,7 +431,6 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     return this._lnurl;
   }
 
-  /** This account's LNURL receiver, claimed on first use. Off where Lightning is off. */
   private _lnurlReceiver() {
     if (!arkadeLightningEnabled) throw new Error(LIGHTNING_RECEIVE_UNAVAILABLE_MESSAGE);
     const { receivers } = this._requireLnurl();
@@ -492,10 +438,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     return receivers.get(this._wallet);
   }
 
-  /**
-   * The `lightning` rail's bounds from the LNURL server, bounded in time. On failure: the last
-   * ones read in this session, else the defaults.
-   */
+  /** The receive bounds from the LNURL server; on failure the last ones read, else the defaults. */
   private async _receiveLimits(): Promise<{ minSat: number; maxSat: number }> {
     const fallback = { ...(this._lastReceiveLimits ?? DEFAULT_RECEIVE_LIMITS) };
     if (!arkadeLightningEnabled || !this._wallet || !this._lnurl) return fallback;
@@ -511,10 +454,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     }
   }
 
-  /**
-   * Mainnet: the pinned card's `bolt11` market. Mutinynet: the `bolt11` markets the swap client
-   * resolves from the registry, falling back to the card when that read fails or finds none.
-   */
+  /** Mainnet: the pinned card's market. Mutinynet: the registry's `bolt11` markets, else the card. */
   private async _sendLimits(): Promise<{ minSat: number; maxSat: number }> {
     const client = this._swapClient;
     if (this._arkadeNetwork === NETWORK_ARK || !client) return ARKADE_LIGHTNING_SEND_LIMITS;
@@ -527,18 +467,12 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     }
   }
 
-  /** Whether an invoice this wallet issued is paid. One it didn't issue: `false`. */
   async isInvoicePaid(invoice: string): Promise<boolean> {
     const issued = await this._requireLnurl().invoices.findByBolt11(normalizeBolt11(invoice));
     return issued ? this.isInvoicePaidByHash(issued.paymentHash) : false;
   }
 
-  /**
-   * A stored paid mark answers with no request. Otherwise one look at the server's verify URL, even
-   * for an expired invoice: its row is kept for `ISSUED_INVOICE_RETENTION_MS`, so a payment nobody
-   * polled for is still seen. A settled answer is stored. Unknown, unsettled, `Expired`, `Not found`
-   * or unreachable: `false` (the screens poll).
-   */
+  /** A stored paid mark answers with no request; otherwise one look at the verify URL, even once expired. Anything not settled is `false`. */
   async isInvoicePaidByHash(preimageHash: string): Promise<boolean> {
     const { invoices } = this._requireLnurl();
     const issued = await invoices.get(preimageHash);
@@ -557,76 +491,33 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     return true;
   }
 
-  /**
-   * Quote a BOLT11 send: refuse what needs no solver, ask Arkade's solver for binding terms and
-   * refuse a fee above `maxFeePercentage` of the amount. Nothing is persisted, funded or watched,
-   * so an abandoned quote costs nothing. The `Quote` is held here for `payLightningQuote`.
-   * Refusals are `LightningRefusal`s; other errors (solver timeout, Nostr unreachable) can be retried.
-   */
-  async quoteLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<LightningSendQuote> {
+  /** Pay a BOLT11 through Arkade's solver. `true` once the swap is committed (the operator took our transaction); the claim or a refund comes later through the swap client. */
+  async payLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<boolean> {
     const client = this._swapClient;
-    if (!client) throw new LightningRefusal(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
+    if (!client) throw new Error(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
     const { network } = ARKADE_NETWORK_CONFIG[this._arkadeNetwork].lightning;
 
     const checked = checkInvoice(invoice, network);
-    if (await this._lnurl?.invoices.get(checked.paymentHash)) throw new LightningRefusal('This invoice was created by this wallet');
-    // the send limits only: reading the receive ones would claim an LNURL receiver
+    if (await this._lnurl?.invoices.get(checked.paymentHash)) throw new Error('This invoice was created by this wallet');
+    // send limits only: the receive ones would claim an LNURL receiver
     const limits = await this._sendLimits();
-    if (checked.sats < limits.minSat) throw new LightningRefusal(`Minimum you can send is ${limits.minSat} sat`);
-    if (checked.sats > limits.maxSat) throw new LightningRefusal(`Maximum you can send is ${limits.maxSat} sat`);
-    await this._refuseIfBlocked(client, checked);
+    if (checked.sats < limits.minSat) throw new Error(`Minimum you can send is ${limits.minSat} sat`);
+    if (checked.sats > limits.maxSat) throw new Error(`Maximum you can send is ${limits.maxSat} sat`);
+    const previous = await blockingSwapForInvoice(client, checked);
+    if (previous?.paid) throw new Error('This invoice is already paid');
+    if (previous) throw new Error(`This invoice already has a payment in progress (${previous.swapId}). Wait for its outcome instead of paying again.`);
 
     const maxFee = maxFeeSats(checked.sats, maxFeePercentage);
-    let quote: Quote;
+    let swap: Awaited<ReturnType<SwapClient['accept']>>;
     try {
-      quote = await client.quote({ to: checked.invoice });
+      const result = await client.pay(checked.invoice, { maxFee: { amount: maxFee, asset: btcOn('arkade', network) } });
+      if (result.kind !== 'swap') throw new Error('Internal error: a Lightning invoice was paid without a swap');
+      swap = result.swap;
     } catch (error) {
       throw payRefusal(error, { sats: checked.sats, maxFee, limits });
     }
-    // `pay()` checks the ceiling itself; with quote + accept we do
-    if (quote.fee.amount > maxFee) throw new LightningRefusal(feeAboveMaximumMessage(maxFee));
-
-    this._sendQuotes.hold(client, quote, { checked, maxFee, limits });
-    return { quoteId: quote.id, amountSat: Number(quote.take.amount), feeSat: Number(quote.fee.amount), totalSat: Number(quote.give.amount), expiresAt: quote.expiresAt };
-  }
-
-  /**
-   * Pay a quote from `quoteLightningInvoice`. `true` once `accept()` returns a swap that is
-   * committed: the Arkade operator took our transaction and the payment is on its way, as in Arkade's own wallet.
-   * Nothing is waited for after it: the solver's claim, or a refund, comes later through the swap
-   * client, which outlives the send screen. An unknown quote, or one with under
-   * `QUOTE_PAY_MARGIN_S` left, throws `LightningQuoteExpiredError` and calls nothing: `accept()`
-   * uses the quote's expiry as the send's deadline.
-   */
-  async payLightningQuote(quoteId: string): Promise<boolean> {
-    const client = this._swapClient;
-    if (!client) throw new LightningRefusal(LIGHTNING_SEND_UNAVAILABLE_MESSAGE);
-    const held = this._sendQuotes.consumeValid(quoteId, client);
-
-    // another screen may have paid this invoice since the quote
-    await this._refuseIfBlocked(client, held.checked);
-    let swap: Awaited<ReturnType<SwapClient['accept']>>;
-    try {
-      swap = await client.accept(held.quote);
-    } catch (error) {
-      if (isQuoteExpiryError(error)) throw new LightningQuoteExpiredError();
-      throw payRefusal(error, { sats: held.checked.sats, maxFee: held.maxFee, limits: held.limits });
-    }
     assertSendCommitted(swap);
     return true;
-  }
-
-  /** The quote-then-pay of the two methods above, for callers with no screen between them. */
-  async payLightningInvoice(invoice: string, maxFeePercentage: number = 1): Promise<boolean> {
-    const quote = await this.quoteLightningInvoice(invoice, maxFeePercentage);
-    return this.payLightningQuote(quote.quoteId);
-  }
-
-  /** `swaps()` lists every swap this client wrote: one that paid this invoice, or is paying it, rules out paying again. */
-  private async _refuseIfBlocked(client: SwapClient, checked: CheckedInvoice): Promise<void> {
-    const previous = await blockingSwapForInvoice(client, checked);
-    if (previous?.paid) throw new LightningRefusal('This invoice is already paid');
-    if (previous) throw new LightningRefusal(`This invoice already has a payment in progress (${previous.swapId}). Wait for its outcome instead of paying again.`);
   }
 
   allowLightning() {
@@ -700,11 +591,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
 
     const boardingUtxos = (await this._wallet.getBoardingUtxos()).filter((utxo) => utxo.txid === txid);
     if (boardingUtxos.length === 0) {
-      // The SDK's VtxoManager auto-settles boarding UTXOs in the background. If it won the
-      // race with this manual claim, report the settled deposit instead of asking
-      // Ramps.onboard() to settle an empty input set (which would fail on fees >= value).
-      // When the deposit is merely not yet visible to the indexer, neither branch fires and
-      // the caller sees a retryable message rather than an SDK internals error.
+      // the SDK's VtxoManager may have auto-settled the boarding UTXOs first: report that instead of settling an empty set
       const settled = await this.getSettledBoardingAmount(txid);
       if (settled) return settled;
       throw new Error('Boarding deposit is not claimable right now: it may already have been settled automatically, or the indexer has not caught up yet. Try again shortly.');

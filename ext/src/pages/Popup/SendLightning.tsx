@@ -1,4 +1,4 @@
-import { LoaderCircleIcon, Scan, ZapIcon } from 'lucide-react';
+import { Scan, ZapIcon } from 'lucide-react';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { ThemedText } from '../../components/ThemedText';
@@ -17,17 +17,13 @@ import { TLightningWallet } from '@shared/types/TWallet';
 import assert from 'assert';
 import Lnurl, { LnurlPayServicePayload } from '@shared/class/lnurl';
 import { convertMerchantQRToLightningAddress } from '@shared/modules/merchants';
-import { lightningQuoteWallet, quotesLightningSends, walletSupportsLightning } from '@shared/class/wallets/interface-lightning-wallet';
-import { LightningQuoteExpiredError, LightningRefusal, type LightningSendQuote } from '@shared/class/wallets/arkade-lightning';
+import { walletSupportsLightning } from '@shared/class/wallets/interface-lightning-wallet';
 
 export interface SendLightningProps {
   network: typeof NETWORK_SPARK | typeof NETWORK_ARK;
 }
 
 const maxFeePercent = 5; // hardcoded at the moment. might give user option to adjust later
-
-/** What the invoice field holds, without a `lightning:` prefix. A quote is only good for exactly this text. */
-const normalizeInvoiceInput = (raw: string) => raw.trim().replace('lightning:', '').replace('LIGHTNING:', '');
 
 const SendLightning: React.FC = () => {
   const location = useLocation();
@@ -45,28 +41,11 @@ const SendLightning: React.FC = () => {
   const [lnurl, setLnurl] = useState<Lnurl | undefined>();
   const [lnurlPayServicePayload, setLnurlPayServicePayload] = useState<{ [key: string]: LnurlPayServicePayload }>({});
   const [lnAddressAmountToSend, setLnAddressAmountToSend] = useState<string>('');
-  // Arkade sends are quoted after the password check, so the fee shown is the one charged
-  const quotesSends = quotesLightningSends(network);
-  const [quote, setQuote] = useState<LightningSendQuote | undefined>();
-  const [quoteState, setQuoteState] = useState<'idle' | 'quoting' | 'failed'>('idle');
-  const [canRetryQuote, setCanRetryQuote] = useState(false);
-  const [quoteRefreshed, setQuoteRefreshed] = useState(false);
-  // The invoice a quote, or a prepare in progress, belongs to; '' when none. Editing the field clears it.
-  const quotedInvoiceRef = useRef('');
 
   const isPayingToLightningAddress = Boolean(lnurlPayServicePayload[invoice]);
 
   const onInvoiceInput = async (raw: string) => {
-    const scanned = normalizeInvoiceInput(raw);
-    if (scanned !== quotedInvoiceRef.current && sendState !== 'sending') {
-      // another invoice than the one prepared and quoted: drop the quote and start over
-      quotedInvoiceRef.current = '';
-      setQuote(undefined);
-      setQuoteState('idle');
-      setCanRetryQuote(false);
-      setQuoteRefreshed(false);
-      setSendState((state) => (state === 'preparing' || state === 'prepared' ? 'idle' : state));
-    }
+    const scanned = raw.trim().replace('lightning:', '').replace('LIGHTNING:', '');
     setInvoice(scanned);
     setError('');
     setLnurl(undefined);
@@ -118,7 +97,7 @@ const SendLightning: React.FC = () => {
       }
 
       const feeBN = new BigNumber(decoded.satoshis).dividedBy(100).multipliedBy(maxFeePercent).toNumber();
-      setFeeSats(quotesSends ? null : Math.max(Math.round(feeBN), 2));
+      setFeeSats(Math.max(Math.round(feeBN), 2));
       setError('');
     } catch (error: any) {
       setError(error.message);
@@ -152,47 +131,13 @@ const SendLightning: React.FC = () => {
     };
   }, [network, accountNumber]);
 
-  /** Quote `invoiceToQuote` and show its fee. A refusal has no retry; a quote that failed has one. */
-  const requestQuote = async (invoiceToQuote: string) => {
-    const quoting = lightningQuoteWallet(network, walletRef.current);
-    if (!quoting) return;
-    quotedInvoiceRef.current = invoiceToQuote;
-    setQuote(undefined);
-    setQuoteState('quoting');
-    setCanRetryQuote(false);
-    setError('');
-    try {
-      const quoted = await quoting.quoteLightningInvoice(invoiceToQuote, maxFeePercent);
-      // the field changed while we asked: this quote is for another invoice
-      if (quotedInvoiceRef.current !== invoiceToQuote) return;
-      setQuote(quoted);
-      setQuoteState('idle');
-    } catch (error: any) {
-      if (quotedInvoiceRef.current !== invoiceToQuote) return;
-      console.error('Quote error:', error);
-      setCanRetryQuote(!(error instanceof LightningRefusal));
-      setQuoteState('failed');
-      setError(error.message);
-    }
-  };
-
-  const retryQuote = () => {
-    setQuoteRefreshed(false);
-    requestQuote(quotedInvoiceRef.current);
-  };
-
   const prepareTransaction = async () => {
     setSendState('preparing');
     setError('');
-    setQuoteRefreshed(false);
-    const target = invoice;
-    quotedInvoiceRef.current = target;
     try {
       await askMnemonic(); // verify password
-      if (quotedInvoiceRef.current !== target) return; // the field was edited meanwhile
 
       setSendState('prepared');
-      await requestQuote(invoice);
     } catch (error: any) {
       console.error('Prepare transaction error:', error);
       setError(error.message);
@@ -203,21 +148,14 @@ const SendLightning: React.FC = () => {
   const prepareLightningAddressPayment = async () => {
     setSendState('preparing');
     setError('');
-    const target = invoice;
-    quotedInvoiceRef.current = target;
     try {
       assert(walletRef.current, 'Internal error: wallet not initialized');
       assert(lnurl && lnAddressAmountToSend && parseInt(lnAddressAmountToSend), 'Internal error: lnurl and amount to send not set');
       await askMnemonic();
-      setQuoteRefreshed(false);
       const bolt11payload = await lnurl.requestBolt11FromLnurlPayService(parseInt(lnAddressAmountToSend), 'LayerzWallet');
-      if (quotedInvoiceRef.current !== target) return; // the field was edited meanwhile
       if (bolt11payload && bolt11payload.pr) {
-        const fetched = normalizeInvoiceInput(bolt11payload.pr);
-        quotedInvoiceRef.current = fetched; // the invoice now on screen is the one to quote
         setSendState('prepared');
-        await onInvoiceInput(fetched);
-        await requestQuote(fetched);
+        await onInvoiceInput(bolt11payload.pr);
       } else {
         throw new Error('Fetching invoice from LNURL service failed');
       }
@@ -237,35 +175,19 @@ const SendLightning: React.FC = () => {
       setSendState('sending');
       await new Promise((r) => setTimeout(r, 200)); // propagate
 
-      if (await payQuotedOrInvoice(walletRef.current)) {
+      // Send payment
+      const paymentResponse = await walletRef.current.payLightningInvoice(invoice, maxFeePercent);
+
+      if (paymentResponse) {
         setSendState('success');
       } else {
         setSendState('idle');
         setError('Payment failed');
       }
     } catch (error: any) {
-      if (await refreshExpiredQuote(error)) return;
       console.error('Send payment error:', error);
       setError(error.message);
     }
-  };
-
-  /** The quote on screen when the wallet quotes, else the invoice with the fee ceiling. */
-  const payQuotedOrInvoice = (wallet: TLightningWallet) => {
-    const quoting = lightningQuoteWallet(network, wallet);
-    if (!quoting) return wallet.payLightningInvoice(invoice, maxFeePercent);
-    // never pay a quote for an invoice other than the one on screen
-    if (!quote || quotedInvoiceRef.current !== invoice) throw new Error('The invoice changed. Check the details and send again.');
-    return quoting.payLightningQuote(quote.quoteId);
-  };
-
-  /** An expired quote: show the new fee and wait for another hold. `true` when it was one. */
-  const refreshExpiredQuote = async (error: unknown) => {
-    if (!(error instanceof LightningQuoteExpiredError)) return false;
-    setSendState('prepared');
-    setQuoteRefreshed(true);
-    await requestQuote(quotedInvoiceRef.current);
-    return true;
   };
 
   const sendLightningAddressPayment = async () => {
@@ -277,7 +199,7 @@ const SendLightning: React.FC = () => {
       setSendState('sending');
       await new Promise((r) => setTimeout(r, 200));
       if (invoice) {
-        const paymentResponse = await payQuotedOrInvoice(walletRef.current);
+        const paymentResponse = await walletRef.current.payLightningInvoice(invoice, maxFeePercent);
         if (paymentResponse) {
           setSendState('success');
         } else {
@@ -286,7 +208,6 @@ const SendLightning: React.FC = () => {
         }
       }
     } catch (error: any) {
-      if (await refreshExpiredQuote(error)) return;
       console.error('Send lightning address payment error:', error);
       setError(error.message);
       setSendState('idle');
@@ -299,11 +220,6 @@ const SendLightning: React.FC = () => {
     setLnurl(undefined);
     setLnurlPayServicePayload({});
     setLnAddressAmountToSend('');
-    quotedInvoiceRef.current = '';
-    setQuote(undefined);
-    setQuoteState('idle');
-    setCanRetryQuote(false);
-    setQuoteRefreshed(false);
     setSendState('idle');
   };
 
@@ -408,27 +324,6 @@ const SendLightning: React.FC = () => {
                 <strong>up to {feeSats} sats</strong>
               </div>
             )}
-            {quotesSends && quote && (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span>Fee:</span>
-                  <strong data-testid="lightning-quote-fee">{quote.feeSat} sats</strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Total:</span>
-                  <strong>
-                    {formatBalance(String(quote.totalSat), getDecimalsByNetwork(NETWORK_BITCOIN))} {getTickerByNetwork(NETWORK_BITCOIN)}
-                  </strong>
-                </div>
-              </>
-            )}
-            {quotesSends && quoteState === 'quoting' && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Fee:</span>
-                <LoaderCircleIcon size={16} style={{ animation: 'spin 1s linear infinite' }} data-testid="lightning-quote-loading" />
-              </div>
-            )}
-            {quotesSends && quoteRefreshed && quote && <div style={{ marginTop: '8px' }}>The quote expired. The fee is updated: hold to send again.</div>}
           </div>
         )}
 
@@ -448,17 +343,10 @@ const SendLightning: React.FC = () => {
 
         {isPayingToLightningAddress && sendState === 'prepared' && (
           <div>
-            {(!quotesSends || quote) && (
-              <HodlButton onHold={sendLightningAddressPayment} style={{ backgroundColor: '#FF9500' }}>
-                <ZapIcon />
-                <ThemedText>Hold to send payment</ThemedText>
-              </HodlButton>
-            )}
-            {quotesSends && canRetryQuote && (
-              <WideButton data-testid="retry-quote-button" onClick={retryQuote} style={{ backgroundColor: '#FF9500' }}>
-                <ThemedText>Try again</ThemedText>
-              </WideButton>
-            )}
+            <HodlButton onHold={sendLightningAddressPayment} style={{ backgroundColor: '#FF9500' }}>
+              <ZapIcon />
+              <ThemedText>Hold to send payment</ThemedText>
+            </HodlButton>
             <button
               onClick={handleCancel}
               style={{
@@ -478,17 +366,10 @@ const SendLightning: React.FC = () => {
 
         {!isPayingToLightningAddress && sendState === 'prepared' && (
           <div>
-            {(!quotesSends || quote) && (
-              <HodlButton onHold={sendPayment} style={{ backgroundColor: '#FF9500' }}>
-                <ZapIcon />
-                <ThemedText>Hold to send payment</ThemedText>
-              </HodlButton>
-            )}
-            {quotesSends && canRetryQuote && (
-              <WideButton data-testid="retry-quote-button" onClick={retryQuote} style={{ backgroundColor: '#FF9500' }}>
-                <ThemedText>Try again</ThemedText>
-              </WideButton>
-            )}
+            <HodlButton onHold={sendPayment} style={{ backgroundColor: '#FF9500' }}>
+              <ZapIcon />
+              <ThemedText>Hold to send payment</ThemedText>
+            </HodlButton>
 
             <button
               onClick={handleCancel}
