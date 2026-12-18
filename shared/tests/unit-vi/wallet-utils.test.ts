@@ -1,7 +1,9 @@
 import assert from 'assert';
 import { describe, expect, it, test } from 'vitest';
 
-import { sanitizeAndValidateMnemonic, validateAddress } from '../../modules/wallet-utils';
+import { EvmWallet } from '../../class/evm-wallet';
+import { hasDataOfAnotherWallet, sanitizeAndValidateMnemonic, validateAddress } from '../../modules/wallet-utils';
+import { IStorage, STORAGE_KEY_EVM_XPUB } from '../../types/IStorage';
 import {
   NETWORK_ALPEN_TESTNET,
   NETWORK_ARK,
@@ -34,6 +36,32 @@ describe('wallet-utils', () => {
       assert.throws(() => {
         sanitizeAndValidateMnemonic(mnemonic);
       }, /Invalid mnemonic length/);
+    });
+  });
+
+  describe('hasDataOfAnotherWallet', () => {
+    const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+
+    const makeStorage = (items: Record<string, string> = {}): IStorage => ({
+      getItem: async (key) => items[key] ?? '',
+      setItem: async (key, value) => {
+        items[key] = value;
+      },
+    });
+
+    test('is false on a device without wallet data', async () => {
+      expect(await hasDataOfAnotherWallet(makeStorage(), MNEMONIC)).toBe(false);
+    });
+
+    test('is false when the stored wallet data was made from the same mnemonic', async () => {
+      const storage = makeStorage({ [STORAGE_KEY_EVM_XPUB]: EvmWallet.mnemonicToXpub(MNEMONIC) });
+      expect(await hasDataOfAnotherWallet(storage, MNEMONIC)).toBe(false);
+    });
+
+    test('is true when the stored wallet data was made from a different mnemonic', async () => {
+      const storage = makeStorage({ [STORAGE_KEY_EVM_XPUB]: EvmWallet.mnemonicToXpub(OTHER_MNEMONIC) });
+      expect(await hasDataOfAnotherWallet(storage, MNEMONIC)).toBe(true);
     });
   });
 
