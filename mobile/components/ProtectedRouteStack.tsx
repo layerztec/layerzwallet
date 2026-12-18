@@ -53,6 +53,7 @@ export function ProtectedRouteStack() {
             animationDuration: 300,
           }}
         />
+        <Stack.Screen name="onboarding/wallet-unreadable" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen
           name="onboarding/create-wallet-intro"
           options={{

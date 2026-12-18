@@ -23,10 +23,11 @@ import { useNavigation } from 'expo-router';
 import { ThemedText } from '@/components/ThemedText';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
-import { sanitizeAndValidateMnemonic } from '@shared/modules/wallet-utils';
+import { hasDataOfAnotherWallet, sanitizeAndValidateMnemonic } from '@shared/modules/wallet-utils';
 import { Colors } from '@shared/constants/Colors';
 import { useSequentialSpringAnimation } from '@/hooks/useCustomTransitions';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
+import { LayerzStorage } from '@/src/class/layerz-storage';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { STORAGE_KEY_MNEMONIC } from '@shared/types/IStorage';
 import { useSettings } from '@shared/hooks/useSettings';
@@ -173,11 +174,15 @@ export default function ImportWalletScreen() {
 
     // Check if wallet already exists in storage
     const hasExistingWallet = await BackgroundExecutor.hasMnemonic();
+    // data of a wallet whose seed cannot be read may still be on the device
+    const hasOtherWalletData = !hasExistingWallet && (await hasDataOfAnotherWallet(LayerzStorage, sanitizedMnemonic));
 
-    if (hasExistingWallet) {
+    if (hasExistingWallet || hasOtherWalletData) {
       Alert.alert(
-        'Wallet Already Exists',
-        'There is already a wallet in storage. Would you like to clear all existing data before importing this wallet? This action cannot be undone.',
+        hasOtherWalletData ? 'Different Wallet' : 'Wallet Already Exists',
+        hasOtherWalletData
+          ? 'This recovery phrase does not match the wallet data stored on this device. Would you like to clear all existing data before importing this wallet? This action cannot be undone.'
+          : 'There is already a wallet in storage. Would you like to clear all existing data before importing this wallet? This action cannot be undone.',
         [
           {
             text: 'Cancel',
@@ -188,9 +193,10 @@ export default function ImportWalletScreen() {
             style: 'destructive',
             onPress: async () => {
               try {
+                // the write to secure storage goes first: when it fails, the existing wallet data stays untouched
+                await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
                 await BackgroundExecutor.clear();
                 await AsyncStorage.clear();
-                await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
 
                 await proceedWithImport(sanitizedMnemonic);
               } catch (err) {

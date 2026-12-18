@@ -2,6 +2,8 @@
  * Utility functions for navigation and route detection
  */
 
+import { EStep } from '@shared/hooks/InitializationContext';
+
 /**
  * List of all main app screens that require authentication
  */
@@ -34,6 +36,28 @@ const MAIN_APP_SCREENS = [
  */
 export function isInMainApp(segments: string[]): boolean {
   return segments.some((segment) => MAIN_APP_SCREENS.includes(segment as any));
+}
+
+/**
+ * The screen the app shows for an initialization step
+ */
+export function getRouteForStep(step: EStep) {
+  switch (step) {
+    case EStep.INTRO:
+      return '/onboarding/intro';
+    case EStep.WALLET_UNREADABLE:
+      return '/onboarding/wallet-unreadable';
+    case EStep.PASSWORD:
+      return '/onboarding/create-password';
+    case EStep.UNLOCK_PASSWORD:
+      // seed encrypted, we need to ask for a password to decrypt the seed
+      return '/UnlockPassword';
+    case EStep.TOS:
+      return '/onboarding/tos';
+    default:
+      // If the app is ready, redirect to tabs - the protected routes will handle auth
+      return '/(tabs)/home';
+  }
 }
 
 export { MAIN_APP_SCREENS };
