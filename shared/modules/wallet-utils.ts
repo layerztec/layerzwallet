@@ -46,6 +46,8 @@ const locks: Record<string, boolean> = {};
  * Set the master seed after it was decrypted from the storage (with user's password).
  */
 export function setMasterSeed(seed: string) {
+  // wallets cached under the seed being replaced must not be handed out for the new one
+  if (masterSeed && seed && seed !== masterSeed) clearWalletCache();
   masterSeed = seed;
 }
 
@@ -56,13 +58,16 @@ export function getMasterSeed() {
   return masterSeed;
 }
 
+// saveBitcoinXpubs() rewrites the xpubs of accounts 0..this every time a seed is saved
+const LAST_PREDERIVED_BTC_ACCOUNT = 5;
+
 /**
  * Save Bitcoin XPUBs for accounts 0-5 to storage.
  * @param storage Storage instance (LayerzStorage or compatible)
  * @param mnemonic The mnemonic to derive XPUBs from
  */
 export async function saveBitcoinXpubs(storage: IStorage, mnemonic: string) {
-  for (let accountNum = 0; accountNum <= 5; accountNum++) {
+  for (let accountNum = 0; accountNum <= LAST_PREDERIVED_BTC_ACCOUNT; accountNum++) {
     const btcWallet = new HDSegwitBech32Wallet();
     btcWallet.setSecret(mnemonic);
     btcWallet.setDerivationPath(`m/84'/0'/${accountNum}'`); // BIP84
@@ -73,7 +78,9 @@ export async function saveBitcoinXpubs(storage: IStorage, mnemonic: string) {
 
 async function ensureBitcoinXpub(storage: IStorage, accountNumber: number): Promise<string> {
   const existing = await storage.getItem(STORAGE_KEY_BTC_XPUB + accountNumber);
-  if (existing) return existing;
+  // Accounts above the pre-derived range are only ever written here, so their stored xpub can outlive
+  // the seed it came from: use it only while it can't be re-derived.
+  if (existing && (accountNumber <= LAST_PREDERIVED_BTC_ACCOUNT || !masterSeed)) return existing;
   if (!masterSeed) throw new Error('No xpub for this account number');
   const btcWallet = new HDSegwitBech32Wallet();
   btcWallet.setSecret(masterSeed);
@@ -212,13 +219,18 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
       const serializedData = await storage.getItem(storageKey);
       if (serializedData) {
         const wallet = await WalletSerializer.deserialize(serializedData);
-        // Wallets persisted by older builds carry the class-default path (m/84'/0'/0') instead of the
-        // real account path; PSBT signing derives keys from this metadata, so pin it on every restore.
-        if (network === NETWORK_BITCOIN && wallet instanceof WatchOnlyWallet) {
-          wallet.setDerivationPath(`m/84'/0'/${accountNumber}'`);
+        // Persisted state can outlive its seed (a wallet created over leftover app storage). Such a wallet
+        // hands out addresses the current seed can't sign for, so don't reuse one built from another xpub.
+        const xpub = await ensureBitcoinXpub(storage, accountNumber).catch(() => undefined);
+        if (!xpub || wallet.getSecret() === xpub) {
+          // Wallets persisted by older builds carry the class-default path (m/84'/0'/0') instead of the
+          // real account path; PSBT signing derives keys from this metadata, so pin it on every restore.
+          if (network === NETWORK_BITCOIN && wallet instanceof WatchOnlyWallet) {
+            wallet.setDerivationPath(`m/84'/0'/${accountNumber}'`);
+          }
+          cachedWallets[network][accountNumber] = wallet;
+          return wallet;
         }
-        cachedWallets[network][accountNumber] = wallet;
-        return wallet;
       }
     } catch (e) {
       globalThis.handleError?.(e, 'wallet-utils.ts');
