@@ -3,6 +3,9 @@ name: Tests e2e iOS
 on:
   pull_request:
   workflow_dispatch:
+  # TEMP: remove before merge (lets the branch run without an open PR)
+  push:
+    branches: [ci/mobile-e2e-github-runners]
 
 permissions:
   contents: read
