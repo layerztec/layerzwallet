@@ -9,7 +9,7 @@ import { LegacyWallet } from '../class/wallets/legacy-wallet';
 import { SparkWallet } from '../class/wallets/spark-wallet';
 import { StacksWallet } from '../class/wallets/stacks-wallet';
 import { WatchOnlyWallet } from '../class/wallets/watch-only-wallet';
-import { IStorage, STORAGE_KEY_BTC_XPUB, getSerializedStorageKey } from '../types/IStorage';
+import { IStorage, STORAGE_KEY_BTC_XPUB, STORAGE_KEY_EVM_XPUB, getSerializedStorageKey } from '../types/IStorage';
 import {
   NETWORK_ALPEN_TESTNET,
   NETWORK_ARK,
@@ -54,6 +54,14 @@ export function setMasterSeed(seed: string) {
  */
 export function getMasterSeed() {
   return masterSeed;
+}
+
+/**
+ * True when the storage holds data of a wallet made from another mnemonic. That data has to be cleared before the given mnemonic is saved.
+ */
+export async function hasDataOfAnotherWallet(storage: IStorage, mnemonic: string): Promise<boolean> {
+  const storedXpub = await storage.getItem(STORAGE_KEY_EVM_XPUB);
+  return !!storedXpub && storedXpub !== EvmWallet.mnemonicToXpub(mnemonic);
 }
 
 /**
