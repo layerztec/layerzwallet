@@ -1,0 +1,218 @@
+name: Tests e2e iOS
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Fork PRs get no secrets, so neither the build keys nor the test wallet are available.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Xcode 26 is required: app.json uses an Icon Composer icon (assets/appicon.icon)
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      EXPO_PUBLIC_BREEZ_API_KEY: ${{ secrets.EXPO_PUBLIC_BREEZ_API_KEY }}
+      EXPO_PUBLIC_GARDEN_APP_ID: ${{ secrets.EXPO_PUBLIC_GARDEN_APP_ID }}
+      EXPO_PUBLIC_APTABASE_KEY: ${{ secrets.EXPO_PUBLIC_APTABASE_KEY }}
+      EXPO_PUBLIC_BUGSNAG_API_KEY: ${{ secrets.EXPO_PUBLIC_BUGSNAG_API_KEY }}
+      # mobile postinstall writes this into git_commit_hash.json (shown in Settings)
+      EAS_BUILD_GIT_COMMIT_HASH: ${{ github.event.pull_request.head.sha || github.sha }}
+      # on macOS the postinstall would also fetch the android zip, which this job never uses
+      BREEZ_ARTIFACTS: ios-artifacts.zip
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Specify node version
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Use npm 11 (lockfile tooling matches developers / EAS)
+        run: npm install -g npm@11.6.2
+
+      - name: Cache breez native artifacts
+        uses: actions/cache@v4
+        with:
+          path: mobile/.cache/breez-artifacts
+          key: ${{ runner.os }}-breez-${{ hashFiles('mobile/scripts/ensure-breez-artifacts.js') }}
+
+      - name: Install node_modules
+        working-directory: mobile
+        run: npm ci || npm ci
+
+      - name: Generate ios project
+        working-directory: mobile
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos
+          key: ${{ runner.os }}-pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Install CocoaPods dependencies
+        working-directory: mobile/ios
+        run: pod install || pod install
+
+      - name: Build iOS simulator app
+        working-directory: mobile/ios
+        env:
+          RCT_NO_LAUNCH_PACKAGER: '1'
+        run: |
+          set -eo pipefail
+          WORKSPACE=$(find . -maxdepth 1 -name '*.xcworkspace' | head -1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "workspace: $WORKSPACE, scheme: $SCHEME"
+          build() {
+            xcodebuild \
+              -workspace "$WORKSPACE" \
+              -scheme "$SCHEME" \
+              -configuration Release \
+              -sdk iphonesimulator \
+              -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath build \
+              build | xcbeautify --renderer github-actions
+          }
+          build || build
+
+      - name: Package simulator app
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          APP_DIR=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+          if [ -z "$APP_DIR" ]; then
+            echo "Simulator app not found"
+            find build -maxdepth 5 -name '*.app' || true
+            exit 1
+          fi
+          echo "packaging $APP_DIR"
+          tar -czf "$GITHUB_WORKSPACE/layerz-ios-app.tar.gz" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: layerz-ios-app
+          path: layerz-ios-app.tar.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 150
+    env:
+      MAESTRO_VERSION: 2.6.0
+      MAESTRO_CLI_NO_ANALYTICS: 1
+      # the XCTest driver is slow to come up on CI VMs
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+      # Maestro exposes MAESTRO_* env vars to the flows (restore / send-spark / send-token)
+      MAESTRO_TEST_MNEMONIC: ${{ secrets.MAESTRO_TEST_MNEMONIC }}
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Specify Java version
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Download simulator app
+        uses: actions/download-artifact@v4
+        with:
+          name: layerz-ios-app
+
+      - name: Boot simulator and install the app
+        run: |
+          set -euo pipefail
+          mkdir app && tar -xzf layerz-ios-app.tar.gz -C app
+          APP=$(find app -maxdepth 1 -name '*.app' | head -1)
+
+          # newest runtime first; prefer a plain iPhone, fall back to any iPhone
+          DEVICES=$(xcrun simctl list devices available -j | jq '[.devices | to_entries | map(select(.key | test("iOS"))) | sort_by(.key) | reverse | .[].value[] | select(.name | startswith("iPhone"))]')
+          UDID=$(echo "$DEVICES" | jq -r '(map(select(.name | test("^iPhone [0-9]+$"))) + .) | first | .udid // empty')
+          if [ -z "$UDID" ]; then
+            echo "ERROR: no iPhone simulator found"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "using simulator: $(echo "$DEVICES" | jq -r --arg u "$UDID" '.[] | select(.udid == $u) | .name') ($UDID)"
+
+          # a connected hardware keyboard keeps the soft keyboard from showing up, which breaks inputText
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+
+      - name: Run tests
+        run: ./mobile/scripts/run-e2e.sh ios
+
+      - name: Upload Maestro debug output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ios-artifacts
+          path: mobile/e2e-artifacts
+
+  appetize:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APPETIZE_API_KEY: ${{ secrets.APPETIZE_API_KEY }}
+      EXPO_EAS_BUILD_UPLOADED_ENDPOINT: ${{ secrets.EXPO_EAS_BUILD_UPLOADED_ENDPOINT }}
+      GIT_COMMIT_HASH: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Download simulator app
+        uses: actions/download-artifact@v4
+        with:
+          name: layerz-ios-app
+
+      - name: Upload app to Appetize
+        run: |
+          set -euo pipefail
+          if [ -z "${APPETIZE_API_KEY:-}" ]; then
+            echo "APPETIZE_API_KEY is not set" >&2
+            exit 1
+          fi
+          if [ -z "${EXPO_EAS_BUILD_UPLOADED_ENDPOINT:-}" ]; then
+            echo "EXPO_EAS_BUILD_UPLOADED_ENDPOINT is not set" >&2
+            exit 1
+          fi
+          mkdir app && tar -xzf layerz-ios-app.tar.gz -C app
+          APP=$(cd app && find . -maxdepth 1 -name '*.app' | head -1)
+          echo "Compressing $APP to zip..."
+          (cd app && zip -qr ../app.zip "$APP")
+          echo "Uploading app.zip to Appetize..."
+          APPETIZE_RESPONSE=$(curl -fSL -X POST https://api.appetize.io/v1/apps \
+            -H "X-API-KEY: $APPETIZE_API_KEY" \
+            -F "file=@app.zip" \
+            -F "platform=ios")
+          echo "Appetize response: $APPETIZE_RESPONSE"
+          APP_URL=$(echo "$APPETIZE_RESPONSE" | jq -r '.appURL')
+          echo "App URL: $APP_URL"
+          echo "posting data to webhook..."
+          jq -n --arg appURL "$APP_URL" --arg hash "$GIT_COMMIT_HASH" '{appURL: $appURL, git_commit_hash: $hash, platform: "ios"}' \
+            | curl -sS -d @- "$EXPO_EAS_BUILD_UPLOADED_ENDPOINT"
