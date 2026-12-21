@@ -46,6 +46,9 @@ app-example
 
 layerzwalletproject-*.json
 
+# maestro debug output from scripts/run-e2e.sh
+e2e-artifacts/
+
 LayerzWallet.app/
 build-*.tar.gz
 build-*.apk

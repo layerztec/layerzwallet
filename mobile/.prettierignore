@@ -1,6 +1,7 @@
 # Ignore artifacts:
 build
 coverage
+e2e-artifacts
 
 # dont change the order of imports
 entry.js
