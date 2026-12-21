@@ -25,7 +25,7 @@ import {
 } from '@arkade-os/sdk';
 import { ExpoIndexerProvider, ExpoOperatorProvider } from '@arkade-os/sdk/adapters/expo';
 import ecc from '@bitcoinerlab/secp256k1';
-import { createSwapClient, btcOn, REGISTRY_URL, type DiscoveryConfig, type SwapClient } from '@arkade-os/swap';
+import { createSwapClient, btcOn, REGISTRY_URL, type DiscoveryConfig, type PayResult, type SwapClient } from '@arkade-os/swap';
 import { MutationQueue, NamespacedStorage } from './arkade-storage';
 import { LayerzAssetSwapRepository, LayerzContractRepository, LayerzWalletRepository, LnurlInvoiceStore, normalizeBolt11 } from './arkade-repositories';
 import {
@@ -508,7 +508,7 @@ export class ArkWallet extends AbstractHDElectrumWallet implements InterfaceLigh
     if (previous) throw new Error(`This invoice already has a payment in progress (${previous.swapId}). Wait for its outcome instead of paying again.`);
 
     const maxFee = maxFeeSats(checked.sats, maxFeePercentage);
-    let swap: Awaited<ReturnType<SwapClient['accept']>>;
+    let swap: Extract<PayResult, { kind: 'swap' }>['swap'];
     try {
       const result = await client.pay(checked.invoice, { maxFee: { amount: maxFee, asset: btcOn('arkade', network) } });
       if (result.kind !== 'swap') throw new Error('Internal error: a Lightning invoice was paid without a swap');
