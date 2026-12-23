@@ -4,37 +4,37 @@ import { ArkTransaction, TxType } from '@arkade-os/sdk';
 import type { ExtendedVirtualCoin } from '@arkade-os/sdk';
 
 import { ArkWallet } from '../../class/wallets/ark-wallet';
-import { deserializeVtxo, parseStoredVtxoList, serializeVtxo, stringifyVtxoList } from '../../class/wallets/ark-wallet-storage';
+import { deserializeUtxo, deserializeVtxo, parseStoredVtxoList, serializeUtxo, serializeVtxo, stringifyVtxoList } from '../../class/wallets/arkade-storage';
 import { IStorage } from '../../types/IStorage';
 import { NETWORK_ARK } from '../../types/networks';
 import { DeepPartial } from '../../class/wallets/types';
 
-const minimalTapLeaf = (): ExtendedVirtualCoin['forfeitTapLeafScript'] => {
+const minimalTapLeaf = (): ExtendedVirtualCoin['proofTapLeafScript'] => {
   const internalKey = new Uint8Array(32).fill(9);
   const cb = { version: 192, internalKey, merklePath: [] as Uint8Array[] };
   const script = new Uint8Array([0x51, 0x20, ...internalKey]);
   return [cb, script];
 };
 
+/** SDK 0.5 shape: flat fields, proof leaf, expiresAt as a Date. */
 const minimalVtxo = (overrides: Partial<ExtendedVirtualCoin> = {}): ExtendedVirtualCoin =>
   ({
     txid: 'a'.repeat(64),
     vout: 0,
     value: 2100,
     createdAt: new Date(1756199879000),
+    expiresAt: new Date(1756199879000 + 86_400_000),
+    expiresAtHeight: 900_000,
     tapTree: new Uint8Array([1, 2, 3, 255]),
     forfeitTapLeafScript: minimalTapLeaf(),
-    intentTapLeafScript: minimalTapLeaf(),
+    proofTapLeafScript: minimalTapLeaf(),
     script: '5120' + '00'.repeat(32),
     status: { confirmed: true, block_time: 1756199879 },
-    virtualStatus: { state: 'preconfirmed', commitmentTxIds: [] },
     isSpent: false,
     isUnrolled: false,
-    isRecoverable: false,
     isSwept: false,
     isPreconfirmed: true,
-    isPending: false,
-    isLeaf: false,
+    commitmentTxIds: ['c'.repeat(64)],
     settledBy: undefined,
     arkTxId: undefined,
     assets: [{ assetId: 'token-1', amount: 12345678901234567890n }],
@@ -48,47 +48,53 @@ test('ark vtxo storage round-trips SDK-shaped fields', () => {
 
   assert.ok(restored.createdAt instanceof Date);
   assert.strictEqual(restored.createdAt.getTime(), 1756199879000);
+  assert.ok(restored.expiresAt instanceof Date);
+  assert.strictEqual(restored.expiresAt.getTime(), vtxo.expiresAt!.getTime());
+  assert.strictEqual(restored.expiresAtHeight, 900_000);
+  assert.strictEqual(restored.isSwept, false);
+  assert.strictEqual(restored.isPreconfirmed, true);
+  assert.strictEqual(restored.isUnrolled, false);
+  assert.deepEqual(restored.commitmentTxIds, ['c'.repeat(64)]);
   assert.ok(restored.tapTree instanceof Uint8Array);
   assert.deepEqual(Array.from(restored.tapTree), [1, 2, 3, 255]);
   assert.ok(Array.isArray(restored.forfeitTapLeafScript));
-  assert.ok(restored.forfeitTapLeafScript[1] instanceof Uint8Array);
+  assert.ok(Array.isArray(restored.proofTapLeafScript));
+  assert.ok(restored.proofTapLeafScript[1] instanceof Uint8Array);
   assert.strictEqual(typeof restored.assets?.[0].amount, 'bigint');
   assert.strictEqual(restored.assets?.[0].amount, 12345678901234567890n);
 });
 
-test('ark vtxo storage parses legacy plain-JSON cache rows', () => {
-  const tapLeaf = minimalTapLeaf();
-  const legacyRow = {
-    ...minimalVtxo({ assets: undefined }),
-    createdAt: '2026-03-15T22:46:00.000Z',
-    tapTree: Object.fromEntries([...minimalVtxo().tapTree.entries()]),
-    forfeitTapLeafScript: [
-      {
-        version: tapLeaf[0].version,
-        internalKey: Object.fromEntries([...tapLeaf[0].internalKey.entries()]),
-        merklePath: tapLeaf[0].merklePath.map((p) => Object.fromEntries([...p.entries()])),
-      },
-      Object.fromEntries([...tapLeaf[1].entries()]),
-    ],
-    intentTapLeafScript: [
-      {
-        version: tapLeaf[0].version,
-        internalKey: Object.fromEntries([...tapLeaf[0].internalKey.entries()]),
-        merklePath: tapLeaf[0].merklePath.map((p) => Object.fromEntries([...p.entries()])),
-      },
-      Object.fromEntries([...tapLeaf[1].entries()]),
-    ],
+test('a 0.4 row left by a failed upgrade wipe is skipped, not read', () => {
+  // 0.4 named the proof leaf intentTapLeafScript; the upgrade wipes such rows and the next sync brings the coin back
+  const stored = serializeVtxo(minimalVtxo({ assets: undefined }));
+  const legacy: Record<string, unknown> = {
+    ...(stored as unknown as Record<string, unknown>),
+    intentTapLeafScript: stored.proofTapLeafScript,
+    virtualStatus: { state: 'settled', commitmentTxIds: [] },
   };
+  delete legacy.proofTapLeafScript;
 
-  const parsed = parseStoredVtxoList(JSON.stringify([legacyRow]));
+  const parsed = parseStoredVtxoList(JSON.stringify([legacy, stored]));
   assert.strictEqual(parsed.length, 1);
-  assert.ok(parsed[0].createdAt instanceof Date);
-  assert.strictEqual(typeof parsed[0].createdAt.getTime(), 'number');
-  assert.ok(!Number.isNaN(parsed[0].createdAt.getTime()));
-  assert.ok(parsed[0].tapTree instanceof Uint8Array);
+  assert.ok(parsed[0].proofTapLeafScript[1] instanceof Uint8Array);
 });
 
-test('ark vtxo storage drops rows that cannot be coerced', () => {
+test('a coin without a proof leaf is refused, not stored with its forfeit leaf', () => {
+  const coin = minimalVtxo({ assets: undefined, proofTapLeafScript: undefined });
+  assert.throws(() => serializeVtxo(coin), /has no proof leaf/);
+  assert.throws(() => serializeUtxo(coin), /has no proof leaf/);
+  assert.throws(() => stringifyVtxoList([coin]), /has no proof leaf/);
+});
+
+test('a coin that sets intentTapLeafScript is stored with that leaf, as the SDK signs with it', () => {
+  const intent = minimalTapLeaf();
+  intent[1] = new Uint8Array([0x52]);
+  const coin = minimalVtxo({ assets: undefined, intentTapLeafScript: intent });
+  assert.deepEqual(Array.from(deserializeVtxo(serializeVtxo(coin)).proofTapLeafScript[1]), [0x52]);
+  assert.deepEqual(Array.from(deserializeUtxo(serializeUtxo(coin)).proofTapLeafScript[1]), [0x52]);
+});
+
+test('ark vtxo storage drops corrupt rows', () => {
   const parsed = parseStoredVtxoList(JSON.stringify([{ txid: 'bad', vout: 0, value: 1 }]));
   assert.deepEqual(parsed, []);
 });
@@ -100,7 +106,11 @@ test('persisted vtxo list uses SDK hex encoding', () => {
   assert.strictEqual(typeof raw.tapTree, 'string');
   assert.strictEqual(typeof raw.forfeitTapLeafScript.cb, 'string');
   assert.strictEqual(typeof raw.forfeitTapLeafScript.s, 'string');
+  assert.strictEqual(typeof raw.proofTapLeafScript.cb, 'string');
+  assert.strictEqual(typeof raw.proofTapLeafScript.s, 'string');
   assert.strictEqual(typeof raw.createdAt, 'number');
+  assert.strictEqual(typeof raw.expiresAt, 'number');
+  assert.ok(!('intentTapLeafScript' in raw));
 
   const loaded = parseStoredVtxoList(stringifyVtxoList([vtxo]));
   assert.strictEqual(loaded.length, 1);
@@ -118,6 +128,12 @@ const storageMock: IStorage = {
   },
 };
 
+test('the Ark balance is available + recoverable (decision 6)', async () => {
+  const w = new ArkWallet();
+  (w as any)._wallet = { getBalance: vi.fn().mockResolvedValue({ available: 40, recoverable: 2, assets: [] }) };
+  assert.strictEqual(await w.getOffchainBalance(), 42);
+});
+
 test('ark mainnet can getCommonTransactions', async (context) => {
   if (!process.env.TEST_MNEMONIC) {
     console.warn('TEST_MNEMONIC not set, skipping');
@@ -127,8 +143,7 @@ test('ark mainnet can getCommonTransactions', async (context) => {
 
   const w = new ArkWallet();
   w.setSecret(process.env.TEST_MNEMONIC);
-  w.setArkServerUrl('https://arkade.computer');
-  w.setBoltzApiUrl('https://api.ark.boltz.exchange');
+  w.setArkadeNetwork(NETWORK_ARK);
   await w.init(storageMock);
 
   const transfers: DeepPartial<ArkTransaction>[] = [

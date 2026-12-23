@@ -94,7 +94,7 @@ export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
   },
   [NETWORK_ARK_MUTINYNET]: {
     chainId: -1,
-    displayName: 'ARK Mutinynet',
+    displayName: 'Arkade Mutinynet',
     ticker: 'BTC',
     rpcUrl: '',
     explorerUrl: '',
@@ -106,7 +106,7 @@ export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
   },
   [NETWORK_ARK]: {
     chainId: -1,
-    displayName: 'ARK',
+    displayName: 'Arkade',
     ticker: 'BTC',
     rpcUrl: '',
     explorerUrl: '',

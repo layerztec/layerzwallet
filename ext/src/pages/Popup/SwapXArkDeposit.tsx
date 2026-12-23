@@ -56,7 +56,7 @@ export default function SwapXArkDeposit() {
   return (
     <div>
       <div style={{ marginBottom: '20px' }}>
-        <h2>{to === NETWORK_SPARK ? 'Spark' : 'Ark'} Swap</h2>
+        <h2>{to === NETWORK_SPARK ? 'Spark' : 'Arkade'} Swap</h2>
       </div>
 
       {isLoading && (

@@ -228,10 +228,10 @@ const SendLightning: React.FC = () => {
       <div style={{ textAlign: 'center', padding: '20px' }}>
         <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
         <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
-          <ThemedText type="headline">Sent!</ThemedText>
+          <ThemedText type="headline">Payment on its way</ThemedText>
         </h2>
         <p style={{ color: '#666', marginBottom: '20px' }}>
-          <ThemedText>{amountToSend ? formatBalance(amountToSend, 8, 8) : ''} sats have been sent</ThemedText>
+          <ThemedText>{amountToSend ? formatBalance(amountToSend, 8, 8) : ''} sats are on their way</ThemedText>
         </p>
         <WideButton onClick={() => navigate('/')}>
           <ThemedText>Back to Wallet</ThemedText>

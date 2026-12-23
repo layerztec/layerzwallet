@@ -223,7 +223,7 @@ const Home: React.FC = () => {
               onClick: handleSendLightningOnSpark,
             },
             {
-              label: 'Send via Ark',
+              label: 'Send via Arkade',
               onClick: handleSendLightningOnArk,
             },
             { label: 'Cancel', onClick: () => {} },
@@ -272,7 +272,7 @@ const Home: React.FC = () => {
               onClick: handleReceiveLightningOnSpark,
             },
             {
-              label: 'Receive on Ark',
+              label: 'Receive via Arkade',
               onClick: handleReceiveLightningOnArk,
             },
             { label: 'Cancel', onClick: () => {} },

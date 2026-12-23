@@ -149,7 +149,7 @@ export default function ReceiveOnLightningAddressScreen() {
 
   const lightningReceiveActions = [
     { children: <Action testID="ReceiveOnSparkButton" network={NETWORK_SPARK} text="Receive on Spark" />, onClick: handleReceiveOnSpark },
-    { children: <Action network={NETWORK_ARK} text="Receive on Ark" />, onClick: handleReceiveOnArk },
+    { children: <Action network={NETWORK_ARK} text="Receive via Arkade" />, onClick: handleReceiveOnArk },
     { children: <Action text="Cancel" />, onClick: () => {} },
   ];
 

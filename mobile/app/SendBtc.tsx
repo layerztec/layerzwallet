@@ -224,9 +224,9 @@ const SendBtc: React.FC = () => {
               <ThemedText style={styles.successMessage}>Transaction Sent!</ThemedText>
               {xArkSwapTo ? (
                 <ThemedText style={styles.successSubMessage}>
-                  {xArkSwapTo === NETWORK_SPARK ? 'Spark swap ' : 'Ark swap '}
-                  initiated! Wait for {xArkSwapTo === NETWORK_SPARK ? '3 confirmations' : '1 confirmation'}, then you will be able to claim the funds on the
-                  {xArkSwapTo === NETWORK_SPARK ? ' Spark' : ' Ark'} network.
+                  {xArkSwapTo === NETWORK_SPARK
+                    ? 'Spark swap initiated! Wait for 3 confirmations, then you will be able to claim the funds on the Spark network.'
+                    : 'Arkade swap initiated! Wait for 1 confirmation, then you will be able to claim the funds inside Arkade.'}
                 </ThemedText>
               ) : (
                 <ThemedText style={styles.successSubMessage}>Your {getTickerByNetwork(network)} are on their way</ThemedText>

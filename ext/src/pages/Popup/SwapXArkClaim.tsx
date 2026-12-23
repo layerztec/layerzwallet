@@ -88,7 +88,7 @@ const SwapXArkClaim: React.FC = () => {
       if (wallet.current instanceof SparkWallet) {
         await wallet.current.refundDeposit(swap.id, destinationAddress);
       } else if (wallet.current instanceof ArkWallet) {
-        throw new Error('Refund not supported for Ark');
+        throw new Error('Refund not supported for Arkade');
       }
       setRefundSuccess(true);
     } catch (error: any) {
@@ -112,12 +112,12 @@ const SwapXArkClaim: React.FC = () => {
         <div style={{ padding: '20px', backgroundColor: '#e6f7e6', borderRadius: '8px', marginBottom: '20px' }}>
           {quote && wallet.current instanceof SparkWallet && (
             <div>
-              <strong>{formatBalance(quote.creditAmountSats.toString(), decimals)} BTC</strong> has been added to your {swap.network === NETWORK_SPARK ? 'Spark' : 'Ark'} balance
+              <strong>{formatBalance(quote.creditAmountSats.toString(), decimals)} BTC</strong> has been added to your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance
             </div>
           )}
           {wallet.current instanceof ArkWallet && (
             <div>
-              <strong>{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</strong> has been added to your Ark balance
+              <strong>{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</strong> has been added to your Arkade balance
             </div>
           )}
         </div>
@@ -142,7 +142,7 @@ const SwapXArkClaim: React.FC = () => {
   return (
     <div>
       <div style={{ marginBottom: '20px' }}>
-        <h2>{swap.network === NETWORK_SPARK ? 'Spark' : 'Ark'} Swap Claim</h2>
+        <h2>{swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} Swap Claim</h2>
       </div>
 
       {isLoading && (
@@ -240,7 +240,7 @@ const SwapXArkClaim: React.FC = () => {
                 }}
               >
                 <span style={{ color: '#666', fontSize: '14px' }}>Destination:</span>
-                <span style={{ fontSize: '14px', fontWeight: '500' }}>{swap.network === NETWORK_SPARK ? 'Spark' : 'Ark'} Balance</span>
+                <span style={{ fontSize: '14px', fontWeight: '500' }}>{swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} Balance</span>
               </div>
             </div>
           </div>
@@ -256,7 +256,7 @@ const SwapXArkClaim: React.FC = () => {
             }}
           >
             <div style={{ fontSize: '14px', color: '#1976d2', lineHeight: '1.4' }}>
-              You can claim this swap to receive Bitcoin on your {swap.network === NETWORK_SPARK ? 'Spark' : 'Ark'} balance, or refund it to get your sats back to your Bitcoin wallet.
+              You can claim this swap to receive Bitcoin on your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance, or refund it to get your sats back to your Bitcoin wallet.
             </div>
           </div>
 

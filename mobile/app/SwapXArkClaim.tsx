@@ -199,11 +199,11 @@ const SwapXArkClaim = () => {
 
                     <View style={styles.detailRow}>
                       <ThemedText style={styles.detailLabel}>Destination:</ThemedText>
-                      <ThemedText style={styles.detailValue}>{swap.network === NETWORK_SPARK ? 'Spark Balance' : 'Ark Balance'}</ThemedText>
+                      <ThemedText style={styles.detailValue}>{swap.network === NETWORK_SPARK ? 'Spark Balance' : 'Arkade Balance'}</ThemedText>
                     </View>
                   </View>
                   <ThemedText style={styles.infoText}>
-                    You can claim this swap to receive Bitcoin on your {swap.network === NETWORK_SPARK ? 'Spark' : 'Ark'} balance, or refund it to get your sats back to your Bitcoin wallet.
+                    You can claim this swap to receive Bitcoin on your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance, or refund it to get your sats back to your Bitcoin wallet.
                   </ThemedText>
                 </View>
 

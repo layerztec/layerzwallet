@@ -527,7 +527,7 @@ const PosMerchant: React.FC = () => {
           {success ? (
             <View style={styles.centered}>
               <Ionicons name="checkmark-circle" size={80} color="#4CAF50" />
-              <ThemedText style={styles.centeredText}>Payment sent!</ThemedText>
+              <ThemedText style={styles.centeredText}>Payment on its way</ThemedText>
               <Pressable style={styles.secondaryButton} onPress={() => router.back()}>
                 <ThemedText style={[styles.secondaryButtonText, { paddingLeft: 10, paddingRight: 10 }]}>Done</ThemedText>
               </Pressable>
