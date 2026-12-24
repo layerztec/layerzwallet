@@ -78,15 +78,16 @@ TBD
 
 ## e2e (mobile)
 
-We are using Maestro since it's the only recommended option for Expo EAS. Test flows are located in `mobile/.maestro/`.
+We are using Maestro. Test flows are located in `mobile/.maestro/`.
 
-On pull requests, Android and iOS Maestro E2E workflows run only after you add the GitHub label **`run-mobile-e2e`**. New commits do not re-trigger E2E until you remove and re-apply the label (or run `eas workflow:run` manually from `mobile/`).
-We are also relying on Expo EAS for builds, so a generic workflow to run e2e tests on USB-connected Android device would be:
+On every pull request the app is built and tested on free GitHub-hosted runners: `.github/workflows/e2e-android.yml` (release apk on an Android emulator) and `.github/workflows/e2e-ios.yml` (Release simulator build on an iOS simulator). Both can also be started manually (`workflow_dispatch`). Each workflow builds once, then a single job runs the flows one after another via `mobile/scripts/run-e2e.sh` (up to 5 attempts per flow); Maestro logs and screenshots (plus logcat on Android) of failed attempts are uploaded as an artifact, except for the flows that type the test mnemonic (restore, send-spark, send-token): the artifacts are public and that debug output contains the seed, so for those only the job log is available. Pull requests from forks are skipped, as they have no access to the secrets.
 
-- get a list of builds from EAS: `eas build:list` (optionally trigger the build manually first: `eas build --platform android --profile preview --message="debug smth" --no-wait`)
-- Note the `Artifacts` field, and download the one you need: `wget https://expo.dev/artifacts/eas/example.apk`
-- make sure Android device is connected and in dev mode, then install the apk: `adb install example.apk`
-- run the tests `npm run e2e` (from `mobile/` dir)
+To run the same thing locally:
+
+- build and install the app on a booted emulator / simulator / USB-connected Android device, for example
+  - Android: `npx expo prebuild --platform android && (cd android && ./gradlew assembleRelease) && adb install -r android/app/build/outputs/apk/release/app-release.apk` (or grab `layerz-android-apk` from a CI run)
+  - iOS: `eas build --platform ios --profile simulator --local`, then `xcrun simctl install booted LayerzWallet.app`
+- run the tests from `mobile/`: `TEST_MNEMONIC="..." ./scripts/run-e2e.sh android` (or `ios`; `MAESTRO_TEST_MNEMONIC` works too); pass flow names to run only some of them, e.g. `./scripts/run-e2e.sh ios home swap`
 
 
 ## Build
