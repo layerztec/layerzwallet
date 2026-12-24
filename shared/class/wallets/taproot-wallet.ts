@@ -10,6 +10,7 @@ import ecc from '@bitcoinerlab/secp256k1';
 import { hexToUint8Array } from '../../modules/uint8array-extras';
 import { SegwitBech32Wallet } from './segwit-bech32-wallet';
 import { CreateTransactionResult, CreateTransactionUtxo } from './types';
+import { errorMessage } from '../../utils/errorMessage';
 
 const ECPair = ECPairFactory(ecc);
 
@@ -18,7 +19,6 @@ export class TaprootWallet extends SegwitBech32Wallet {
   static readonly typeReadable = 'Taproot (P2TR)';
   // @ts-ignore: override
   public readonly type = TaprootWallet.type;
-  // @ts-ignore: override
   public readonly typeReadable = TaprootWallet.typeReadable;
   public readonly segwitType = 'p2tr';
 
@@ -38,10 +38,6 @@ export class TaprootWallet extends SegwitBech32Wallet {
   }
 
   allowSend() {
-    return true;
-  }
-
-  allowSendMax() {
     return true;
   }
 
@@ -66,8 +62,8 @@ export class TaprootWallet extends SegwitBech32Wallet {
       address = bitcoin.payments.p2tr({
         internalPubkey: xOnlyPubkey,
       }).address;
-    } catch (err: any) {
-      console.log(err.message);
+    } catch (err) {
+      console.log(errorMessage(err));
       return false;
     }
     this._address = address ?? false;
