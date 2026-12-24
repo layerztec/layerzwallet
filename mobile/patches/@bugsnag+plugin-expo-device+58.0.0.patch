@@ -1,0 +1,13 @@
+diff --git a/node_modules/@bugsnag/plugin-expo-device/device.js b/node_modules/@bugsnag/plugin-expo-device/device.js
+index 3257e8d..65f266c 100644
+--- a/node_modules/@bugsnag/plugin-expo-device/device.js
++++ b/node_modules/@bugsnag/plugin-expo-device/device.js
+@@ -31,6 +31,8 @@ module.exports = {
+         requireAuthentication: false,
+         keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY
+       }
++      // Android: keep this id under its own KeyStore key, so that this get-or-create can never replace the key that protects the wallet seed
++      if (Platform.OS === 'android') storeOptions.keychainService = 'bugsnag'
+ 
+       try {
+         deviceId = SecureStore.getItem(DEVICE_ID_KEY, storeOptions)
