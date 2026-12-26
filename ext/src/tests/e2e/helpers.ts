@@ -115,8 +115,11 @@ export const helperOpenRgbTestnet = async (page: Page, extensionId: string) => {
   await helperRgbUploadSettled(page);
 };
 
-/** `showTestnets`: turn test networks on before the import, so that the import itself opens the RGB wallet. */
-export const helperImportWallet = async (page: Page, extensionId: string, seed?: string, options: { showTestnets?: boolean } = {}) => {
+/**
+ * `showTestnets`: turn test networks on before the import, so that the import itself opens the RGB wallet.
+ * `untilRgbCheck`: stop once the password is set, on the screen that checks the RGB backup.
+ */
+export const helperImportWallet = async (page: Page, extensionId: string, seed?: string, options: { showTestnets?: boolean; untilRgbCheck?: boolean } = {}) => {
   // importing wallet
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   if (options.showTestnets) {
@@ -134,6 +137,7 @@ export const helperImportWallet = async (page: Page, extensionId: string, seed?:
   await assertOnboardingChoosePassword(page);
   await fillOnboardingChoosePassword(page);
   await page.getByRole('button', { name: 'Set password' }).click();
+  if (options.untilRgbCheck) return;
 
   // With test networks on, a seed whose RGB wallet already has a cloud backup
   // (any seed these tests have used before) stops on a notice about it on the way.

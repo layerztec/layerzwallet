@@ -119,6 +119,33 @@ export function rgbBackupImportErrorText(error: unknown): string {
   return text || 'Unknown error.';
 }
 
+const RGB_BACKUP_SERVER_UNREACHABLE_TEXT = 'The RGB backup server cannot be reached right now. Check the connection and try again.';
+const RGB_STILL_OPENING_TEXT = 'The RGB wallet is still opening. Try again in a moment.';
+
+/**
+ * The cloud backup server did not answer an operation: the wallet's own error for it, the mobile engine's code and
+ * text ("VSS server unreachable: VSS request failed"), or the web engine's text for a request that got no answer
+ * ("Backup store error: HTTP error: TypeError: Failed to fetch"). Narrower than `classifyBackupError`, which reads
+ * any failed connection as the backup server's: that holds for an upload, not for an operation that also talks to
+ * the indexer and to a proxy. Only the error itself is read, not its cause: a payment that went out and whose upload
+ * then failed carries this error as its cause, and is not this.
+ */
+export function isRgbBackupServerUnreachable(error: unknown): boolean {
+  if (error instanceof RgbBackupServerUnreachableError) return true;
+  if ((error as { code?: unknown } | undefined)?.code === 'VSS_NETWORK') return true;
+  return /^(VSS server unreachable|Backup store error: HTTP error: .*Failed to fetch)/.test(errorMessage(error));
+}
+
+/**
+ * A backup retry that failed, in words for the user, from what the ledger kept of the failure. The engines describe
+ * a server that cannot be reached in their own terms ("VSS server unreachable: VSS request failed", "Backup store
+ * error: HTTP error: TypeError: Failed to fetch").
+ */
+export function rgbBackupErrorText(lastError: { kind: RgbBackupErrorKind; message: string } | null | undefined): string {
+  if (lastError?.kind === 'network') return RGB_BACKUP_SERVER_UNREACHABLE_TEXT;
+  return lastError?.message || 'Unknown error. Try again in a moment, or check your network.';
+}
+
 /**
  * A failed operation in words for the user. The engine's own text is passed
  * on, except where it is not fit to show: when the web engine cannot reach
@@ -126,6 +153,9 @@ export function rgbBackupImportErrorText(error: unknown): string {
  */
 export function rgbErrorText(error: unknown, fallback: string): string {
   if (isIndexerUnreachable(error)) return 'The wallet cannot reach the bitcoin network right now. Check the connection.';
+  if (isRgbBackupServerUnreachable(error)) return RGB_BACKUP_SERVER_UNREACHABLE_TEXT;
+  // A caller that gave up waiting for another one to open the wallet (`lazyInitWallet`), as in `rgbOpenErrorText`.
+  if (/waiting for \S+ lock/i.test(errorMessage(error))) return RGB_STILL_OPENING_TEXT;
   // An asset send starts by asking the proxy servers of the request; the engine calls none of them answering "invalid".
   if (hasEngineCode(error, 'InvalidTransportEndpoints') || /transport endpoints/i.test(errorMessage(error))) {
     return 'The transfer could not be handed over: the RGB proxy server named in this request does not answer. Check the connection, or ask the receiver for a new request.';
@@ -148,7 +178,7 @@ export function rgbOpenErrorText(error: unknown): string {
   // caller that gave up waiting for another one to open the wallet
   // (`lazyInitWallet`). In the extension that is a second page, until the
   // engine's own refusal (further down) replaces it.
-  if (/waiting for \S+ lock/i.test(errorMessage(error))) return 'The RGB wallet is still opening. Try again in a moment.';
+  if (/waiting for \S+ lock/i.test(errorMessage(error))) return RGB_STILL_OPENING_TEXT;
   // The wallet's own `RgbBackupServerUnreachableError` reads as a network failure too.
   if (classifyBackupError(error) === 'network') {
     return 'The RGB backup server cannot be reached. The wallet stays closed until it answers, so that an empty one does not take the place of your backup. Check the connection.';

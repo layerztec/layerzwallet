@@ -10,6 +10,7 @@ import {
   RgbWallet,
   RgbWalletBusyError,
   isInsufficientAllocationSlots,
+  rgbBackupErrorText,
   rgbBackupImportErrorText,
   rgbErrorText,
   rgbOpenErrorText,
@@ -2273,6 +2274,25 @@ describe('RgbWallet', () => {
       });
     });
 
+    const NO_BACKUP_SERVER = 'The RGB backup server cannot be reached right now. Check the connection and try again.';
+
+    describe('a backup retry that failed, in words for the user', () => {
+      // As kept in the ledger on iOS and in the extension with the backup server away.
+      it('does not show what the engines answer when the backup server cannot be reached', () => {
+        expect(rgbBackupErrorText({ kind: 'network', message: 'VSS server unreachable: VSS request failed' })).toBe(NO_BACKUP_SERVER);
+        expect(rgbBackupErrorText({ kind: 'network', message: 'Backup store error: HTTP error: TypeError: Failed to fetch' })).toBe(NO_BACKUP_SERVER);
+        // By the kind the ledger kept, whatever the wording: for an upload, a failed connection is the backup server's.
+        expect(rgbBackupErrorText({ kind: 'network', message: 'The request timed out' })).toBe(NO_BACKUP_SERVER);
+      });
+
+      it('passes on any other reason, and falls back when there is none', () => {
+        expect(rgbBackupErrorText({ kind: 'auth', message: 'The server refused the signature' })).toBe('The server refused the signature');
+        expect(rgbBackupErrorText({ kind: 'unknown', message: '' })).toBe('Unknown error. Try again in a moment, or check your network.');
+        expect(rgbBackupErrorText(null)).toBe('Unknown error. Try again in a moment, or check your network.');
+        expect(rgbBackupErrorText(undefined)).toBe('Unknown error. Try again in a moment, or check your network.');
+      });
+    });
+
     describe('a failed operation, in words for the user', () => {
       const UNREACHABLE = 'The wallet cannot reach the bitcoin network right now. Check the connection.';
 
@@ -2313,6 +2333,36 @@ describe('RgbWallet', () => {
         expect(rgbErrorText(new Error('Invalid transport endpoints: no valid transport endpoints'), 'Send failed')).toBe(NO_PROXY);
         const bridged = Object.assign(new Error('RGB Lib operation failed'), { code: 'NATIVE_ERROR', cause: { code: 'RGB_LIB_InvalidTransportEndpoints' } });
         expect(rgbErrorText(bridged, 'Send failed')).toBe(NO_PROXY);
+      });
+
+      // Seen on iOS with the backup server away: the red line of Receive on a wallet that could not open read
+      // "VSS server unreachable: VSS request failed".
+      it('does not show what the engines answer when the backup server cannot be reached', () => {
+        expect(rgbErrorText(new Error('VSS server unreachable: VSS request failed'), 'Could not create a payment request')).toBe(NO_BACKUP_SERVER);
+        expect(rgbErrorText(new Error('VSS server unreachable: VSS request timed out'), 'Could not create a payment request')).toBe(NO_BACKUP_SERVER);
+        // The wallet's own error for it.
+        expect(rgbErrorText(new RgbBackupServerUnreachableError('no answer to the probe'), 'Could not create a payment request')).toBe(NO_BACKUP_SERVER);
+        expect(rgbErrorText(Object.assign(new Error('request failed'), { code: 'VSS_NETWORK' }), 'Send failed')).toBe(NO_BACKUP_SERVER);
+        // The web engine, as the extension's Receive showed it on a wallet that could not open.
+        expect(rgbErrorText(new Error('Backup store error: HTTP error: TypeError: Failed to fetch'), 'Could not create a payment request')).toBe(NO_BACKUP_SERVER);
+      });
+
+      it('says that of the backup server only: another failed connection is passed on as it is', () => {
+        expect(rgbErrorText(new Error('connection refused by the peer'), 'Send failed')).toBe('connection refused by the peer');
+        // How any request that got no answer reads in Chrome: only the backup store's own is the backup server's.
+        expect(rgbErrorText(new TypeError('Failed to fetch'), 'Send failed')).toBe('Failed to fetch');
+        // A payment that went out and whose upload then failed has the server's failure as its cause, and its own text.
+        const sent = Object.assign(new Error('Backup failed after broadcast: VSS server unreachable: VSS request failed'), {
+          cause: Object.assign(new Error('VSS server unreachable: VSS request failed'), { code: 'VSS_NETWORK' }),
+        });
+        expect(rgbErrorText(sent, 'Send failed')).toBe(sent.message);
+        // An answer of the backup server is not a server that cannot be reached.
+        expect(rgbErrorText(new Error('Backup store error: HTTP error: status 500'), 'Send failed')).toBe('Backup store error: HTTP error: status 500');
+      });
+
+      // The red line of Receive when the wallet is being opened by another caller that does not come back in time.
+      it('does not show the name of the lock a caller gave up waiting for', () => {
+        expect(rgbErrorText(new Error('Timeout while waiting for rgb_testnet[0] lock'), 'Could not create a payment request')).toBe('The RGB wallet is still opening. Try again in a moment.');
       });
 
       it('passes on any other reason, and falls back when there is none', () => {

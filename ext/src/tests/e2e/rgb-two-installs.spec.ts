@@ -1,3 +1,5 @@
+import { RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
+
 import { expect, test } from './fixtures';
 import { helperImportWallet, helperSelectRgbTestnet } from './helpers';
 import { RGB_E2E_TWO_INSTALLS_SEED } from './rgb-e2e-seeds';
@@ -10,7 +12,7 @@ import { RGB_E2E_TWO_INSTALLS_SEED } from './rgb-e2e-seeds';
 // The second install is this same browser with the engine's IndexedDB records
 // set aside: it restores from the cloud, uploads, and the first install's
 // records are put back.
-test('an rgb wallet changed by another install stops here and restores from the cloud', async ({ page, extensionId }) => {
+test('an rgb wallet changed by another install stops here and restores from the cloud', async ({ page, extensionId, context }) => {
   test.setTimeout(300_000);
   // Test networks on before the import: the import then opens the RGB wallet,
   // and says so when it took the wallet from its cloud copy.
@@ -96,6 +98,17 @@ test('an rgb wallet changed by another install stops here and restores from the 
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   await page.reload();
   await expect(banner).toContainText('RGB is paused in this browser', { timeout: 120_000 });
+
+  // With the backup server away the restore fails in words, and the wallet stays paused.
+  const backupServer = `${new URL(RGB_TESTNET_VSS_URL).origin}/**`;
+  await context.route(backupServer, (route) => route.abort());
+  page.once('dialog', (dialog) => dialog.accept());
+  await banner.click();
+  await expect(banner).toContainText('Restore failed: The RGB backup server cannot be reached right now. Check the connection and try again.', { timeout: 60_000 });
+  await expect(page.locator('body')).not.toContainText(/Backup store error|Failed to fetch/);
+  await expect(banner).toContainText('RGB is paused in this browser');
+  await context.unroute(backupServer);
+
   page.once('dialog', (dialog) => dialog.accept());
   await banner.click();
   // Gone once the cloud copy is taken and this install's own upload is through.

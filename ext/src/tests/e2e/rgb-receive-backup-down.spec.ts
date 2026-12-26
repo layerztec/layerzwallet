@@ -47,6 +47,11 @@ test('a receive request made while the backup server is down comes with the back
   await expect(invoice).toHaveText(/^rgb:/, { timeout: 120_000 });
   await expect(notice).toContainText('Backup failed', { timeout: 60_000 });
 
+  // A retry while the server is still away says so in words, not in the engine's ("Backup store error: HTTP error: …").
+  await notice.click();
+  await expect(notice).toContainText('The RGB backup server cannot be reached right now. Check the connection and try again.', { timeout: 60_000 });
+  await expect(page.locator('body')).not.toContainText(/Backup store error|Failed to fetch/);
+
   await context.unroute(backupServer);
   await notice.click();
   await expect(notice).toBeHidden({ timeout: 120_000 });

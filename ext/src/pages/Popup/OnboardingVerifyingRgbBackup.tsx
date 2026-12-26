@@ -2,7 +2,7 @@ import { CloudCheck, CloudOff, Loader2, AlertTriangle } from 'lucide-react';
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { RgbBackupServerUnreachableError, RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { isRgbBackupServerUnreachable, rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
 import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
@@ -58,12 +58,12 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
       if (wallet instanceof RgbWallet && wallet.wasMovedHere()) return setStatus('restored');
       proceed();
     } catch (e: any) {
-      if (e instanceof RgbBackupServerUnreachableError) {
+      if (isRgbBackupServerUnreachable(e)) {
         setErrorKind('unreachable');
         setErrorMessage('Backup server is unreachable. We can’t verify your RGB backup right now.');
       } else {
         setErrorKind('other');
-        setErrorMessage(typeof e?.message === 'string' ? e.message : 'Could not verify your RGB backup.');
+        setErrorMessage(rgbErrorText(e, 'Could not verify your RGB backup.'));
       }
       setStatus('failed');
     }

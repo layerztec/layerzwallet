@@ -13,7 +13,7 @@ import TokensView from '@/components/TokensView';
 import { overlayBackgroundDeeper } from '@shared/constants/Colors';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
-import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { getIsAccountBased, getIsEVM, getTickerByNetwork } from '@shared/models/network-getters';
 import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-send-request';
@@ -118,7 +118,7 @@ const SendAddress: React.FC = () => {
         throw new Error('Invalid network');
       }
     } catch (error: any) {
-      setErrorMessage(error.message || 'Failed to validate address');
+      setErrorMessage(isRgb ? rgbErrorText(error, 'Failed to validate address') : error.message || 'Failed to validate address');
     }
   };
 

@@ -20,7 +20,7 @@ import Button from '@/components/Button';
 import RadialGradientScreen from '@/components/RadialGradientScreen';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
-import { RgbBackupServerUnreachableError, RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { isRgbBackupServerUnreachable, rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 
@@ -47,7 +47,7 @@ export default function VerifyingRgbBackupScreen() {
       if (wallet instanceof RgbWallet && wallet.wasMovedHere()) return setStatus('restored');
       router.replace(TARGET_NEXT);
     } catch (e: any) {
-      if (e instanceof RgbBackupServerUnreachableError) {
+      if (isRgbBackupServerUnreachable(e)) {
         setErrorKind('unreachable');
         setErrorMessage('Backup server is unreachable. We can’t verify your RGB backup right now.');
       } else {
@@ -55,7 +55,7 @@ export default function VerifyingRgbBackupScreen() {
         // recoverable: let the user skip into the rest of the app; RGB runs
         // the same check again when it is opened.
         setErrorKind('other');
-        setErrorMessage(typeof e?.message === 'string' ? e.message : 'Could not verify your RGB backup.');
+        setErrorMessage(rgbErrorText(e, 'Could not verify your RGB backup.'));
       }
       setStatus('failed');
     }

@@ -30,8 +30,33 @@ test('an rgb wallet that cannot open says why, and opens once the backup server 
   await expect(page.locator('body')).not.toContainText('Error:');
   expect(await page.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).filter((key) => key.startsWith('STORAGE_KEY_RGB_INITIALIZED')))).toEqual([]);
 
+  // Receive on the closed wallet: the same notice, and under it the reason in words, not the engine's about its backup store.
+  await page.goto(`${popup}#/receive-rgb-token`);
+  await page.reload();
+  await expect(closed).toContainText('The RGB wallet is not open', { timeout: 120_000 });
+  await expect(page.getByTestId('ReceiveRgb.Error')).toHaveText('The RGB backup server cannot be reached right now. Check the connection and try again.', { timeout: 60_000 });
+  await expect(page.locator('body')).not.toContainText(/Backup store error|Failed to fetch/);
+  await expect(page.getByTestId('ReceiveRgb.Invoice')).toBeHidden();
+  await page.goto(popup);
+  await expect(closed).toContainText('The RGB wallet is not open', { timeout: 120_000 });
+
   await context.unroute(backupServer);
   await closed.click();
   await expect(closed).toBeHidden({ timeout: 120_000 });
   await helperRgbUploadSettled(page);
+});
+
+// The same server away while a recovery phrase is imported with test networks on. The import checks the RGB backup on
+// a screen of its own, which has words for a server that does not answer and lets the user go on without RGB.
+test('an import with the backup server away says so on its check screen, and can go on without rgb', async ({ page, extensionId, context }) => {
+  test.setTimeout(240_000);
+  await context.route(`${new URL(RGB_TESTNET_VSS_URL).origin}/**`, (route) => route.abort());
+  await helperImportWallet(page, extensionId, generateMnemonic(wordlist), { showTestnets: true, untilRgbCheck: true });
+
+  await expect(page.getByTestId('VerifyingRgbBackup.Retry')).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator('body')).toContainText('Backup server is unreachable. We can’t verify your RGB backup right now.');
+  await expect(page.locator('body')).not.toContainText(/Backup store error|Failed to fetch/);
+
+  await page.getByTestId('VerifyingRgbBackup.Skip').click();
+  await expect(page.getByRole('button', { name: 'Accept Terms' })).toBeVisible({ timeout: 60_000 });
 });

@@ -6,6 +6,7 @@ import Pressable from '@/components/Pressable';
 import SectionContainer from '@/components/SectionContainer';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { rgbBackupErrorText, rgbErrorText } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
@@ -54,7 +55,7 @@ const RgbBackupBanner: React.FC<{ network?: Networks; onRecovered?: () => void }
       await restoreFromCloud();
       onRecovered?.();
     } catch (e: any) {
-      Alert.alert('Restore failed', `${e?.message ?? 'Unknown error.'}\n\nThe RGB wallet on this device was not changed.`);
+      Alert.alert('Restore failed', `${rgbErrorText(e, 'Unknown error.')}\n\nThe RGB wallet on this device was not changed.`);
     } finally {
       setIsRetrying(false);
     }
@@ -94,10 +95,10 @@ const RgbBackupBanner: React.FC<{ network?: Networks; onRecovered?: () => void }
     try {
       const ok = await retry();
       if (!ok) {
-        Alert.alert('Backup retry failed', lastError?.message ?? 'Unknown error. Try again in a moment, or check your network.');
+        Alert.alert('Backup retry failed', rgbBackupErrorText(lastError));
       }
     } catch (e: any) {
-      Alert.alert('Backup retry failed', e?.message ?? 'Unknown error.');
+      Alert.alert('Backup retry failed', rgbErrorText(e, 'Unknown error.'));
     } finally {
       setIsRetrying(false);
     }

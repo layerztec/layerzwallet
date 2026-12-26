@@ -1,6 +1,7 @@
 import { AlertTriangle, CloudUpload, Loader2 } from 'lucide-react';
 import React, { useContext, useState } from 'react';
 
+import { rgbBackupErrorText, rgbErrorText } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
@@ -60,7 +61,7 @@ const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }
         await restoreFromCloud();
         onRecovered?.();
       } catch (e: any) {
-        setRetryError(`Restore failed: ${e?.message ?? 'Unknown error.'}`);
+        setRetryError(`Restore failed: ${rgbErrorText(e, 'Unknown error.')}`);
       } finally {
         setIsRetrying(false);
       }
@@ -70,9 +71,9 @@ const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }
     setRetryError(null);
     try {
       const ok = await retry();
-      if (!ok) setRetryError(lastError?.message ?? 'Unknown error. Try again in a moment, or check your network.');
+      if (!ok) setRetryError(rgbBackupErrorText(lastError));
     } catch (e: any) {
-      setRetryError(e?.message ?? 'Unknown error.');
+      setRetryError(rgbErrorText(e, 'Unknown error.'));
     } finally {
       setIsRetrying(false);
     }
