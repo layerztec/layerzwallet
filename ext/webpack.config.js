@@ -148,7 +148,20 @@ var options = {
         exclude: /node_modules/,
       },
       {
+        // The RGB engine's wasm is a file. Inlined as a data: URL, its 20 MB
+        // made the popup run out of memory while syncing with DevTools
+        // attached (see the reopen test in rgb-smoke.spec.ts).
         test: /\.wasm$/,
+        include: /node_modules[\\/]@utexo[\\/]/,
+        type: 'asset/resource',
+      },
+      {
+        // Every other wasm stays inline. Breez (Liquid) loads its own in the
+        // background script, which has no address to find a file by (see
+        // `baseUri` above): a file name there is an invalid URL, and Liquid
+        // does not open (liquid-receive.spec.ts).
+        test: /\.wasm$/,
+        exclude: /node_modules[\\/]@utexo[\\/]/,
         type: 'asset/inline',
       },
     ],

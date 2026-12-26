@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import BigNumber from 'bignumber.js';
 import * as bip21 from 'bip21';
 import { Stack, useRouter } from 'expo-router';
 import React, { useCallback, useContext, useRef, useState } from 'react';
@@ -11,20 +12,27 @@ import { ThemedText } from '@/components/ThemedText';
 import TokensView from '@/components/TokensView';
 import { overlayBackgroundDeeper } from '@shared/constants/Colors';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
+import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { getIsAccountBased, getIsEVM, getTickerByNetwork } from '@shared/models/network-getters';
+import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-send-request';
 import { validateAddress } from '@shared/modules/wallet-utils';
-import { NETWORK_BITCOIN, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET } from '@shared/types/networks';
+import { isRgbNetwork, NETWORK_BITCOIN, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 import { useSendFlow } from './_layout';
 
 const SendAddress: React.FC = () => {
   const { scanQr } = useContext(ScanQrContext);
   const router = useRouter();
+  const { accountNumber } = useContext(AccountNumberContext);
   const { network, address: contextAddress, setAddress: setContextAddress, token, setToken, setAmount, setDenomination, setMemo } = useSendFlow();
 
   const [localAddress, setLocalAddress] = useState(contextAddress);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const inputRef = useRef<TextInputInstance>(null);
+
+  const isRgb = isRgbNetwork(network);
 
   const handleScanQR = useCallback(async () => {
     const scanned = await scanQr();
@@ -52,10 +60,49 @@ const SendAddress: React.FC = () => {
     setErrorMessage('');
 
     try {
-      if (!validateAddress(network, localAddress)) {
+      // A pasted request often comes with a space or a line break around it, and the engine takes neither.
+      const entered = isRgb ? localAddress.trim() : localAddress;
+      if (!validateAddress(network, entered)) {
         throw new Error('Invalid address');
       }
-      setContextAddress(localAddress);
+      const isRequest = isRgb && isRgbRequest(entered);
+      // An asset is chosen, and a bitcoin address cannot receive one: going on would hand the address to the asset transfer.
+      if (isRgb && token && !isRequest) {
+        throw new Error(`${RGB_ASSET_NEEDS_REQUEST} To send bitcoin, tap the selected asset again to clear it.`);
+      }
+      setContextAddress(entered);
+
+      // A request can name the asset, the amount, both or neither (our own Receive screen leaves both open by default).
+      // What it settles is not asked again; a request is never routed to the plain bitcoin send.
+      if (isRequest) {
+        const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
+        if (!(wallet instanceof RgbWallet)) {
+          throw new Error('The RGB wallet is not available.');
+        }
+        const decoded = await wallet.decodeInvoice(entered);
+        if (!decoded) {
+          throw new Error('Could not decode this RGB invoice. Check it and try again.');
+        }
+        // Balances from the wallet itself: the list on this screen can be a refresh behind.
+        await wallet.fetchTokenBalances();
+        const plan = planRgbSend(decoded, wallet.getTokenBalances(), token);
+        if (plan.kind === 'refused') {
+          throw new Error(plan.reason);
+        }
+        if (plan.kind === 'pick') {
+          throw new Error('This request does not name an asset. Tap the asset you want to send in the list below, then press Next again.');
+        }
+        setToken(plan.token.id);
+        if (plan.amountBase === undefined) {
+          // The amount is the sender's: ask for it, in the asset's units.
+          router.push('/send/send-amount-acc');
+          return;
+        }
+        setAmount(new BigNumber(plan.amountBase.toString()).shiftedBy(-plan.token.decimals).toFixed());
+        router.push('/send/send-confirm');
+        return;
+      }
+
       if (getIsEVM(network)) {
         router.push('/send/send-amount-evm');
       } else if (getIsAccountBased(network)) {
@@ -68,7 +115,7 @@ const SendAddress: React.FC = () => {
         throw new Error('Invalid network');
       }
     } catch (error: any) {
-      setErrorMessage(error.message || 'Failed to validate address');
+      setErrorMessage(isRgb ? rgbErrorText(error, 'Failed to validate address') : error.message || 'Failed to validate address');
     }
   };
 
@@ -180,6 +227,8 @@ const styles = StyleSheet.create({
   errorText: {
     color: 'white',
     fontSize: 14,
+    // A message of more than one line wraps inside the row, next to the icon.
+    flex: 1,
   },
   continueButton: {
     alignItems: 'center',

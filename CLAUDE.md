@@ -375,6 +375,7 @@ To add a new Layer2 network:
 
 Detailed feature architecture docs live in `.agents/`:
 - `.agents/swap.md` — Transfer/Swap cross-chain system (TransferServiceManager, providers, UI flow)
+- `.agents/rgb.md` — RGB assets / USDT on Bitcoin (engine and adapters, cloud backup and the stop, the extension's own keys, what is left before mainnet)
 
 ## Mobile MCP (Simulator Interaction)
 

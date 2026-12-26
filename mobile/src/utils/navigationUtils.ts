@@ -7,6 +7,8 @@
  */
 const MAIN_APP_SCREENS = [
   'Home',
+  // The tabs: the home of every network lives there, with the balances, the assets and the history.
+  '(tabs)',
   'Settings',
   'Receive',
   'SendAccountBased',
@@ -25,6 +27,14 @@ const MAIN_APP_SCREENS = [
   'TransactionDetails',
   'transfer',
   'TransferDetails',
+  // The send flow, every network's: a payment left on its confirm screen must not be confirmable by whoever picks the phone up after the lock.
+  'send',
+  // RGB. A connection request left on screen must not be answerable after the lock either.
+  'WalletConnectApproveModal',
+  'WalletConnectSessions',
+  'receive-rgb-token',
+  'utxo-manager',
+  'issue-asset',
 ] as const;
 
 /**

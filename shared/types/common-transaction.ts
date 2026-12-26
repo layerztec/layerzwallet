@@ -52,6 +52,9 @@ export interface CommonTransaction {
   /** Transaction status */
   status?: TransactionStatus;
 
+  /** What a pending transaction is waiting for, when the network can tell (RGB). */
+  statusNote?: string;
+
   /** Transaction fee in network's base currency */
   fee?: number;
 

@@ -1,8 +1,9 @@
 import BigNumber from 'bignumber.js';
 import { ethers } from 'ethers';
 
+import { DEFAULT_NETWORK } from '../config';
 import { hexStr } from '../modules/string-utils';
-import { getAvailableNetworks, NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_BITCOIN, NETWORK_SPARK, NETWORK_STACKS, Networks } from '../types/networks';
+import { getAvailableNetworks, NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_BITCOIN, NETWORK_RGB, NETWORK_RGB_TESTNET, NETWORK_SPARK, NETWORK_STACKS, Networks } from '../types/networks';
 import { AllNetworkInfos } from './all-network-infos';
 
 /**
@@ -80,6 +81,14 @@ export function getIsTestnet(network: Networks): boolean {
   return Boolean(AllNetworkInfos[network].isTestnet);
 }
 
+/**
+ * The network to select after a setting was changed, when the selected one cannot stay: with test networks hidden while
+ * one of them is selected, its page would stay up over a wallet that nothing may open any more. Undefined: it stays.
+ */
+export function networkAfterSetting(key: string, value: unknown, selected: Networks): Networks | undefined {
+  return key === 'showTestnets' && value === 'OFF' && getIsTestnet(selected) ? DEFAULT_NETWORK : undefined;
+}
+
 export function getKnowMoreUrl(network: Networks): string | undefined {
   if (!AllNetworkInfos[network]) {
     // safeguard
@@ -99,5 +108,5 @@ export function getIsEVM(network: Networks): boolean {
 }
 
 export function getIsAccountBased(network: Networks): boolean {
-  return network === NETWORK_ARK || network === NETWORK_ARK_MUTINYNET || network === NETWORK_SPARK || network === NETWORK_STACKS;
+  return network === NETWORK_ARK || network === NETWORK_ARK_MUTINYNET || network === NETWORK_SPARK || network === NETWORK_STACKS || network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
 }

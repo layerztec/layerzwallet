@@ -1,6 +1,7 @@
 import { Alert, PressableStateCallbackType, ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { File } from 'expo-file-system';
+import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Bugsnag from '@bugsnag/expo';
@@ -17,38 +18,45 @@ import { useContext, useEffect, useState } from 'react';
 
 import { Csprng } from '@/src/class/rng';
 import * as BlueElectrum from '@shared/blue_modules/BlueElectrum';
+import { rgbBackupImportErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import SettingsRow from '@/components/SettingsRow';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { LayerzStorage } from '@/src/class/layerz-storage';
 import { STORAGE_KEY_BTC_XPUB, STORAGE_KEY_MNEMONIC } from '@shared/types/IStorage';
+import { networkAfterSetting } from '@shared/models/network-getters';
+import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { getDeviceIdentifier } from '@/src/utils/device-id';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
 import { SETTINGS_CONFIG } from '@shared/hooks/SettingsContext';
+import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { useAuthState } from '@/src/hooks/AuthStateContext';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { wcService } from '@/src/features/walletconnect/modules/wc-service';
+import { useForgetWalletInMemory } from '@/src/hooks/useForgetWalletInMemory';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
-import { useRouter } from 'expo-router';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { applogFilePath, disableLoggingToFile, enableLoggingToFile, isLoggingToFileEnabled } from '@/src/modules/error-handler';
 import { globalDarkBackground } from '@shared/constants/Colors';
+import { exportRgbBackupFile, importRgbBackupFile, restoreAllRgbData, snapshotAllRgbData, wipeAllRgbData } from '@/src/modules/rgb-adapter';
 
 type TSettingsKey = keyof typeof SETTINGS_CONFIG;
 
 export default function TabThreeScreen() {
-  const router = useRouter();
   const { setStep } = useContext(InitializationContext);
   const { accountNumber, setAccountNumber } = useContext(AccountNumberContext);
   const { scanQr } = useContext(ScanQrContext);
-  const { settings, updateSetting } = useSettings();
+  const { settings, updateSetting, resetToDefaults } = useSettings();
+  const forgetWalletInMemory = useForgetWalletInMemory();
   const { lockApp, disableBiometricAuth } = useAuthState();
-  const { network } = useContext(NetworkContext);
+  const { network, setNetwork } = useContext(NetworkContext);
   const [testState, setTestState] = useState<'not_started' | 'running' | 'ok' | 'error'>('not_started');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [isClearing, setIsClearing] = useState(false);
+  const [isSnapshotBusy, setIsSnapshotBusy] = useState(false);
   const [btcXpub, setBtcXpub] = useState('');
   const [deviceId, setDeviceId] = useState('');
   const [isLogFileEnabled, setIsLogFileEnabled] = useState(isLoggingToFileEnabled());
@@ -150,6 +158,8 @@ export default function TabThreeScreen() {
   const handleSettingChange = async (key: TSettingsKey, value: (typeof SETTINGS_CONFIG)[TSettingsKey]['options'][number]) => {
     try {
       await updateSetting(key, value);
+      const next = networkAfterSetting(key, value, network);
+      if (next) setNetwork(next);
     } catch (error) {
       console.error('Error updating setting:', error);
     }
@@ -220,15 +230,24 @@ export default function TabThreeScreen() {
           try {
             await updateSetting('biometricAuth', 'OFF');
             await updateSetting('seedBackedUp', 'OFF');
+            // Sessions are bound to the old wallet identity: a surviving dApp session would read the NEW wallet after re-import.
+            await wcService.reset().catch(() => {});
             await BackgroundExecutor.clear();
             await AsyncStorage.clear();
+            // The settings on screen follow the storage: left as they were, test networks stay shown here while the
+            // stored switch is gone, and the wallet factory goes by the stored one.
+            await resetToDefaults();
+            // The same for the rest that memory holds of the cleared wallet: no restart follows that would empty it.
+            forgetWalletInMemory();
             await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
-            Alert.alert('Storage Cleared', 'All app data has been cleared successfully. The app will now restart.', [
+            // AsyncStorage.clear() does not touch the RGB engine's files: left there, the next import of the same seed reopens the old RGB wallet.
+            await wipeAllRgbData();
+            Alert.alert('Storage Cleared', 'All app data has been cleared.', [
               {
                 text: 'OK',
                 onPress: () => {
-                  router.dismissAll();
-                  router.replace('/');
+                  // The step alone moves the app: the screens of an open wallet go away with it and the router falls back
+                  // to the start. A `replace('/')` here resolves while they still exist, to the tabs, and leaves a blank screen.
                   setStep(EStep.INTRO);
                 },
               },
@@ -242,6 +261,94 @@ export default function TabThreeScreen() {
         },
       },
     ]);
+  };
+
+  const handleSnapshotRgb = async () => {
+    setIsSnapshotBusy(true);
+    try {
+      const r = await snapshotAllRgbData();
+      Alert.alert('RGB Snapshot', r.empty ? 'No `Documents/rgb/` on disk yet — snapshot is empty.' : `Snapshotted to ${r.snapshottedPath}`);
+    } catch (e: any) {
+      Alert.alert('RGB Snapshot failed', e?.message ?? String(e));
+    } finally {
+      setIsSnapshotBusy(false);
+    }
+  };
+
+  const handleRestoreRgb = async () => {
+    Alert.alert('Restore RGB State', 'Wipes the live RGB dir and copies the snapshot back. Force-quit the app afterwards or the SDK will throw "conflict with current node state" on next init.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Restore',
+        style: 'destructive',
+        onPress: async () => {
+          setIsSnapshotBusy(true);
+          try {
+            const r = await restoreAllRgbData();
+            Alert.alert('RGB Restore', r.restored ? 'Restored. Now force-quit and relaunch the app.' : `No snapshot: ${r.reason}`);
+          } catch (e: any) {
+            Alert.alert('RGB Restore failed', e?.message ?? String(e));
+          } finally {
+            setIsSnapshotBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  // The backup file is encrypted with a seed-derived key, so seed + file restores the assets. It acts on the selected
+  // RGB network; from any other network, on the one this user can reach. With none, the section is not there.
+  const reachableRgbNetwork = useReachableRgbNetwork();
+  const rgbBackupNetwork = isRgbNetwork(network) ? network : reachableRgbNetwork;
+  const rgbBackupTarget = async () => {
+    if (!rgbBackupNetwork) throw new Error('RGB wallet is unavailable');
+    const wallet = await BackgroundExecutor.lazyInitWallet(rgbBackupNetwork, 0);
+    if (!(wallet instanceof RgbWallet)) throw new Error('RGB wallet is unavailable');
+    return { wallet, mnemonic: wallet.getSecret(), sdkNetwork: rgbBackupNetwork === NETWORK_RGB ? ('mainnet' as const) : ('testnet' as const) };
+  };
+
+  const handleExportRgbBackup = async () => {
+    setIsSnapshotBusy(true);
+    try {
+      const { mnemonic, sdkNetwork } = await rgbBackupTarget();
+      const uri = await exportRgbBackupFile(mnemonic, sdkNetwork);
+      await Sharing.shareAsync(uri, { mimeType: 'application/octet-stream', dialogTitle: 'Save RGB backup file' });
+    } catch (e: any) {
+      Alert.alert('RGB backup export failed', e?.message ?? String(e));
+    } finally {
+      setIsSnapshotBusy(false);
+    }
+  };
+
+  const handleImportRgbBackup = async () => {
+    const picked = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+    if (picked.canceled) return;
+    const fileUri = picked.assets[0].uri;
+    const target = rgbBackupNetwork === NETWORK_RGB ? 'RGB mainnet' : 'RGB testnet';
+    Alert.alert(
+      `Import ${target} backup`,
+      `Replaces the ${target} state on this device with the backup file. Anything received or sent after the backup was made will be lost. The file must be a ${target} backup of this same seed.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Import',
+          style: 'destructive',
+          onPress: async () => {
+            setIsSnapshotBusy(true);
+            try {
+              const { wallet, mnemonic, sdkNetwork } = await rgbBackupTarget();
+              // On the wallet's own turn: nothing of its is running on the engine being replaced.
+              await wallet.runAndClose(() => importRgbBackupFile(mnemonic, sdkNetwork, fileUri));
+              Alert.alert('RGB backup imported', 'Now force-quit and relaunch the app.');
+            } catch (e: any) {
+              Alert.alert('RGB backup import failed', `${rgbBackupImportErrorText(e)}\n\nYour previous RGB state was kept. Force-quit and relaunch the app.`);
+            } finally {
+              setIsSnapshotBusy(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleLogSettingChange = async (option: 'enabled' | 'disabled') => {
@@ -354,6 +461,7 @@ export default function TabThreeScreen() {
       key: 'developerOptions',
       data: ['developerOptions'],
     },
+    ...(rgbBackupNetwork ? [{ title: 'RGB Backup', key: 'rgbSnapshot', data: ['rgbSnapshot'] }] : []),
     {
       title: 'Security Actions',
       key: 'securityActions',
@@ -502,6 +610,30 @@ export default function TabThreeScreen() {
               </>
             )}
           </View>
+        );
+
+      case 'rgbSnapshot':
+        return (
+          <>
+            <View style={styles.settingsGroup}>
+              {__DEV__ ? (
+                <>
+                  <SettingsRow title={isSnapshotBusy ? 'Snapshotting…' : 'Snapshot RGB State'} onPress={handleSnapshotRgb} disabled={isSnapshotBusy} testID="SnapshotRgbButton" hideChevron />
+                  <View style={styles.divider} />
+                  <SettingsRow title={isSnapshotBusy ? 'Restoring…' : 'Restore RGB State'} onPress={handleRestoreRgb} disabled={isSnapshotBusy} testID="RestoreRgbButton" hideChevron />
+                  <View style={styles.divider} />
+                </>
+              ) : null}
+              <SettingsRow title="Export RGB Backup File" onPress={handleExportRgbBackup} disabled={isSnapshotBusy} testID="ExportRgbBackupButton" hideChevron />
+              <View style={styles.divider} />
+              <SettingsRow title="Import RGB Backup File" onPress={handleImportRgbBackup} disabled={isSnapshotBusy} testID="ImportRgbBackupButton" hideChevron />
+            </View>
+            <ThemedText style={styles.warningText}>
+              Export saves an encrypted copy of your RGB wallet to a file. Keep it with your recovery phrase: the phrase and the file together restore the wallet as it was when the file was made.
+              Every receive or send makes the file out of date, so export again after them.
+              {__DEV__ ? ' Snapshot/Restore are dev tools: they copy `Documents/rgb/` to a sibling dir and back; force-quit the app after Restore.' : ''}
+            </ThemedText>
+          </>
         );
 
       case 'securityActions':

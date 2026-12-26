@@ -2,13 +2,17 @@ import React, { useContext, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
+import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { ThemedText } from '../../components/ThemedText';
 import { BackgroundCaller } from '../../modules/background-caller';
+import { LayerzStorage } from '../../class/layerz-storage';
+import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
 import { Button, Input } from './DesignSystem';
 
 export default function OnboardingCreatePassword() {
   const navigate = useNavigate();
   const { setStep } = useContext(InitializationContext);
+  const rgbNetwork = useReachableRgbNetwork();
   const [pass1, setPass1] = useState<string>('');
   const [pass2, setPass2] = useState<string>('');
   const arePasswordsEqual = pass1 && pass1 === pass2;
@@ -25,8 +29,19 @@ export default function OnboardingCreatePassword() {
 
     try {
       await BackgroundCaller.encryptMnemonic(pass1);
-      setStep(EStep.TOS);
-      navigate('/onboarding-tos');
+      // On the import path (flag set in OnboardingImportWallet) a user who can reach RGB passes a one-time check of the
+      // RGB backup before the wallet opens. Create-wallet skips it, and so does a user with no RGB network: the check
+      // opens the RGB wallet, which nobody asked for there. The gate route is registered in BOTH EStep.PASSWORD and
+      // EStep.TOS Routes blocks, so this navigate matches without first transitioning EStep.
+      const justImported = (await LayerzStorage.getItem(STORAGE_KEY_RGB_JUST_IMPORTED)) === '1';
+      // One-shot: clear so a later re-onboarding doesn't inherit the flag.
+      if (justImported) await LayerzStorage.setItem(STORAGE_KEY_RGB_JUST_IMPORTED, '');
+      if (justImported && rgbNetwork) {
+        navigate('/onboarding-verifying-rgb-backup');
+      } else {
+        setStep(EStep.TOS);
+        navigate('/onboarding-tos');
+      }
     } catch (error) {
       setValidationError('An error occurred');
       setIsLoading(false);
