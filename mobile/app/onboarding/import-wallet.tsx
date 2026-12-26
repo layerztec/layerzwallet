@@ -23,18 +23,24 @@ import { useNavigation } from 'expo-router';
 import { ThemedText } from '@/components/ThemedText';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { wcService } from '@/src/features/walletconnect/modules/wc-service';
+import { useForgetWalletInMemory } from '@/src/hooks/useForgetWalletInMemory';
+import { wipeAllRgbData } from '@/src/modules/rgb-adapter';
 import { sanitizeAndValidateMnemonic } from '@shared/modules/wallet-utils';
 import { Colors } from '@shared/constants/Colors';
 import { useSequentialSpringAnimation } from '@/hooks/useCustomTransitions';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { STORAGE_KEY_MNEMONIC } from '@shared/types/IStorage';
+import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 
 export default function ImportWalletScreen() {
   const { scanQr } = useContext(ScanQrContext);
   const { setStep } = useContext(InitializationContext);
   const { updateSetting } = useSettings();
+  const forgetWalletInMemory = useForgetWalletInMemory();
+  const rgbNetwork = useReachableRgbNetwork();
   const router = useRouter();
   const navigation = useNavigation();
   const [mnemonic, setMnemonic] = useState('');
@@ -146,7 +152,12 @@ export default function ImportWalletScreen() {
         await updateSetting('seedBackedUp', 'ON');
 
         setStep(EStep.TOS);
-        router.replace('/onboarding/tos');
+        // Restore-from-seed gate, for a user who can reach RGB: check the RGB
+        // backup before TOS so a flaky network can't lead to silent
+        // fresh-wallet creation. The verifying screen redirects to TOS on
+        // success or skip. With no RGB network there is nothing to check, and
+        // the check would open an RGB wallet nobody asked for.
+        router.replace(rgbNetwork ? '/onboarding/verifying-rgb-backup' : '/onboarding/tos');
       }
     } catch (err) {
       setError('An error occurred while importing the wallet');
@@ -188,9 +199,19 @@ export default function ImportWalletScreen() {
             style: 'destructive',
             onPress: async () => {
               try {
+                // Sessions/transport are bound to the old wallet identity — a
+                // surviving dApp session would read the NEW wallet after re-import.
+                await wcService.reset().catch(() => {});
                 await BackgroundExecutor.clear();
                 await AsyncStorage.clear();
                 await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
+                // The RGB engine keeps its state in files that none of the
+                // above touches: without this the old wallet's RGB data stays
+                // on the device, and an import of the same seed reopens it.
+                await wipeAllRgbData();
+                // As after "Clear All Data": the new wallet does not start
+                // with what memory holds of the old one.
+                forgetWalletInMemory();
 
                 await proceedWithImport(sanitizedMnemonic);
               } catch (err) {

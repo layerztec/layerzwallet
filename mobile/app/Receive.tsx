@@ -18,6 +18,7 @@ import { useBalance } from '@shared/hooks/useBalance';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
 import { capitalizeFirstLetter, formatBalance } from '@shared/modules/string-utils';
 import { StringNumber } from '@shared/types/string-number';
+import { useNetworkFromLink } from '@shared/hooks/useAvailableNetworks';
 import { NETWORK_SPARK, NETWORK_STACKS, Networks } from '@shared/types/networks';
 import { getGradientPrimaryColor } from '@/utils/gradientUtils';
 import { walletCanHaveTokens } from '@shared/class/wallets/interface-can-have-tokens';
@@ -30,7 +31,8 @@ export type ReceiveTokenProps = {
 export default function ReceiveScreen() {
   const { network: networkFromContext } = useContext(NetworkContext);
   const params = useLocalSearchParams<ReceiveTokenProps>();
-  const network = (params.network ?? networkFromContext) as Networks;
+  // A link can open this screen and name any network: see `networkFromLink`.
+  const network = (useNetworkFromLink(params.network) ?? networkFromContext) as Networks;
   const { accountNumber } = useContext(AccountNumberContext);
   const [address, setAddress] = useState('');
   const [isLoading, setIsLoading] = useState(true);

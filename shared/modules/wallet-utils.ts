@@ -6,10 +6,11 @@ import { ArkWallet } from '../class/wallets/ark-wallet';
 import { BreezWallet, getBreezNetwork } from '../class/wallets/breez-wallet';
 import { HDSegwitBech32Wallet } from '../class/wallets/hd-segwit-bech32-wallet';
 import { LegacyWallet } from '../class/wallets/legacy-wallet';
+import { RgbTestnetOffError, RgbWallet } from '../class/wallets/rgb-wallet';
 import { SparkWallet } from '../class/wallets/spark-wallet';
 import { StacksWallet } from '../class/wallets/stacks-wallet';
 import { WatchOnlyWallet } from '../class/wallets/watch-only-wallet';
-import { IStorage, STORAGE_KEY_BTC_XPUB, getSerializedStorageKey } from '../types/IStorage';
+import { IStorage, STORAGE_KEY_BTC_XPUB, STORAGE_KEY_SETTINGS, getSerializedStorageKey } from '../types/IStorage';
 import {
   NETWORK_ALPEN_TESTNET,
   NETWORK_ARK,
@@ -18,11 +19,14 @@ import {
   NETWORK_CITREA_TESTNET,
   NETWORK_LIQUID,
   NETWORK_LIQUID_TESTNET,
+  NETWORK_RGB,
+  NETWORK_RGB_TESTNET,
   NETWORK_ROOTSTOCK,
   NETWORK_SEPOLIA,
   NETWORK_SPARK,
   NETWORK_STACKS,
   Networks,
+  RGB_MAINNET_ENABLED,
 } from '../types/networks';
 import { WalletSerializer } from './wallet-serializer';
 
@@ -38,9 +42,20 @@ const cachedWallets: Record<TSupportedLazyInitWalletNetworks, Record<number, TLa
   [NETWORK_LIQUID]: {},
   [NETWORK_LIQUID_TESTNET]: {},
   [NETWORK_STACKS]: {},
+  [NETWORK_RGB]: {},
+  [NETWORK_RGB_TESTNET]: {},
 };
 
 const locks: Record<string, boolean> = {};
+// Opens started so far, per lock key, and the last one that failed with its error. A caller that waited for an open
+// that failed fails with its error, or with that of a later open that failed before the caller looked again.
+const opensStarted: Record<string, number> = {};
+const failedOpens: Record<string, { open: number; error: unknown }> = {};
+
+// RGB wallets that are still opening. They are not in the cache yet, and a
+// clear has to close them as well: see clearWalletCache.
+const openingRgbWallets = new Set<RgbWallet>();
+let cacheClears = 0;
 
 /**
  * Set the master seed after it was decrypted from the storage (with user's password).
@@ -95,8 +110,16 @@ export async function saveWalletState(storage: IStorage, wallet: WatchOnlyWallet
 }
 
 export type TSupportedLazyInitWalletNetworks =
-  typeof NETWORK_BITCOIN | typeof NETWORK_SPARK | typeof NETWORK_LIQUID | typeof NETWORK_LIQUID_TESTNET | typeof NETWORK_ARK_MUTINYNET | typeof NETWORK_STACKS | typeof NETWORK_ARK;
-export type TLazyInitedWallets = WatchOnlyWallet | SparkWallet | BreezWallet | ArkWallet | StacksWallet;
+  | typeof NETWORK_BITCOIN
+  | typeof NETWORK_SPARK
+  | typeof NETWORK_LIQUID
+  | typeof NETWORK_LIQUID_TESTNET
+  | typeof NETWORK_ARK_MUTINYNET
+  | typeof NETWORK_STACKS
+  | typeof NETWORK_ARK
+  | typeof NETWORK_RGB
+  | typeof NETWORK_RGB_TESTNET;
+export type TLazyInitedWallets = WatchOnlyWallet | SparkWallet | BreezWallet | ArkWallet | StacksWallet | RgbWallet;
 
 /**
  * Initialize and cache a wallet for the given network/account, using serialization if available.
@@ -108,7 +131,7 @@ export type TLazyInitedWallets = WatchOnlyWallet | SparkWallet | BreezWallet | A
  * @returns The initialized wallet instance
  */
 export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, accountNumber: number, storage: IStorage, secureStorage: IStorage): Promise<TLazyInitedWallets> {
-  if (![NETWORK_BITCOIN, NETWORK_SPARK, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_ARK_MUTINYNET, NETWORK_ARK, NETWORK_STACKS].includes(network)) {
+  if (![NETWORK_BITCOIN, NETWORK_SPARK, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_ARK_MUTINYNET, NETWORK_ARK, NETWORK_STACKS, NETWORK_RGB, NETWORK_RGB_TESTNET].includes(network)) {
     throw new Error(`Unsupported network for lazyInitWallet: ${network}`);
   }
 
@@ -120,6 +143,30 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
     accountNumber = 0;
   }
 
+  if (network === NETWORK_RGB && !RGB_MAINNET_ENABLED) {
+    // No screen offers mainnet while it is switched off, but a link into the
+    // app can name any network. Refused here, where every wallet is made.
+    throw new Error('RGB on Bitcoin mainnet is not available yet.');
+  }
+
+  if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {
+    // The RGB engine takes the whole mnemonic and derives its keys itself: the
+    // adapters have no account to pass. Every accountNumber would open the
+    // same wallet and the same funds, while per-account cache/lock keys and
+    // the backup ledger's per-account storage key would split one wallet's
+    // state across several keys. Pin to 0 (same policy as Liquid above).
+    accountNumber = 0;
+  }
+
+  if (network === NETWORK_RGB_TESTNET && !cachedWallets[network]?.[accountNumber] && !(await testnetsShown(storage))) {
+    // Making this wallet creates it and uploads its backup to a server of
+    // UTEXO's. It is for a user who turned test networks on, and a link into
+    // the app can name any network on any screen: refused here, like mainnet
+    // above. Asked before the cache is looked at, so nothing is awaited
+    // between that look and the lock.
+    throw new RgbTestnetOffError();
+  }
+
   // cache hit
   if (cachedWallets[network]?.[accountNumber]) {
     return cachedWallets[network][accountNumber];
@@ -129,8 +176,12 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
   const lockKey = `${network}-${accountNumber}`;
   if (locks[lockKey]) {
     // wallet initing is in progress, so we just wait till its inited to return it
+    const awaitedOpen = opensStarted[lockKey];
     let c = 0;
     while (!cachedWallets[network]?.[accountNumber]) {
+      // The open this call waits for has failed. Waiting on would end in the timeout below, 45 seconds later and with
+      // the wrong reason.
+      if (failedOpens[lockKey]?.open >= awaitedOpen) throw failedOpens[lockKey].error;
       if (c++ > 90 /* 45 seconds */) {
         locks[lockKey] = false;
         throw new Error(`Timeout while waiting for ${network}[${accountNumber}] lock`);
@@ -148,6 +199,7 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
 
   // setting lock:
   locks[lockKey] = true;
+  const thisOpen = (opensStarted[lockKey] = (opensStarted[lockKey] ?? 0) + 1);
 
   try {
     if (network === NETWORK_SPARK) {
@@ -192,6 +244,24 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
       sw.setAccountNumber(accountNumber);
       cachedWallets[network][accountNumber] = sw;
       return sw;
+    }
+
+    if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {
+      assert(masterSeed, 'Master seed is not available');
+      const rw = new RgbWallet(network);
+      rw.setSecret(masterSeed);
+      rw.setAccountNumber(accountNumber);
+      const clearsAtStart = cacheClears;
+      openingRgbWallets.add(rw);
+      try {
+        await rw.init(storage);
+      } finally {
+        openingRgbWallets.delete(rw);
+      }
+      // It belongs to the wallet that was removed meanwhile, and is closed.
+      if (cacheClears !== clearsAtStart) throw new Error('The wallet was cleared while it was opening.');
+      cachedWallets[network][accountNumber] = rw;
+      return rw;
     }
 
     if (network === NETWORK_LIQUID || network === NETWORK_LIQUID_TESTNET) {
@@ -246,13 +316,25 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
   } catch (e) {
     globalThis.handleError?.(e, 'wallet-utils.ts');
     console.error(`Failed to initialize wallet for ${network} account ${accountNumber}:`, e);
+    failedOpens[lockKey] = { open: thisOpen, error: e };
     throw e;
   } finally {
     locks[lockKey] = false;
   }
 }
 
+/** Whether the user turned test networks on, read from where the settings are kept. Anything unreadable counts as off. */
+async function testnetsShown(storage: IStorage): Promise<boolean> {
+  try {
+    return JSON.parse((await storage.getItem(STORAGE_KEY_SETTINGS)) || '{}').showTestnets === 'ON';
+  } catch {
+    return false;
+  }
+}
+
 export function lazyInitWalletReady(network: TSupportedLazyInitWalletNetworks, accountNumber: number): boolean {
+  // One RGB wallet for every pocket, kept under account 0 (see lazyInitWallet).
+  if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) accountNumber = 0;
   return !!cachedWallets[network]?.[accountNumber];
 }
 
@@ -279,11 +361,32 @@ export const sanitizeAndValidateMnemonic = (mnemonic: string): string => {
  * Awaited so a fresh init() never races the previous instance's `dispose()`.
  */
 export const clearWalletCache = async (): Promise<void> => {
+  // The wallet is being removed. Screens under the one that clears keep asking
+  // for balances: with the seed still here they would make the wallets again,
+  // on the storage and the RGB data that were just cleared.
+  masterSeed = '';
+  cacheClears += 1;
+  // A closed RGB wallet writes nothing.
+  openingRgbWallets.forEach((wallet) => wallet.dispose());
   const arkadeWallets: ArkWallet[] = [];
   (Object.keys(cachedWallets) as TSupportedLazyInitWalletNetworks[]).forEach((network) => {
-    Object.values(cachedWallets[network]).forEach((wallet) => {
-      if (wallet instanceof ArkWallet) arkadeWallets.push(wallet);
-    });
+    for (const w of Object.values(cachedWallets[network])) {
+      // Arkade wallets stop their SDK poll and watchers; awaited below.
+      if (w instanceof ArkWallet) {
+        arkadeWallets.push(w);
+        continue;
+      }
+      // Best-effort dispose. Currently only RgbWallet has a dispose() (clears
+      // the deferred prepareWallet timer); others can opt in later.
+      const d = (w as unknown as { dispose?: () => void }).dispose;
+      if (typeof d === 'function') {
+        try {
+          d.call(w);
+        } catch {
+          /* swallow — dispose is best-effort */
+        }
+      }
+    }
     cachedWallets[network] = {};
   });
   await Promise.all(arkadeWallets.map((wallet) => wallet.dispose()));
@@ -312,6 +415,9 @@ export function validateAddress(network: Networks, address: string): boolean {
         return ArkWallet.isAddressValid(a);
       case NETWORK_STACKS:
         return StacksWallet.isAddressValid(a);
+      case NETWORK_RGB:
+      case NETWORK_RGB_TESTNET:
+        return RgbWallet.isAddressValid(a, network);
       // EVM networks
       case NETWORK_ROOTSTOCK:
       case NETWORK_ALPEN_TESTNET:

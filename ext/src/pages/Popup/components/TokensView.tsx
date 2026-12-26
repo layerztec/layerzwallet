@@ -4,16 +4,15 @@ import { useNavigate } from 'react-router';
 
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 import { useTokenBalance } from '@shared/hooks/useTokenBalance';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
-import { NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 import { capitalizeFirstLetter, formatBalance } from '@shared/modules/string-utils';
 
 import { BackgroundCaller } from '../../../modules/background-caller';
-import { SendTokenEvmProps } from '../SendTokenEvm';
+import { tokenRowRoutes } from '../../../modules/token-row-routes';
 import { LayerzStorage } from '../../../class/layerz-storage';
-import { SendTokenStacksProps } from '@/pages/Popup/SendTokenStacks';
 
 const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => void }> = ({ token, setShow }) => {
   const { network } = useContext(NetworkContext);
@@ -22,35 +21,23 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
 
   const { balance } = useTokenBalance(network, accountNumber, token.id, BackgroundCaller);
 
-  useEffect(() => {
-    if (!balance && !token.balance) return;
-    setShow(true);
-  }, [token, balance, setShow]);
+  // Accepted but not confirmed yet (RGB): shown apart from what can be spent.
+  const pendingBalance = token.pendingBalance && token.pendingBalance !== '0' ? formatBalance(token.pendingBalance, token.decimals, token.decimals) : undefined;
 
-  if (!balance && !token.balance) return null;
+  useEffect(() => {
+    if (!balance && !token.balance && !pendingBalance) return;
+    setShow(true);
+  }, [token, balance, pendingBalance, setShow]);
+
+  if (!balance && !token.balance && !pendingBalance) return null;
 
   const formattedBalance = formatBalance(balance ?? token.balance ?? '0', token.decimals, token.decimals);
 
-  const navigateToSendToken = () => {
-    if (network === NETWORK_LIQUID || network === NETWORK_LIQUID_TESTNET) {
-      navigate(`/send-liquid?assetId=${token.id}`);
-      return;
-    }
-
-    if (network === NETWORK_STACKS || network === NETWORK_SPARK || network === NETWORK_ARK || network === NETWORK_ARK_MUTINYNET) {
-      console.log('send token', token);
-      const state: SendTokenStacksProps = { tokenPublicKey: token.id };
-      navigate('/send-token-stacks', { state });
-      return;
-    }
-
-    const state: SendTokenEvmProps = { contractAddress: token.id };
-    navigate('/send-token-evm', { state });
-  };
+  const routes = tokenRowRoutes(network, token.id);
 
   // displaying token only if its balance is above the threshold. Threshold is arbitrary atm, probably
   // should be configurable per token
-  if (+formattedBalance === 0) return null;
+  if (+formattedBalance === 0 && !pendingBalance) return null;
 
   return (
     <div
@@ -71,10 +58,11 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
 
       <span style={{ fontSize: 14, marginLeft: 'auto', marginRight: 16 }}>
         <span style={{ fontWeight: 'bold' }}>{token.symbol}</span> {balance ? formattedBalance : ''}
+        {pendingBalance ? <span style={{ color: '#888', marginLeft: 6 }}>+{pendingBalance} pending</span> : null}
       </span>
       <div style={{ display: 'flex', gap: 6 }}>
         <button
-          onClick={navigateToSendToken}
+          onClick={() => navigate(routes.send.path, { state: routes.send.state })}
           title="Send"
           style={{
             border: 'none',
@@ -90,7 +78,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
           <SendIcon size={16} />
         </button>
         <button
-          onClick={() => navigate('/receive')}
+          onClick={() => navigate(routes.receive.path, { state: routes.receive.state })}
           title="Receive"
           style={{
             border: 'none',
@@ -114,6 +102,7 @@ const TokensView = forwardRef<{ refresh: () => void }>((props, ref) => {
   const { network } = useContext(NetworkContext);
   const { accountNumber } = useContext(AccountNumberContext);
   const { tokenList, error, mutate } = useTokenDiscovery(network, accountNumber, BackgroundCaller, LayerzStorage);
+  const { openError: rgbWalletClosed } = useRgbBackupStatus(network, accountNumber, BackgroundCaller);
   const [show, setShow] = useState(false);
 
   useImperativeHandle(ref, () => ({
@@ -121,6 +110,10 @@ const TokensView = forwardRef<{ refresh: () => void }>((props, ref) => {
       mutate();
     },
   }));
+
+  // An RGB wallet that did not open: the notice on Home says why, and there
+  // is nothing to list.
+  if (rgbWalletClosed) return null;
 
   if (error) {
     return (

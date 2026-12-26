@@ -39,6 +39,7 @@ interface SettingsSection {
 export default function SettingsScreen() {
   const router = useRouter();
   const { settings, updateSetting } = useSettings();
+  const showTestnets = settings.showTestnets === 'ON';
   const { network } = useContext(NetworkContext);
   const biometricInfo = useBiometrics();
   const { enableBiometricAuth, disableBiometricAuth } = useAuthState();
@@ -174,6 +175,8 @@ export default function SettingsScreen() {
       hasBackground: false,
       data: [
         { id: 'tools', title: 'Tools', onPress: handleToolsPress, testID: 'ToolsButton' },
+        // dApp connections serve the RGB test network only: nothing to offer while test networks are hidden.
+        ...(showTestnets ? [{ id: 'walletconnect', title: 'Connected dApps', onPress: () => router.push('/WalletConnectSessions'), testID: 'WalletConnectButton' }] : []),
         { id: 'support', title: 'Support', onPress: handleSupportPress },
         { id: 'about', title: 'About', onPress: handleAboutPress },
       ],

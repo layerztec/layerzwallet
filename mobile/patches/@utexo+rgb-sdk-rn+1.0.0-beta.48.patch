@@ -1,0 +1,13 @@
+diff --git a/node_modules/@utexo/rgb-sdk-rn/scripts/setup-rgb-lib-bindings.mjs b/node_modules/@utexo/rgb-sdk-rn/scripts/setup-rgb-lib-bindings.mjs
+index eb1413e..b751da3 100644
+--- a/node_modules/@utexo/rgb-sdk-rn/scripts/setup-rgb-lib-bindings.mjs
++++ b/node_modules/@utexo/rgb-sdk-rn/scripts/setup-rgb-lib-bindings.mjs
+@@ -230,6 +230,8 @@ function buildSlice(release, work, slice) {
+       sdkPath,
+       '-module-name',
+       'RGBLib',
++      '-language-mode',
++      '5',
+       '-parse-as-library',
+       '-emit-library',
+       '-O',

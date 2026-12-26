@@ -18,7 +18,7 @@ Experience the future of Bitcoin with Layer2-focused wallet. Bitcoin-only, non-c
 - [x] Liquid & Liquid assets
 - [x] Ark (by ArkLabs) (testnet)
 - [x] Spark
-- [ ] RGB
+- [x] RGB (testnet)
 - [x] Lightning (Spark, Ark)
 - [ ] Taproot assets
 

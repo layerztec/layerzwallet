@@ -5,6 +5,7 @@ import Pressable from './Pressable';
 
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { localTokenIcon } from '@/src/modules/token-icon';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useTokenBalance } from '@shared/hooks/useTokenBalance';
@@ -12,13 +13,6 @@ import { useTokenExchangeRate } from '@shared/hooks/useTokenExchangeRate';
 import { getTokenIconColor } from '@shared/models/token-list';
 import { formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { CachedTokenInfo } from '@shared/types/token-info';
-
-// Local token icons for known tokens
-// TODO: lookup should be by token id, not symbol (scam tokens might pretend to be legit USDT)
-const LOCAL_TOKEN_ICONS: Record<string, any> = {
-  USDT: 'https://tether.to/images/tetherTokenWhite.svg',
-  'USD₮0': 'https://tether.to/images/tetherTokenWhite.svg',
-};
 
 const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenInfo) => void; selected: boolean; onVisible?: (isVisible: boolean) => void }> = ({
   token,
@@ -38,7 +32,10 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
     decimalPlaces = 2;
   }
   const formattedBalance = formatBalance(effectiveBalance, token.decimals, Math.min(decimalPlaces, 8));
-  const hasBalance = +formattedBalance > 0;
+  // Accepted but not confirmed yet (RGB): shown so an incoming transfer does
+  // not look lost, kept apart from the amount that can be spent.
+  const pendingBalance = token.pendingBalance && token.pendingBalance !== '0' ? formatBalance(token.pendingBalance, token.decimals, Math.min(decimalPlaces, 8)) : undefined;
+  const hasBalance = +formattedBalance > 0 || !!pendingBalance;
 
   // Report visibility to parent
   useEffect(() => {
@@ -51,7 +48,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
   const iconColor = getTokenIconColor(token?.name);
 
   // Check for local icon first, then use logoURI
-  const localIcon = LOCAL_TOKEN_ICONS[token?.symbol?.toUpperCase()] || LOCAL_TOKEN_ICONS[token?.name?.toUpperCase()];
+  const localIcon = localTokenIcon(network, token);
 
   const fiatBalance = balance && tokenExchangeRate && tokenExchangeRate > 0 ? '$' + formatFiatBalance(balance, token.decimals, tokenExchangeRate) : null;
 
@@ -73,14 +70,23 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
       </View>
 
       {/* Token Name */}
-      <ThemedText style={styles.tokenName}>{token?.name}</ThemedText>
+      {/* One line: a long name (an unverified look-alike has the longest) ran into the amount. */}
+      <ThemedText style={styles.tokenName} numberOfLines={1}>
+        {token?.name}
+      </ThemedText>
 
       {/* Token Amount and Price */}
       <View style={styles.tokenAmounts}>
         <ThemedText style={styles.tokenAmount} testID={`token-amount-${token.id}`}>
           {formattedBalance} {token?.symbol}
         </ThemedText>
-        {fiatBalance ? <ThemedText style={styles.tokenPrice}>{fiatBalance}</ThemedText> : null}
+        {pendingBalance ? (
+          <ThemedText style={styles.tokenPrice} testID={`token-pending-${token.id}`}>
+            +{pendingBalance} pending
+          </ThemedText>
+        ) : fiatBalance ? (
+          <ThemedText style={styles.tokenPrice}>{fiatBalance}</ThemedText>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -118,6 +124,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#ffffff',
     flex: 1,
+    marginRight: 8,
   },
   tokenAmounts: {
     alignItems: 'flex-end',

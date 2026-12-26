@@ -14,6 +14,8 @@ export interface TokenInfo {
 /* Same as TokenInfo, but with a balance */
 export interface CachedTokenInfo extends TokenInfo {
   readonly balance: string | undefined;
+  /** Base units that belong to the wallet but cannot be spent yet (RGB: incoming or change, waiting for a confirmation). */
+  readonly pendingBalance?: string;
 }
 
 export interface EVMTokenInfo extends Omit<TokenInfo, 'id'> {

@@ -1,17 +1,23 @@
-import React, { useContext } from 'react';
+import React, { useContext, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { BackgroundCaller } from '../../modules/background-caller';
 import * as BlueElectrum from '@shared/blue_modules/BlueElectrum';
 import { HDSegwitBech32Wallet } from '@shared/class/wallets/hd-segwit-bech32-wallet';
+import { rgbBackupImportErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
-import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
 import { SETTINGS_CONFIG } from '@shared/hooks/SettingsContext';
+import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
+import { clearWalletCache } from '@shared/modules/wallet-utils';
+import { networkAfterSetting } from '@shared/models/network-getters';
+import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { Csprng } from '../../class/rng';
 import { ThemedText } from '../../components/ThemedText';
 import { decrypt, encrypt } from '../../modules/encryption';
+import { exportRgbBackup, importRgbBackup, wipeAllRgbData } from '../../modules/rgb-adapter';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { Button, Select } from './DesignSystem';
 
@@ -19,9 +25,11 @@ const pck = require('../../../package.json');
 
 const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { setStep } = useContext(InitializationContext);
   const { accountNumber, setAccountNumber } = useContext(AccountNumberContext);
   const { settings, updateSetting } = useSettings();
+  const { network, setNetwork } = useContext(NetworkContext);
+  const rgbFileInput = useRef<HTMLInputElement>(null);
+  const [rgbBusy, setRgbBusy] = useState(false);
 
   const assert = (condition: boolean, message: string) => {
     if (!condition) throw new Error('Assertion failed: ' + message);
@@ -42,9 +50,61 @@ const SettingsPage: React.FC = () => {
   const handleSettingChange = async (key: string, value: string | boolean) => {
     try {
       await updateSetting(key as any, value);
+      const next = networkAfterSetting(key, value, network);
+      if (next) setNetwork(next);
     } catch (error) {
       console.error('Error updating setting:', error);
     }
+  };
+
+  // Backup acts on the selected RGB network; from any other network, on the
+  // one this user can reach. With none, the buttons are not there.
+  const reachableRgbNetwork = useReachableRgbNetwork();
+  const rgbBackupNetwork = isRgbNetwork(network) ? network : reachableRgbNetwork;
+  const rgbBackupTarget = async () => {
+    if (!rgbBackupNetwork) throw new Error('RGB wallet is unavailable');
+    const wallet = await BackgroundCaller.lazyInitWallet(rgbBackupNetwork, 0);
+    if (!(wallet instanceof RgbWallet)) throw new Error('RGB wallet is unavailable');
+    return { wallet, mnemonic: wallet.getSecret(), sdkNetwork: rgbBackupNetwork === NETWORK_RGB ? ('mainnet' as const) : ('testnet' as const) };
+  };
+
+  const handleExportRgbBackup = async () => {
+    setRgbBusy(true);
+    try {
+      const { wallet, mnemonic, sdkNetwork } = await rgbBackupTarget();
+      const bytes = await exportRgbBackup(wallet.getSdk(), mnemonic, sdkNetwork);
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `layerz-rgb-${sdkNetwork}.rgbbackup`;
+      a.click();
+      URL.revokeObjectURL(url);
+      await log('RGB backup file saved. Export again after every receive or send.');
+    } catch (err: any) {
+      await log('RGB backup export failed: ' + err.message);
+    } finally {
+      setRgbBusy(false);
+    }
+  };
+
+  const handleImportRgbBackup = async (file: File | undefined) => {
+    if (!file) return;
+    setRgbBusy(true);
+    try {
+      const { wallet, mnemonic, sdkNetwork } = await rgbBackupTarget();
+      if (!window.confirm(`Replace the RGB ${sdkNetwork} wallet state on this browser with "${file.name}"? The file must come from this same seed.`)) {
+        setRgbBusy(false);
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // On the wallet's own turn: nothing of its is running on the engine being replaced.
+      await wallet.runAndClose(() => importRgbBackup(wallet.getSdk(), mnemonic, sdkNetwork, bytes));
+      window.alert('RGB backup restored.');
+    } catch (err: any) {
+      window.alert('RGB backup import failed, previous state kept: ' + rgbBackupImportErrorText(err));
+    }
+    // The wallet's engine is disposed either way; start from a clean page.
+    window.location.reload();
   };
 
   return (
@@ -158,14 +218,21 @@ const SettingsPage: React.FC = () => {
       <span> </span>
 
       <Button
+        data-testid="clear-storage"
         onClick={async () => {
+          if (!window.confirm('Remove this wallet and all of its data from this browser? Without the recovery phrase the funds are lost. RGB assets also need their cloud backup or a backup file.'))
+            return;
           await BackgroundCaller.clear();
-          chrome.storage.local.clear();
+          // This page keeps wallets of its own (RGB runs here, not in the
+          // background): stop them before the storage they write to goes.
+          await clearWalletCache();
+          await chrome.storage.local.clear();
           localStorage.clear();
-          setAccountNumber(-1); // to notify change
-          // alert('done!');
+          await wipeAllRgbData();
+          // A new document: nothing of the old wallet is left in memory, and a
+          // seed imported next cannot be handed the previous one's wallets.
           navigate('/');
-          setStep(EStep.INTRO);
+          window.location.reload();
         }}
       >
         Clear storage
@@ -175,6 +242,30 @@ const SettingsPage: React.FC = () => {
         Seed Backup
       </Button>
       <span> </span>
+
+      {rgbBackupNetwork ? (
+        <>
+          <Button onClick={handleExportRgbBackup} disabled={rgbBusy} data-testid="export-rgb-backup" style={{ marginBottom: '10px' }}>
+            Export RGB backup file
+          </Button>
+          <span> </span>
+          <Button onClick={() => rgbFileInput.current?.click()} disabled={rgbBusy} data-testid="import-rgb-backup" style={{ marginBottom: '10px' }}>
+            Import RGB backup file
+          </Button>
+          <input
+            ref={rgbFileInput}
+            type="file"
+            data-testid="import-rgb-backup-input"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Emptied at once: the same file picked again, after a "no" to the question, must count as a new pick.
+              e.target.value = '';
+              void handleImportRgbBackup(file);
+            }}
+          />
+        </>
+      ) : null}
 
       <div id="messages" data-testid="messages"></div>
     </div>

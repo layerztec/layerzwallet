@@ -1,7 +1,7 @@
 import assert from 'assert';
 import { test } from 'vitest';
 import { getDecimalsByNetwork } from '../../models/network-getters';
-import { capitalizeFirstLetter, formatBalance, formatFiatBalance } from '../../modules/string-utils';
+import { capitalizeFirstLetter, formatBalance, formatExactAmount, formatFiatBalance } from '../../modules/string-utils';
 import { NETWORK_BITCOIN, NETWORK_ROOTSTOCK } from '../../types/networks';
 
 test('capitalizeFirstLetter', () => {
@@ -23,4 +23,16 @@ test('formatBalance', () => {
 
 test('formatFiatBalance', () => {
   assert.strictEqual(formatFiatBalance('1011138556590607', getDecimalsByNetwork(NETWORK_ROOTSTOCK), 105338.6), '106.51');
+});
+
+// An RGB asset can have up to 18 decimals. The confirm screen showed 8 and
+// said "0" for one base unit of a nine-decimal asset, while that unit was sent.
+test('formatExactAmount keeps every digit of the amount', () => {
+  assert.strictEqual(formatExactAmount(1n, 9), '0.000000001');
+  assert.strictEqual(formatExactAmount('1', 18), '0.000000000000000001');
+  assert.strictEqual(formatExactAmount(123456789012345678901n, 18), '123.456789012345678901');
+  assert.strictEqual(formatExactAmount('1500000', 6), '1.5');
+  assert.strictEqual(formatExactAmount(100000000n, 6), '100');
+  assert.strictEqual(formatExactAmount('0', 9), '0');
+  assert.strictEqual(formatExactAmount(42n, 0), '42');
 });
