@@ -1,5 +1,5 @@
 import * as bitcoin from 'bitcoinjs-lib';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   RGB_SENT_BUT_PAUSED_MESSAGE,
@@ -94,9 +94,56 @@ function installAdapter(overrides: Partial<IRgbWallet> = {}) {
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
+/** A request as the engine decodes it: `over` is what the case is about. */
+const decoded = (over: object = {}) => ({ network: 'testnet', expirationTimestamp: null, transportEndpoints: [], ...over });
+const decodes = (over: object = {}) => vi.fn().mockResolvedValue(decoded(over));
+const BLIND_REQUEST = { invoice: 'rgb:b', recipientId: 'sb:utxob:abc' };
+
+/** The mobile bridge's error as first seen on Android: a code and a message of its own, the engine's code alone in the cause. */
+const bridgedBare = (engineCode: string) => Object.assign(new Error('RGB Lib operation failed'), { name: 'WalletBackendError', code: 'INSUFFICIENT_FUNDS', cause: { code: `RGB_LIB_${engineCode}` } });
+
+/** The balance of an asset with nothing on its way in or out. */
+const balance = (amount: number) => ({ settled: amount, future: amount, spendable: amount });
+
+/** What the backup server answers about a seed it holds nothing for. */
+const NO_BACKUP = { backupExists: false, backupRequired: false, serverVersion: null };
+const notFound = () => Object.assign(new Error('not found'), { name: 'NotFoundError' });
+
+/** An adapter with no cloud copy to restore: the restore fails with `restoreError`, and `candidate` is the wallet it creates. */
+function installAdapterWithoutRestore(restoreError: unknown, candidate?: Partial<IRgbWallet>) {
+  const adapter: IRgbAdapter = {
+    createWallet: candidate ? vi.fn().mockResolvedValue(candidate) : vi.fn(),
+    restoreFromVss: vi.fn().mockRejectedValue(restoreError),
+    replaceFromVss: vi.fn(),
+  };
+  (globalThis as any).rgbAdapter = adapter;
+  return adapter;
+}
+type RgbNetwork = typeof NETWORK_RGB | typeof NETWORK_RGB_TESTNET;
+
+/** A wallet with the test phrase, on whatever adapter is installed; not opened yet. */
+function newWallet(network: RgbNetwork = NETWORK_RGB_TESTNET) {
+  const w = new RgbWallet(network);
+  w.setSecret(MNEMONIC);
+  return w;
+}
+
+/** Installs the fake engine and opens a wallet on it. Unless one is given, the storage is an object the wallet cannot use. */
+async function openWallet<S extends IStorage = IStorage>(overrides: Partial<Record<keyof IRgbWallet, unknown>> = {}, storage: S = {} as S, network: RgbNetwork = NETWORK_RGB_TESTNET) {
+  const installed = installAdapter(overrides as Partial<IRgbWallet>);
+  const w = newWallet(network);
+  await w.init(storage);
+  return { ...installed, w, storage };
+}
+
 describe('RgbWallet', () => {
   beforeEach(() => {
     delete (globalThis as any).rgbAdapter;
+  });
+
+  // A test that fakes the timers says so itself; the real ones are back after it, passed or failed.
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('isAddressValid', () => {
@@ -170,128 +217,56 @@ describe('RgbWallet', () => {
     });
 
     it('maps NETWORK_RGB_TESTNET to sdk testnet', async () => {
-      const { adapter } = installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, adapter } = await openWallet();
       expect(adapter.restoreFromVss).toHaveBeenCalledWith(expect.objectContaining({ network: 'testnet' }));
       expect(w.getNetwork()).toBe(NETWORK_RGB_TESTNET);
     });
 
     it('maps NETWORK_RGB to sdk mainnet', async () => {
-      const { adapter } = installAdapter();
-      const w = new RgbWallet(NETWORK_RGB);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { adapter } = await openWallet({}, {} as IStorage, NETWORK_RGB);
       expect(adapter.restoreFromVss).toHaveBeenCalledWith(expect.objectContaining({ network: 'mainnet' }));
     });
   });
 
   describe('init', () => {
-    it('falls back to createWallet when VSS reports backup missing', async () => {
-      const adapter: IRgbAdapter = {
-        createWallet: vi.fn().mockResolvedValue({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }) } as unknown as IRgbWallet),
-        restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { name: 'NotFoundError' })),
-        replaceFromVss: vi.fn(),
-      };
-      (globalThis as any).rgbAdapter = adapter;
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      expect(adapter.restoreFromVss).toHaveBeenCalledOnce();
-      expect(adapter.createWallet).toHaveBeenCalledOnce();
-    });
-
-    it('rethrows non-missing-backup errors from VSS', async () => {
-      const adapter: IRgbAdapter = {
-        createWallet: vi.fn(),
-        restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('network unreachable'), { statusCode: 503 })),
-        replaceFromVss: vi.fn(),
-      };
-      (globalThis as any).rgbAdapter = adapter;
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await expect(w.init({} as any)).rejects.toThrow(/network unreachable/);
-      expect(adapter.createWallet).not.toHaveBeenCalled();
-    });
-
-    it('rethrows transport errors whose message contains "not found" (e.g. DNS/TLS)', async () => {
-      // The previous, looser regex `/not.?found/i` would have swallowed this.
-      const adapter: IRgbAdapter = {
-        createWallet: vi.fn(),
-        restoreFromVss: vi.fn().mockRejectedValue(new Error('getaddrinfo ENOTFOUND vss.example.com — host not found')),
-        replaceFromVss: vi.fn(),
-      };
-      (globalThis as any).rgbAdapter = adapter;
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await expect(w.init({} as any)).rejects.toThrow(/host not found/);
-      expect(adapter.createWallet).not.toHaveBeenCalled();
-    });
-
-    it('falls back on HTTP 404 from VSS', async () => {
-      const adapter: IRgbAdapter = {
-        createWallet: vi.fn().mockResolvedValue({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }) } as unknown as IRgbWallet),
-        restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('vss bucket unavailable'), { statusCode: 404 })),
-        replaceFromVss: vi.fn(),
-      };
-      (globalThis as any).rgbAdapter = adapter;
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      expect(adapter.createWallet).toHaveBeenCalledOnce();
-    });
-
-    it('falls back on RgbError code=VssBackupNotFound (RN SDK shape)', async () => {
+    it.each<[string, unknown]>([
+      ['falls back to createWallet when VSS reports backup missing', notFound()],
+      ['falls back on HTTP 404 from VSS', Object.assign(new Error('vss bucket unavailable'), { statusCode: 404 })],
       // Shape emitted by @utexo/rgb-sdk-rn when the user has no prior VSS backup.
       // This is the primary path for existing users opening an RGB wallet for
       // the first time after an app update.
-      const err = Object.assign(new Error('Rgb.RgbLibError.VssBackupNotFound'), { code: 'VssBackupNotFound' });
-      const adapter: IRgbAdapter = {
-        createWallet: vi.fn().mockResolvedValue({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }) } as unknown as IRgbWallet),
-        restoreFromVss: vi.fn().mockRejectedValue(err),
-        replaceFromVss: vi.fn(),
-      };
-      (globalThis as any).rgbAdapter = adapter;
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      expect(adapter.createWallet).toHaveBeenCalledOnce();
-    });
-
-    it('falls back on web SDK shape (non-Error object, toString = "VSS backup not found")', async () => {
+      ['falls back on RgbError code=VssBackupNotFound (RN SDK shape)', Object.assign(new Error('Rgb.RgbLibError.VssBackupNotFound'), { code: 'VssBackupNotFound' })],
       // Observed shape thrown by @utexo/rgb-sdk-web when the user has no VSS
       // backup: an object with numeric keys, no `message`, but a `toString()`
       // that yields the error phrase. Verifies we fall back to String(e) when
       // err.message is missing.
-      const err = Object.assign({ 0: 'V', 1: 'S', 2: 'S' }, { toString: () => 'VSS backup not found' });
-      const adapter: IRgbAdapter = {
-        createWallet: vi.fn().mockResolvedValue({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }) } as unknown as IRgbWallet),
-        restoreFromVss: vi.fn().mockRejectedValue(err),
-        replaceFromVss: vi.fn(),
-      };
-      (globalThis as any).rgbAdapter = adapter;
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      ['falls back on web SDK shape (non-Error object, toString = "VSS backup not found")', Object.assign({ 0: 'V', 1: 'S', 2: 'S' }, { toString: () => 'VSS backup not found' })],
+    ])('%s', async (_name, restoreError) => {
+      const adapter = installAdapterWithoutRestore(restoreError, { vssBackupInfo: vi.fn().mockResolvedValue(NO_BACKUP) });
+      await newWallet().init({} as any);
+      expect(adapter.restoreFromVss).toHaveBeenCalledOnce();
       expect(adapter.createWallet).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['rethrows non-missing-backup errors from VSS', Object.assign(new Error('network unreachable'), { statusCode: 503 }), /network unreachable/],
+      // The previous, looser regex `/not.?found/i` would have swallowed this.
+      ['rethrows transport errors whose message contains "not found" (e.g. DNS/TLS)', new Error('getaddrinfo ENOTFOUND vss.example.com — host not found'), /host not found/],
+    ])('%s', async (_name, restoreError, message) => {
+      const adapter = installAdapterWithoutRestore(restoreError);
+      await expect(newWallet().init({} as any)).rejects.toThrow(message);
+      expect(adapter.createWallet).not.toHaveBeenCalled();
     });
   });
 
   describe('balance + send', () => {
     it('returns vanilla spendable sats only (excludes colored allocations)', async () => {
-      installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet();
       expect(await w.getOffchainBalance()).toBe(100);
     });
 
     it('pay() delegates to sendBtc and triggers a backup attempt', async () => {
-      const { sdkWallet } = installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet();
       const txid = await w.pay('tb1ppkpnr0m9avzkpzrra6q57zdsrtzcf39qrzhxag9m4lq30v7r6a3s29ukdd', 1000);
       expect(txid).toBe('btc-txid-abc');
       expect(sdkWallet.sendBtc).toHaveBeenCalledWith(expect.objectContaining({ amount: 1000 }));
@@ -299,10 +274,7 @@ describe('RgbWallet', () => {
     });
 
     it('transferToken rejects amounts above Number.MAX_SAFE_INTEGER', async () => {
-      installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet();
       const huge = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
       await expect(w.transferToken('nia-1', huge, 'rgb:abc')).rejects.toThrow(/MAX_SAFE_INTEGER/);
     });
@@ -313,78 +285,43 @@ describe('RgbWallet', () => {
       // invoice).
       //   • assetId: the RN binding throws "asset_id is required for send
       //     operation" if assetId isn't passed, even when the invoice has it.
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({
-          invoice: 'rgb:full-invoice',
-          recipientId: 'utxob:abc',
-          assetId: 'rgb:embedded-asset',
-          network: 'testnet',
-          assignment: { type: 'Fungible', amount: 42 },
-          expirationTimestamp: null,
-          transportEndpoints: [],
-        }),
+      const { w, sdkWallet } = await openWallet({
+        decodeRGBInvoice: decodes({ invoice: 'rgb:full-invoice', recipientId: 'utxob:abc', assetId: 'rgb:embedded-asset', assignment: { type: 'Fungible', amount: 42 } }),
         send: vi.fn().mockResolvedValue({ txid: 'tx-omit', batchTransferIdx: 1 }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       const txid = await w.transferToken('rgb:embedded-asset', 42n, 'rgb:full-invoice');
       expect(txid).toBe('tx-omit');
       expect(sdkWallet.send).toHaveBeenCalledWith({ invoice: 'rgb:full-invoice', feeRate: 1, assetId: 'rgb:embedded-asset', amount: 42 });
     });
-
     // The screens take "RGB:" for a request (a QR scanner or a keyboard writes
     // it so); the engine reads the scheme in lower case only.
     describe('a request spelled with an upper-case scheme or with spaces around', () => {
-      const decodedRequest = {
-        invoice: 'rgb:AbC-xYz/~/bk/sb:utxob:Qq',
-        recipientId: 'sb:utxob:Qq',
-        assetId: 'rgb:AbC-xYz',
-        network: 'testnet',
-        assignment: { type: 'Fungible', amount: 42 },
-        expirationTimestamp: null,
-        transportEndpoints: [],
-      };
-
+      const decodedRequest = decoded({ invoice: 'rgb:AbC-xYz/~/bk/sb:utxob:Qq', recipientId: 'sb:utxob:Qq', assetId: 'rgb:AbC-xYz', assignment: { type: 'Fungible', amount: 42 } });
       it.each(['RGB:AbC-xYz/~/bk/sb:utxob:Qq', '  rgb:AbC-xYz/~/bk/sb:utxob:Qq \n', ' Rgb:AbC-xYz/~/bk/sb:utxob:Qq  '])('%j is decoded as the engine reads it, the rest untouched', async (typed) => {
-        const { sdkWallet } = installAdapter({ decodeRGBInvoice: vi.fn().mockResolvedValue(decodedRequest) });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
+        const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: vi.fn().mockResolvedValue(decodedRequest) });
         await w.decodeInvoice(typed);
         expect(sdkWallet.decodeRGBInvoice).toHaveBeenCalledWith({ invoice: 'rgb:AbC-xYz/~/bk/sb:utxob:Qq' });
       });
 
       it('is paid as the engine reads it', async () => {
-        const { sdkWallet } = installAdapter({ decodeRGBInvoice: vi.fn().mockResolvedValue(decodedRequest), send: vi.fn().mockResolvedValue({ txid: 'tx-upper', batchTransferIdx: 1 }) });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
+        const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: vi.fn().mockResolvedValue(decodedRequest), send: vi.fn().mockResolvedValue({ txid: 'tx-upper', batchTransferIdx: 1 }) });
         await w.transferToken('rgb:AbC-xYz', 42n, '  RGB:AbC-xYz/~/bk/sb:utxob:Qq ');
         expect(sdkWallet.decodeRGBInvoice).toHaveBeenCalledWith({ invoice: 'rgb:AbC-xYz/~/bk/sb:utxob:Qq' });
         expect(sdkWallet.send).toHaveBeenCalledWith({ invoice: 'rgb:AbC-xYz/~/bk/sb:utxob:Qq', feeRate: 1, assetId: 'rgb:AbC-xYz', amount: 42 });
       });
 
       it('a bare blinded output is read the same way', async () => {
-        const { sdkWallet } = installAdapter({ decodeRGBInvoice: vi.fn().mockResolvedValue(decodedRequest) });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
+        const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: vi.fn().mockResolvedValue(decodedRequest) });
         await w.decodeInvoice(' UTXOB:Qq-Zz ');
         expect(sdkWallet.decodeRGBInvoice).toHaveBeenCalledWith({ invoice: 'utxob:Qq-Zz' });
       });
     });
 
     it('transferToken: rejects a request that names another asset than the one being sent, before anything is sent', async () => {
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi
-          .fn()
-          .mockResolvedValue({ invoice: 'rgb:full-invoice', recipientId: 'utxob:abc', assetId: 'rgb:the-asset-asked-for', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
+      const { w, sdkWallet } = await openWallet({
+        decodeRGBInvoice: decodes({ invoice: 'rgb:full-invoice', recipientId: 'utxob:abc', assetId: 'rgb:the-asset-asked-for' }),
         send: vi.fn().mockResolvedValue({ txid: 'tx-nope', batchTransferIdx: 1 }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
 
       await expect(w.transferToken('rgb:another-asset', 5n, 'rgb:full-invoice')).rejects.toThrow('This request asks for a different asset.');
 
@@ -392,94 +329,59 @@ describe('RgbWallet', () => {
     });
 
     it('transferToken: rejects when the amount disagrees with the invoice-embedded amount', async () => {
-      installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({
-          invoice: 'rgb:full-invoice',
-          recipientId: 'utxob:abc',
-          assetId: 'rgb:embedded-asset',
-          network: 'testnet',
-          assignment: { type: 'Fungible', amount: 42 },
-          expirationTimestamp: null,
-          transportEndpoints: [],
-        }),
+      const { w } = await openWallet({
+        decodeRGBInvoice: decodes({ invoice: 'rgb:full-invoice', recipientId: 'utxob:abc', assetId: 'rgb:embedded-asset', assignment: { type: 'Fungible', amount: 42 } }),
         send: vi.fn().mockResolvedValue({ txid: 'tx-nope', batchTransferIdx: 1 }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       await expect(w.transferToken('rgb:embedded-asset', 41n, 'rgb:full-invoice')).rejects.toThrow(/does not match the invoice/);
     });
 
     it('transferToken: funds the output of a witness request, and only of that kind', async () => {
       const send = vi.fn().mockResolvedValue({ txid: 'tx-w', batchTransferIdx: 1 });
-      const decode = vi.fn().mockResolvedValue({ invoice: 'rgb:w', recipientId: 'sb:wvout:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] });
-      installAdapter({ decodeRGBInvoice: decode, send });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const decode = decodes({ invoice: 'rgb:w', recipientId: 'sb:wvout:abc' });
+      const { w } = await openWallet({ decodeRGBInvoice: decode, send });
       await w.transferToken('rgb:asset', 5n, 'rgb:w');
       expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ witnessData: { amountSat: 1000 } }));
 
-      decode.mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] });
+      decode.mockResolvedValue(decoded(BLIND_REQUEST));
       await w.transferToken('rgb:asset', 5n, 'rgb:b');
       expect(send.mock.calls.at(-1)![0]).not.toHaveProperty('witnessData');
     });
 
     it('transferToken: keeps refreshing until the receiver answered and the transfer left the waiting state', async () => {
       vi.useFakeTimers();
-      try {
-        const listTransfers = vi
-          .fn()
-          .mockResolvedValueOnce([{ txid: 'tx-wait', status: 'WaitingCounterparty' }])
-          .mockResolvedValue([{ txid: 'tx-wait', status: 'WaitingConfirmations' }]);
-        const { sdkWallet } = installAdapter({
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-          send: vi.fn().mockResolvedValue({ txid: 'tx-wait', batchTransferIdx: 1 }),
-          listTransfers,
-        });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
-        await w.transferToken('rgb:asset', 5n, 'rgb:b');
-        const before = (sdkWallet.refresh as any).mock.calls.length;
-        await vi.advanceTimersByTimeAsync(10_000);
-        await vi.advanceTimersByTimeAsync(10_000);
-        expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 2);
-        // Left the waiting state on the second look: no third refresh.
-        await vi.advanceTimersByTimeAsync(60_000);
-        expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 2);
-      } finally {
-        vi.useRealTimers();
-      }
+      const listTransfers = vi
+        .fn()
+        .mockResolvedValueOnce([{ txid: 'tx-wait', status: 'WaitingCounterparty' }])
+        .mockResolvedValue([{ txid: 'tx-wait', status: 'WaitingConfirmations' }]);
+      const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: decodes(BLIND_REQUEST), send: vi.fn().mockResolvedValue({ txid: 'tx-wait', batchTransferIdx: 1 }), listTransfers });
+      await w.transferToken('rgb:asset', 5n, 'rgb:b');
+      const before = (sdkWallet.refresh as any).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 2);
+      // Left the waiting state on the second look: no third refresh.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 2);
     });
 
     it('transferToken: a receiver that stays silent is still asked once a minute after the first five', async () => {
       vi.useFakeTimers();
-      try {
-        const { sdkWallet } = installAdapter({
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-          send: vi.fn().mockResolvedValue({ txid: 'tx-slow', batchTransferIdx: 1 }),
-          listTransfers: vi.fn().mockResolvedValue([{ txid: 'tx-slow', status: 'WaitingCounterparty' }]),
-        });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
-        await w.transferToken('rgb:asset', 5n, 'rgb:b');
-        const before = (sdkWallet.refresh as any).mock.calls.length;
-        await vi.advanceTimersByTimeAsync(5 * 60_000);
-        expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 30);
-        await vi.advanceTimersByTimeAsync(10 * 60_000);
-        expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 40);
-      } finally {
-        vi.useRealTimers();
-      }
+      const { w, sdkWallet } = await openWallet({
+        decodeRGBInvoice: decodes(BLIND_REQUEST),
+        send: vi.fn().mockResolvedValue({ txid: 'tx-slow', batchTransferIdx: 1 }),
+        listTransfers: vi.fn().mockResolvedValue([{ txid: 'tx-slow', status: 'WaitingCounterparty' }]),
+      });
+      await w.transferToken('rgb:asset', 5n, 'rgb:b');
+      const before = (sdkWallet.refresh as any).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 30);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect((sdkWallet.refresh as any).mock.calls.length).toBe(before + 40);
     });
 
     it('requestReceive: the witness fallback asks for a confirmation too, and a caller can still set its own', async () => {
-      const { sdkWallet } = installAdapter({ blindReceive: vi.fn().mockRejectedValue(new Error('InsufficientAllocationSlots')) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ blindReceive: vi.fn().mockRejectedValue(new Error('InsufficientAllocationSlots')) });
       await w.requestReceive({ amount: 5 });
       expect(sdkWallet.witnessReceive).toHaveBeenCalledWith({ amount: 5, minConfirmations: 1 });
       await w.requestReceive({ amount: 5, minConfirmations: 3 });
@@ -487,41 +389,16 @@ describe('RgbWallet', () => {
     });
 
     it('reads request amounts that arrive as bigint (rgb-sdk-core beta.13 and later)', async () => {
-      const decoded = (amount: bigint) => ({
-        invoice: 'rgb:a',
-        assetId: 'rgb:asset',
-        assignment: { type: 'Fungible', amount },
-        recipientId: 'sb:utxob:abc',
-        network: 'testnet',
-        expirationTimestamp: null,
-        transportEndpoints: [],
-      });
-      const decodeRGBInvoice = vi.fn().mockResolvedValueOnce(decoded(250n)).mockResolvedValueOnce(decoded(0n));
-      installAdapter({ decodeRGBInvoice });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const asking = (amount: bigint) => decoded({ invoice: 'rgb:a', assetId: 'rgb:asset', assignment: { type: 'Fungible', amount }, recipientId: 'sb:utxob:abc' });
+      const decodeRGBInvoice = vi.fn().mockResolvedValueOnce(asking(250n)).mockResolvedValueOnce(asking(0n));
+      const { w } = await openWallet({ decodeRGBInvoice });
       expect((await w.decodeInvoice('rgb:a'))?.amount).toBe(250);
       expect((await w.decodeInvoice('rgb:a'))?.amount).toBeUndefined();
     });
 
     it('a request that names an asset with the amount left open (decoded as 0) has no fixed amount', async () => {
       const send = vi.fn().mockResolvedValue({ txid: 'tx-open', batchTransferIdx: 1 });
-      installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({
-          invoice: 'rgb:a',
-          assetId: 'rgb:asset',
-          assignment: { type: 'Fungible', amount: 0 },
-          recipientId: 'sb:utxob:abc',
-          network: 'testnet',
-          expirationTimestamp: null,
-          transportEndpoints: [],
-        }),
-        send,
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet({ decodeRGBInvoice: decodes({ invoice: 'rgb:a', assetId: 'rgb:asset', assignment: { type: 'Fungible', amount: 0 }, recipientId: 'sb:utxob:abc' }), send });
       expect((await w.decodeInvoice('rgb:a'))?.amount).toBeUndefined();
       await expect(w.transferToken('rgb:asset', 7n, 'rgb:a')).resolves.toBe('tx-open');
       expect(send).toHaveBeenCalledWith(expect.objectContaining({ amount: 7 }));
@@ -529,10 +406,7 @@ describe('RgbWallet', () => {
 
     it('getSendState: tells waiting for the receiver from broadcast, confirmed and failed', async () => {
       const listTransfers = vi.fn();
-      installAdapter({ listTransfers });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet({ listTransfers });
       const cases: [string, string][] = [
         ['WaitingCounterparty', 'waiting_receiver'],
         ['WaitingBroadcast', 'waiting_receiver'],
@@ -567,13 +441,6 @@ describe('RgbWallet', () => {
     };
     // One output for assets, and an asset on it: no output is empty, so a request is a witness one.
     const everyOutputTaken = { listUnspents: vi.fn().mockResolvedValue([{ utxo: { colorable: true, exists: true }, pendingBlinded: 0, rgbAllocations: [{ assetId: 'rgb:asset' }] }]) };
-    const openWallet = async (engine: object, storage: object = {}) => {
-      const { sdkWallet } = installAdapter(engine as any);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init(storage as any);
-      return { w, sdkWallet };
-    };
 
     it('requestReceive: hands out its own open default request again instead of reserving another output', async () => {
       const { transfers, later, engine } = engineThatKeepsRequests();
@@ -770,10 +637,7 @@ describe('RgbWallet', () => {
       const plainBitcoin = output({}, { colorable: false });
 
       const requestWith = async (unspents: unknown[]) => {
-        const { sdkWallet } = installAdapter({ listUnspents: vi.fn().mockResolvedValue(unspents) });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
+        const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(unspents) });
         const made = await w.requestReceive({ assetId: 'rgb:asset', amount: 5 });
         w.dispose();
         return { type: made.type, blind: (sdkWallet.blindReceive as any).mock.calls.length, witness: (sdkWallet.witnessReceive as any).mock.calls.length };
@@ -795,37 +659,6 @@ describe('RgbWallet', () => {
       it('leaves a wallet without asset outputs to the engine, which refuses a blind request itself', async () => {
         expect(await requestWith([plainBitcoin])).toEqual({ type: 'blind', blind: 1, witness: 0 });
       });
-    });
-
-    it('transferToken: makes colorable outputs and retries when the mobile bridge reports that none is free', async () => {
-      const bridged = Object.assign(new Error('RGB Lib operation failed'), { name: 'WalletBackendError', code: 'INSUFFICIENT_FUNDS', cause: { code: 'RGB_LIB_InsufficientAllocationSlots' } });
-      const send = vi.fn().mockRejectedValueOnce(bridged).mockResolvedValue({ txid: 'tx-retry', batchTransferIdx: 1 });
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-        send,
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const before = (sdkWallet.createUtxos as any).mock.calls.length;
-      await expect(w.transferToken('rgb:asset', 5n, 'rgb:b')).resolves.toBe('tx-retry');
-      expect((sdkWallet.createUtxos as any).mock.calls.length).toBe(before + 1);
-      expect(send).toHaveBeenCalledTimes(2);
-    });
-
-    it('transferToken: makes colorable outputs and retries when none is free for the change', async () => {
-      const send = vi.fn().mockRejectedValueOnce(new Error('InsufficientAllocationSlots')).mockResolvedValue({ txid: 'tx-retry', batchTransferIdx: 1 });
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-        send,
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const before = (sdkWallet.createUtxos as any).mock.calls.length;
-      await expect(w.transferToken('rgb:asset', 5n, 'rgb:b')).resolves.toBe('tx-retry');
-      expect((sdkWallet.createUtxos as any).mock.calls.length).toBe(before + 1);
-      expect(send).toHaveBeenCalledTimes(2);
     });
 
     // "No free output", as each engine's SDK builds the error. The web one: a code for the whole family and a sentence
@@ -860,38 +693,28 @@ describe('RgbWallet', () => {
     });
 
     it.each(noFreeOutput)('requestReceive: a witness request when %s has no output for a blind one', async (_name, error) => {
-      const { sdkWallet } = installAdapter({ blindReceive: vi.fn().mockRejectedValue(error()) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ blindReceive: vi.fn().mockRejectedValue(error()) });
       expect((await w.requestReceive()).type).toBe('witness');
       expect(sdkWallet.witnessReceive).toHaveBeenCalledOnce();
     });
 
-    it.each(noFreeOutput)('transferToken: makes colorable outputs and tries again when %s has none for the change', async (_name, error) => {
+    it.each([
+      ...noFreeOutput,
+      ['the mobile bridge (the code of the engine alone in the cause)', () => bridgedBare('InsufficientAllocationSlots')],
+      ['an engine that only names the error', () => new Error('InsufficientAllocationSlots')],
+    ])('transferToken: makes colorable outputs and tries again when %s has none for the change', async (_name, error) => {
       const send = vi.fn().mockRejectedValueOnce(error()).mockResolvedValue({ txid: 'tx-retry', batchTransferIdx: 1 });
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-        send,
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: decodes(BLIND_REQUEST), send });
       const before = (sdkWallet.createUtxos as any).mock.calls.length;
       await expect(w.transferToken('rgb:asset', 5n, 'rgb:b')).resolves.toBe('tx-retry');
       expect((sdkWallet.createUtxos as any).mock.calls.length).toBe(before + 1);
+      expect(send).toHaveBeenCalledTimes(2);
     });
 
     // Making outputs is a bitcoin transaction with a fee: only "no free output" is a reason for it.
     it.each(anotherRefusal)('transferToken: makes no outputs and sends once when the refusal is %s', async (_name, error) => {
       const send = vi.fn().mockRejectedValue(error());
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:b', recipientId: 'sb:utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-        send,
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: decodes(BLIND_REQUEST), send });
       const before = (sdkWallet.createUtxos as any).mock.calls.length;
       await expect(w.transferToken('rgb:asset', 5n, 'rgb:b')).rejects.toThrow();
       expect((sdkWallet.createUtxos as any).mock.calls.length).toBe(before);
@@ -904,19 +727,19 @@ describe('RgbWallet', () => {
     const ASSET = { ticker: 'DEMO', name: 'Demo Token', precision: 2, amounts: [1000] };
     const ISSUED = { assetId: 'rgb:demo-asset', ticker: 'DEMO', name: 'Demo Token', precision: 2 };
     async function issuer(overrides: Partial<IRgbWallet>) {
-      const { sdkWallet } = installAdapter(overrides);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet(overrides);
       const calls = (fn: unknown) => (fn as ReturnType<typeof vi.fn>).mock.calls;
       return { w, sdkWallet, outputsMade: calls(sdkWallet.createUtxos).length, uploads: calls(sdkWallet.vssBackup).length, calls };
     }
+    const issuedByEngine = () => ({ ...ISSUED, issuedSupply: 1000 });
+    const issuesOnSecondTry = (refusal: Error) => vi.fn().mockRejectedValueOnce(refusal).mockResolvedValue(issuedByEngine());
+    const neverHasAnOutput = () =>
+      vi.fn().mockImplementation(async () => {
+        throw noFreeOutput[2][1]();
+      });
 
     it.each(noFreeOutput)('issueAssetNia, asked to make an output: makes one and issues again when %s has none', async (_name, error) => {
-      const issueAssetNia = vi
-        .fn()
-        .mockRejectedValueOnce(error())
-        .mockResolvedValue({ ...ISSUED, issuedSupply: 1000 });
+      const issueAssetNia = issuesOnSecondTry(error());
       const { w, sdkWallet, outputsMade, uploads, calls } = await issuer({ issueAssetNia });
       await expect(w.issueAssetNia(ASSET, { makeOutput: true })).resolves.toEqual(ISSUED);
       expect(calls(sdkWallet.createUtxos).length).toBe(outputsMade + 1);
@@ -928,10 +751,7 @@ describe('RgbWallet', () => {
     });
 
     it('issueAssetNia, asked to make an output: no asset is issued when the upload of the output finds the cloud copy is not ours', async () => {
-      const issueAssetNia = vi
-        .fn()
-        .mockRejectedValueOnce(noFreeOutput[2][1]())
-        .mockResolvedValue({ ...ISSUED, issuedSupply: 1000 });
+      const issueAssetNia = issuesOnSecondTry(noFreeOutput[2][1]());
       const conflict = Object.assign(new Error('The VSS backup changed since this wallet last uploaded or restored it (version 4)'), { code: 'VSS_VERSION_CONFLICT' });
       const { w, sdkWallet, outputsMade, calls } = await issuer({ issueAssetNia, vssBackup: vi.fn().mockRejectedValue(conflict) });
       await expect(w.issueAssetNia(ASSET, { makeOutput: true })).rejects.toBeInstanceOf(RgbUsedElsewhereError);
@@ -966,9 +786,7 @@ describe('RgbWallet', () => {
     });
 
     it('issueAssetNia, asked to make an output: the output is uploaded also when the second try fails', async () => {
-      const issueAssetNia = vi.fn().mockImplementation(async () => {
-        throw noFreeOutput[2][1]();
-      });
+      const issueAssetNia = neverHasAnOutput();
       const { w, sdkWallet, outputsMade, uploads, calls } = await issuer({ issueAssetNia });
       await expect(w.issueAssetNia(ASSET, { makeOutput: true })).rejects.toSatisfy(isInsufficientAllocationSlots);
       expect(calls(sdkWallet.createUtxos).length).toBe(outputsMade + 1);
@@ -978,9 +796,7 @@ describe('RgbWallet', () => {
     });
 
     it('issueAssetNia, asked to make an output: says in words that the output needs bitcoin', async () => {
-      const issueAssetNia = vi.fn().mockImplementation(async () => {
-        throw noFreeOutput[2][1]();
-      });
+      const issueAssetNia = neverHasAnOutput();
       const createUtxos = vi.fn().mockRejectedValue(bridged('needed=1300, available=0', 'InsufficientBitcoins'));
       const { w, sdkWallet, uploads, calls } = await issuer({ issueAssetNia, createUtxos });
       await expect(w.issueAssetNia(ASSET, { makeOutput: true })).rejects.toThrow('Not enough bitcoin in this wallet to make an output for the asset. Send some bitcoin to it and try again.');
@@ -991,9 +807,7 @@ describe('RgbWallet', () => {
     });
 
     it('issueAssetNia, asked to make an output: another failure of the output is passed on as it is', async () => {
-      const issueAssetNia = vi.fn().mockImplementation(async () => {
-        throw noFreeOutput[2][1]();
-      });
+      const issueAssetNia = neverHasAnOutput();
       const indexerDown = bridged('RGB Lib operation failed', 'InvalidIndexer', 'NATIVE_ERROR');
       const { w, sdkWallet, uploads, calls } = await issuer({ issueAssetNia, createUtxos: vi.fn().mockRejectedValue(indexerDown) });
       await expect(w.issueAssetNia(ASSET, { makeOutput: true })).rejects.toBe(indexerDown);
@@ -1008,94 +822,48 @@ describe('RgbWallet', () => {
         code: 'INSUFFICIENT_FUNDS',
         cause: Object.assign(new Error('needed=284209, available=284208'), { code: 'RGB_LIB_InsufficientBitcoins' }),
       });
-
-    it.each([
+    const notEnoughBitcoin: [string, () => Error][] = [
       ['the web engine', () => new Error('InsufficientBitcoins { needed: 1300, available: 0 }')],
       ['the React Native bridge', rnInsufficientBitcoins],
-    ])('pay(): says bitcoin is missing instead of the error of %s', async (_name, error) => {
-      installAdapter({ sendBtc: vi.fn().mockRejectedValue(error()) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+    ];
+
+    it.each(notEnoughBitcoin)('pay(): says bitcoin is missing instead of the error of %s', async (_name, error) => {
+      const { w } = await openWallet({ sendBtc: vi.fn().mockRejectedValue(error()) });
       await expect(w.pay('tb1pexample', 1000)).rejects.toThrow('Not enough bitcoin for this amount and the network fee.');
     });
 
     it('pay(): any other failure of the engine is passed on as it is', async () => {
-      installAdapter({ sendBtc: vi.fn().mockRejectedValue(Object.assign(new Error('InvalidAddress'), { code: 'INSUFFICIENT_FUNDS' })) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet({ sendBtc: vi.fn().mockRejectedValue(Object.assign(new Error('InvalidAddress'), { code: 'INSUFFICIENT_FUNDS' })) });
       await expect(w.pay('tb1pexample', 1000)).rejects.toThrow('InvalidAddress');
     });
 
-    it('transferToken: says bitcoin is missing for the fee also for the error of the React Native bridge', async () => {
-      installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:any', recipientId: 'utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-        send: vi.fn().mockRejectedValue(rnInsufficientBitcoins()),
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      await expect(w.transferToken('rgb:asset', 5n, 'rgb:any')).rejects.toThrow(/Not enough bitcoin in this wallet to pay the network fee \(about 300 sats\)/);
-    });
-
-    it('transferToken: says bitcoin is missing for the fee instead of the engine error', async () => {
-      installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({ invoice: 'rgb:any', recipientId: 'utxob:abc', network: 'testnet', expirationTimestamp: null, transportEndpoints: [] }),
-        send: vi.fn().mockRejectedValue(new Error('InsufficientBitcoins { needed: 1300, available: 0 }')),
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+    it.each(notEnoughBitcoin)('transferToken: says bitcoin is missing for the fee instead of the error of %s', async (_name, error) => {
+      const { w } = await openWallet({ decodeRGBInvoice: decodes({ invoice: 'rgb:any', recipientId: 'utxob:abc' }), send: vi.fn().mockRejectedValue(error()) });
       await expect(w.transferToken('rgb:asset', 5n, 'rgb:any')).rejects.toThrow(/Not enough bitcoin in this wallet to pay the network fee \(about 300 sats\)/);
     });
 
     it('transferToken: passes amount/assetId for an "any-amount" / "any-asset" invoice', async () => {
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({
-          invoice: 'rgb:open-invoice',
-          recipientId: 'utxob:open',
-          // No assetId, no amount → invoice is the open / "tip jar" form.
-          network: 'testnet',
-          assignment: { type: 'Any' },
-          expirationTimestamp: null,
-          transportEndpoints: [],
-        }),
+      const { w, sdkWallet } = await openWallet({
+        // No assetId, no amount → invoice is the open / "tip jar" form.
+        decodeRGBInvoice: decodes({ invoice: 'rgb:open-invoice', recipientId: 'utxob:open', assignment: { type: 'Any' } }),
         send: vi.fn().mockResolvedValue({ txid: 'tx-open', batchTransferIdx: 2 }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       const txid = await w.transferToken('nia-A', 100n, 'rgb:open-invoice');
       expect(txid).toBe('tx-open');
       expect(sdkWallet.send).toHaveBeenCalledWith({ invoice: 'rgb:open-invoice', feeRate: 1, assetId: 'nia-A', amount: 100 });
     });
 
     it('decodeInvoice: returns the projected shape', async () => {
-      const { sdkWallet } = installAdapter({
-        decodeRGBInvoice: vi.fn().mockResolvedValue({
-          invoice: 'rgb:abc',
-          recipientId: 'utxob:r',
-          assetId: 'rgb:asset-1',
-          network: 'testnet',
-          assignment: { type: 'Fungible', amount: 7 },
-          expirationTimestamp: 1730000000,
-          transportEndpoints: [],
-        }),
+      const { w, sdkWallet } = await openWallet({
+        decodeRGBInvoice: decodes({ invoice: 'rgb:abc', recipientId: 'utxob:r', assetId: 'rgb:asset-1', assignment: { type: 'Fungible', amount: 7 }, expirationTimestamp: 1730000000 }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       const out = await w.decodeInvoice('rgb:abc');
       expect(out).toEqual({ assetId: 'rgb:asset-1', amount: 7, expirationTimestamp: 1730000000, recipientId: 'utxob:r' });
       expect(sdkWallet.decodeRGBInvoice).toHaveBeenCalledWith({ invoice: 'rgb:abc' });
     });
 
     it('decodeInvoice: returns null on SDK error (caller falls back to manual entry)', async () => {
-      installAdapter({ decodeRGBInvoice: vi.fn().mockRejectedValue(new Error('bad invoice')) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet({ decodeRGBInvoice: vi.fn().mockRejectedValue(new Error('bad invoice')) });
       const out = await w.decodeInvoice('rgb:bad');
       expect(out).toBeNull();
     });
@@ -1103,16 +871,14 @@ describe('RgbWallet', () => {
 
   describe('tokens', () => {
     it('fetchTokenBalances maps NIA + CFA + IFA assets to CachedTokenInfo', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-1', name: 'Token A', ticker: 'A', precision: 2, balance: { settled: 10, future: 10, spendable: 10 } }],
-        cfa: [{ assetId: 'cfa-1', name: 'Collectible', precision: 0, balance: { settled: 1, future: 1, spendable: 1 } }],
-        ifa: [],
-        uda: [],
+      const { w } = await openWallet({
+        listAssets: vi.fn().mockResolvedValue({
+          nia: [{ assetId: 'nia-1', name: 'Token A', ticker: 'A', precision: 2, balance: balance(10) }],
+          cfa: [{ assetId: 'cfa-1', name: 'Collectible', precision: 0, balance: balance(1) }],
+          ifa: [],
+          uda: [],
+        }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       await w.fetchTokenBalances();
       const balances = w.getTokenBalances();
       expect(balances).toHaveLength(2);
@@ -1126,79 +892,45 @@ describe('RgbWallet', () => {
   });
 
   describe('getCommonTransactions', () => {
-    it('lists bridged (BFA) assets, the schema USDT on Bitcoin uses', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [],
-        cfa: [],
-        ifa: [],
-        uda: [],
-        // The pinned asset, under the ticker and name it gives itself.
-        bfa: [{ assetId: RGB_USDT_ASSETS[NETWORK_RGB_TESTNET]!.assetId, name: 'USDTBitcoin', ticker: 'USDTBitcoin', precision: 6, balance: { settled: 5000000, future: 5000000, spendable: 5000000 } }],
+    const fungible = (amount: number) => ({ type: 'Fungible', amount });
+    /** A transaction on the network, as the engine lists it. */
+    const mined = (txid: string, over: object = {}) => ({ transactionType: 'RgbSend', txid, received: 0, sent: 0, fee: 50, confirmationTime: { height: 1, timestamp: 1700000000 }, ...over });
+    /** A transfer of an asset, as the engine lists it: a settled send unless `over` says otherwise. */
+    const transfer = (over: object = {}) => ({ idx: 1, batchTransferIdx: 1, createdAt: 1700000000000, updatedAt: 1700000000000, status: 'Settled', kind: 'Send', transportEndpoints: [], ...over });
+    /** The history of a wallet with these NIA assets, transactions and transfers: one list for whichever asset is asked about, or a list per asset id. */
+    const historyOf = async ({ assets = [], transactions = [], transfers = [] }: { assets?: object[]; transactions?: object[]; transfers?: object[] | Record<string, object[]> }) => {
+      const perAsset = async (assetId?: string) => (transfers as Record<string, object[]>)[assetId ?? ''] ?? [];
+      const { w } = await openWallet({
+        listAssets: vi.fn().mockResolvedValue({ nia: assets, cfa: [], ifa: [], uda: [] }),
+        listTransactions: vi.fn().mockResolvedValue(transactions),
+        listTransfers: Array.isArray(transfers) ? vi.fn().mockResolvedValue(transfers) : vi.fn().mockImplementation(perAsset),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      return w.getCommonTransactions();
+    };
+
+    it('lists bridged (BFA) assets, the schema USDT on Bitcoin uses', async () => {
+      // The pinned asset, under the ticker and name it gives itself.
+      const bfa = [{ assetId: RGB_USDT_ASSETS[NETWORK_RGB_TESTNET]!.assetId, name: 'USDTBitcoin', ticker: 'USDTBitcoin', precision: 6, balance: balance(5000000) }];
+      const { w } = await openWallet({ listAssets: vi.fn().mockResolvedValue({ nia: [], cfa: [], ifa: [], uda: [], bfa }) });
       await w.ensureTokenBalancesLoaded();
       expect(w.getTokenBalances()).toEqual([expect.objectContaining({ id: RGB_USDT_ASSETS[NETWORK_RGB_TESTNET]!.assetId, symbol: 'USDT', name: 'Tether USD', decimals: 6, balance: '5000000' })]);
     });
 
     it('attributes per-transfer tokenId correctly across multiple assets', async () => {
-      const { sdkWallet } = installAdapter();
-      // Two assets in the wallet
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [
-          { assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 2, balance: { settled: 0, future: 0, spendable: 0 } },
-          { assetId: 'nia-B', name: 'Token B', ticker: 'B', precision: 0, balance: { settled: 0, future: 0, spendable: 0 } },
+      const txs = await historyOf({
+        // Two assets in the wallet
+        assets: [
+          { assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 2, balance: balance(0) },
+          { assetId: 'nia-B', name: 'Token B', ticker: 'B', precision: 0, balance: balance(0) },
         ],
-        cfa: [],
-        ifa: [],
-        uda: [],
+        // On-chain txs
+        transactions: [mined('txA', { confirmationTime: { height: 100, timestamp: 1700000000 } }), mined('txB', { confirmationTime: { height: 101, timestamp: 1700000100 } })],
+        // Per-asset transfers: listTransfers is called once per asset id with that id passed in
+        transfers: {
+          'nia-A': [transfer({ assignments: [fungible(10)], txid: 'txA' })],
+          'nia-B': [transfer({ idx: 2, batchTransferIdx: 2, createdAt: 1700000100000, updatedAt: 1700000100000, kind: 'ReceiveBlind', assignments: [fungible(7)], txid: 'txB' })],
+        },
       });
-      // On-chain txs
-      (sdkWallet.listTransactions as any) = vi.fn().mockResolvedValue([
-        { transactionType: 'RgbSend', txid: 'txA', received: 0, sent: 0, fee: 50, confirmationTime: { height: 100, timestamp: 1700000000 } },
-        { transactionType: 'RgbSend', txid: 'txB', received: 0, sent: 0, fee: 50, confirmationTime: { height: 101, timestamp: 1700000100 } },
-      ]);
-      // Per-asset transfers: listTransfers is called once per asset id with that id passed in
-      (sdkWallet.listTransfers as any) = vi.fn().mockImplementation(async (assetId?: string) => {
-        if (assetId === 'nia-A') {
-          return [
-            {
-              idx: 1,
-              batchTransferIdx: 1,
-              createdAt: 1700000000000,
-              updatedAt: 1700000000000,
-              status: 'Settled',
-              kind: 'Send',
-              assignments: [{ type: 'Fungible', amount: 10 }],
-              transportEndpoints: [],
-              txid: 'txA',
-            },
-          ];
-        }
-        if (assetId === 'nia-B') {
-          return [
-            {
-              idx: 2,
-              batchTransferIdx: 2,
-              createdAt: 1700000100000,
-              updatedAt: 1700000100000,
-              status: 'Settled',
-              kind: 'ReceiveBlind',
-              assignments: [{ type: 'Fungible', amount: 7 }],
-              transportEndpoints: [],
-              txid: 'txB',
-            },
-          ];
-        }
-        return [];
-      });
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs).toHaveLength(2);
       // sorted descending by timestamp → txB (nia-B) first
       expect(txs[0].txid).toBe('txB');
@@ -1212,43 +944,20 @@ describe('RgbWallet', () => {
     });
 
     it('emits pending transfers (no mined txid) under a namespaced key, with two assets in the wallet', async () => {
-      const { sdkWallet } = installAdapter();
       // Two assets in the wallet: the pending transfer belongs to one (nia-A)
       // and listTransfers('nia-B') returns an empty array. This exercises the
       // per-asset iteration actually filtering to the right asset.
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [
-          { assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: { settled: 0, future: 0, spendable: 0 } },
-          { assetId: 'nia-B', name: 'Token B', ticker: 'B', precision: 0, balance: { settled: 0, future: 0, spendable: 0 } },
+      const txs = await historyOf({
+        assets: [
+          { assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: balance(0) },
+          { assetId: 'nia-B', name: 'Token B', ticker: 'B', precision: 0, balance: balance(0) },
         ],
-        cfa: [],
-        ifa: [],
-        uda: [],
+        transfers: {
+          'nia-A': [
+            transfer({ idx: 99, createdAt: 1700000200000, updatedAt: 1700000200000, status: 'WaitingCounterparty', requestedAssignment: fungible(5), invoiceString: 'rgb:pending-invoice-xyz' }),
+          ],
+        },
       });
-      (sdkWallet.listTransactions as any) = vi.fn().mockResolvedValue([]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockImplementation(async (assetId?: string) => {
-        if (assetId === 'nia-A') {
-          return [
-            {
-              idx: 99,
-              batchTransferIdx: 1,
-              createdAt: 1700000200000,
-              updatedAt: 1700000200000,
-              status: 'WaitingCounterparty',
-              kind: 'Send',
-              requestedAssignment: { type: 'Fungible', amount: 5 },
-              transportEndpoints: [],
-              invoiceString: 'rgb:pending-invoice-xyz',
-            },
-          ];
-        }
-        return [];
-      });
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs).toHaveLength(1);
       expect(txs[0].status).toBe('pending');
       expect(txs[0].direction).toBe('send');
@@ -1260,38 +969,12 @@ describe('RgbWallet', () => {
       // Defense-in-depth: if the SDK (or a future pagination bug) returns the
       // same assignment twice, our (assetId, amount, recipient, kind) key
       // collapses the repeat rather than double-reporting the transfer.
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: { settled: 0, future: 0, spendable: 0 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
+      const txs = await historyOf({
+        assets: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: balance(0) }],
+        transactions: [mined('tx1', { fee: 10 })],
+        // The second assignment is a duplicate entry.
+        transfers: [transfer({ assignments: [fungible(42), fungible(42)], txid: 'tx1', recipientId: 'rcp-1' })],
       });
-      (sdkWallet.listTransactions as any) = vi
-        .fn()
-        .mockResolvedValue([{ transactionType: 'RgbSend', txid: 'tx1', received: 0, sent: 0, fee: 10, confirmationTime: { height: 1, timestamp: 1700000000 } }]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          createdAt: 1700000000000,
-          updatedAt: 1700000000000,
-          status: 'Settled',
-          kind: 'Send',
-          assignments: [
-            { type: 'Fungible', amount: 42 },
-            { type: 'Fungible', amount: 42 }, // duplicate entry
-          ],
-          transportEndpoints: [],
-          txid: 'tx1',
-          recipientId: 'rcp-1',
-        },
-      ]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs).toHaveLength(1);
       expect(txs[0].tokenTransfers).toHaveLength(1); // duplicate collapsed
     });
@@ -1302,36 +985,12 @@ describe('RgbWallet', () => {
       // amount the user actually transferred lives on `requestedAssignment`
       // (mirrored from the invoice). Without this, the tx history would
       // display the change amount instead of the transferred amount.
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 8, balance: { settled: 899, future: 899, spendable: 899 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
+      const txs = await historyOf({
+        assets: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 8, balance: balance(899) }],
+        transactions: [mined('tx-send', { fee: 155 })],
+        // `assignments` is the change UTXO.
+        transfers: [transfer({ requestedAssignment: fungible(100), assignments: [fungible(899)], txid: 'tx-send', recipientId: 'utxob:recipient-1' })],
       });
-      (sdkWallet.listTransactions as any) = vi
-        .fn()
-        .mockResolvedValue([{ transactionType: 'RgbSend', txid: 'tx-send', received: 0, sent: 0, fee: 155, confirmationTime: { height: 1, timestamp: 1700000000 } }]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          createdAt: 1700000000000,
-          updatedAt: 1700000000000,
-          status: 'Settled',
-          kind: 'Send',
-          requestedAssignment: { type: 'Fungible', amount: 100 },
-          assignments: [{ type: 'Fungible', amount: 899 }], // change UTXO
-          transportEndpoints: [],
-          txid: 'tx-send',
-          recipientId: 'utxob:recipient-1',
-        },
-      ]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs).toHaveLength(1);
       expect(txs[0].tokenTransfers?.[0].amount).toBe(100); // not 899
     });
@@ -1343,36 +1002,11 @@ describe('RgbWallet', () => {
       // `!transaction.amount`. So for a token-only RGB tx we want
       // `counterparty` set and `amount` left undefined (the on-chain dust/
       // fee isn't what the user moved).
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 8, balance: { settled: 0, future: 0, spendable: 0 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
+      const txs = await historyOf({
+        assets: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 8, balance: balance(0) }],
+        transactions: [mined('tx-send', { sent: 200, fee: 155 })],
+        transfers: [transfer({ requestedAssignment: fungible(100), assignments: [fungible(899)], txid: 'tx-send', recipientId: 'utxob:bcB8PI8V-FfeJp6L' })],
       });
-      (sdkWallet.listTransactions as any) = vi
-        .fn()
-        .mockResolvedValue([{ transactionType: 'RgbSend', txid: 'tx-send', received: 0, sent: 200, fee: 155, confirmationTime: { height: 1, timestamp: 1700000000 } }]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          createdAt: 1700000000000,
-          updatedAt: 1700000000000,
-          status: 'Settled',
-          kind: 'Send',
-          requestedAssignment: { type: 'Fungible', amount: 100 },
-          assignments: [{ type: 'Fungible', amount: 899 }],
-          transportEndpoints: [],
-          txid: 'tx-send',
-          recipientId: 'utxob:bcB8PI8V-FfeJp6L',
-        },
-      ]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs).toHaveLength(1);
       expect(txs[0].direction).toBe('send');
       expect(txs[0].counterparty).toBe('utxob:bcB8PI8V-FfeJp6L');
@@ -1386,17 +1020,7 @@ describe('RgbWallet', () => {
       // wallet — which surface in `listTransactions` but have no
       // corresponding `listTransfers` entry — must keep showing the BTC
       // amount as the primary figure.
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({ nia: [], cfa: [], ifa: [], uda: [] });
-      (sdkWallet.listTransactions as any) = vi
-        .fn()
-        .mockResolvedValue([{ transactionType: 'User', txid: 'tx-btc', received: 0, sent: 5000, fee: 200, confirmationTime: { height: 1, timestamp: 1700000000 } }]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
+      const txs = await historyOf({ transactions: [mined('tx-btc', { transactionType: 'User', sent: 5000, fee: 200 })] });
       expect(txs).toHaveLength(1);
       expect(txs[0].direction).toBe('send');
       expect(txs[0].amount).toBe(5000);
@@ -1409,34 +1033,11 @@ describe('RgbWallet', () => {
       // transferred" ambiguity — `assignments[]` IS the inbound delta. And
       // RGB blind/witness receives don't reveal sender, so counterparty
       // should remain unset (the To/From field will render as "—").
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 8, balance: { settled: 100, future: 100, spendable: 100 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
+      const txs = await historyOf({
+        assets: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 8, balance: balance(100) }],
+        transactions: [mined('tx-recv', { received: 1000, fee: 0 })],
+        transfers: [transfer({ kind: 'ReceiveBlind', assignments: [fungible(100)], txid: 'tx-recv' })],
       });
-      (sdkWallet.listTransactions as any) = vi
-        .fn()
-        .mockResolvedValue([{ transactionType: 'RgbSend', txid: 'tx-recv', received: 1000, sent: 0, fee: 0, confirmationTime: { height: 1, timestamp: 1700000000 } }]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          createdAt: 1700000000000,
-          updatedAt: 1700000000000,
-          status: 'Settled',
-          kind: 'ReceiveBlind',
-          assignments: [{ type: 'Fungible', amount: 100 }],
-          transportEndpoints: [],
-          txid: 'tx-recv',
-        },
-      ]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs).toHaveLength(1);
       expect(txs[0].direction).toBe('receive');
       expect(txs[0].tokenTransfers?.[0].amount).toBe(100);
@@ -1449,117 +1050,60 @@ describe('RgbWallet', () => {
       // without `requestedAssignment`. Falling back to `assignments[]`
       // keeps the UI showing *something* rather than rendering an empty
       // token row.
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: { settled: 0, future: 0, spendable: 0 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
+      const txs = await historyOf({
+        assets: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: balance(0) }],
+        transactions: [mined('tx-fallback')],
+        // requestedAssignment intentionally absent
+        transfers: [transfer({ assignments: [fungible(42)], txid: 'tx-fallback', recipientId: 'rcp-fallback' })],
       });
-      (sdkWallet.listTransactions as any) = vi
-        .fn()
-        .mockResolvedValue([{ transactionType: 'RgbSend', txid: 'tx-fallback', received: 0, sent: 0, fee: 50, confirmationTime: { height: 1, timestamp: 1700000000 } }]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          createdAt: 1700000000000,
-          updatedAt: 1700000000000,
-          status: 'Settled',
-          kind: 'Send',
-          // requestedAssignment intentionally absent
-          assignments: [{ type: 'Fungible', amount: 42 }],
-          transportEndpoints: [],
-          txid: 'tx-fallback',
-          recipientId: 'rcp-fallback',
-        },
-      ]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
       expect(txs[0].tokenTransfers?.[0].amount).toBe(42);
       expect(txs[0].counterparty).toBe('rcp-fallback');
     });
 
-    it('handles transfer timestamps in seconds (RN binding) without dividing them into 1970', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: { settled: 100, future: 100, spendable: 100 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
-      });
-      (sdkWallet.listTransactions as any) = vi.fn().mockResolvedValue([]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          // 10-digit unix seconds, as the RN binding actually emits.
-          createdAt: 1784000000,
-          updatedAt: 1784000000,
-          status: 'WaitingConfirmations',
-          kind: 'ReceiveBlind',
-          assignments: [{ type: 'Fungible', amount: 100 }],
-          transportEndpoints: [],
-          txid: 'tx-seconds',
-        },
-      ]);
+    const usdt = { assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: balance(100) };
 
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
+    it.each([
+      // 10-digit unix seconds, as the RN binding actually emits: the result is NOT 1784000 (i.e. NOT scaled down).
+      [
+        'handles transfer timestamps in seconds (RN binding) without dividing them into 1970',
+        usdt,
+        transfer({ createdAt: 1784000000, updatedAt: 1784000000, status: 'WaitingConfirmations', kind: 'ReceiveBlind', assignments: [fungible(100)], txid: 'tx-seconds' }),
+      ],
+      // 13-digit ms — anything over 1e12 falls into the "looks like ms" branch.
+      [
+        'handles transfer timestamps in milliseconds (older SDK / test fixtures) by scaling to seconds',
+        { assetId: 'nia-A', name: 'A', ticker: 'A', precision: 0, balance: balance(0) },
+        transfer({ createdAt: 1784000000000, updatedAt: 1784000000000, kind: 'ReceiveBlind', assignments: [fungible(1)], txid: 'tx-millis' }),
+      ],
+    ])('%s', async (_name, asset, listed) => {
+      const txs = await historyOf({ assets: [asset], transfers: [listed] });
       expect(txs).toHaveLength(1);
-      expect(txs[0].timestamp).toBe(1784000000); // NOT 1784000 (i.e. NOT scaled down)
+      expect(txs[0].timestamp).toBe(1784000000);
     });
 
     describe('a receive request nobody has paid', () => {
-      const historyOf = async (transfers: any[]) => {
-        const { sdkWallet } = installAdapter();
-        (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-          nia: [{ assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: { settled: 100, future: 100, spendable: 100 } }],
-          cfa: [],
-          ifa: [],
-          uda: [],
-        });
-        (sdkWallet.listTransactions as any) = vi.fn().mockResolvedValue([]);
-        (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue(transfers);
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
-        return w.getCommonTransactions();
-      };
-      const request = {
-        idx: 1,
-        batchTransferIdx: 1,
-        createdAt: 1784000000,
-        updatedAt: 1784000000,
-        assignments: [],
-        transportEndpoints: [],
-        recipientId: 'sb:utxob:open',
-        invoiceString: 'rgb:~/~/~/sb:utxob:open',
-      };
+      const history = (transfers: object[]) => historyOf({ assets: [usdt], transfers });
+      // Every case gives it a kind and a status of its own.
+      const request = transfer({ createdAt: 1784000000, updatedAt: 1784000000, assignments: [], recipientId: 'sb:utxob:open', invoiceString: 'rgb:~/~/~/sb:utxob:open' });
 
       it.each(['ReceiveBlind', 'ReceiveWitness'])('is not a history row while it waits (%s)', async (kind) => {
-        expect(await historyOf([{ ...request, kind, status: 'WaitingCounterparty' }])).toEqual([]);
+        expect(await history([{ ...request, kind, status: 'WaitingCounterparty' }])).toEqual([]);
       });
 
       it('is not a history row after it expired', async () => {
-        expect(await historyOf([{ ...request, kind: 'ReceiveBlind', status: 'Failed' }])).toEqual([]);
+        expect(await history([{ ...request, kind: 'ReceiveBlind', status: 'Failed' }])).toEqual([]);
       });
 
       it('becomes a row as soon as a payment for it is on the network', async () => {
-        const txs = await historyOf([{ ...request, kind: 'ReceiveBlind', status: 'WaitingConfirmations', txid: 'tx-paid', assignments: [{ type: 'Fungible', amount: 7 }] }]);
+        const txs = await history([{ ...request, kind: 'ReceiveBlind', status: 'WaitingConfirmations', txid: 'tx-paid', assignments: [fungible(7)] }]);
         expect(txs).toHaveLength(1);
         expect(txs[0]).toMatchObject({ txid: 'tx-paid', direction: 'receive', status: 'pending', statusNote: 'Waiting for confirmation' });
         expect(txs[0].tokenTransfers?.[0].amount).toBe(7);
       });
 
       it('an issued asset stays listed: it never has a transaction', async () => {
-        const txs = await historyOf([
-          { idx: 2, batchTransferIdx: 2, createdAt: 1784000000, updatedAt: 1784000000, kind: 'Issuance', status: 'Settled', assignments: [{ type: 'Fungible', amount: 1000 }], transportEndpoints: [] },
+        const txs = await history([
+          { idx: 2, batchTransferIdx: 2, createdAt: 1784000000, updatedAt: 1784000000, kind: 'Issuance', status: 'Settled', assignments: [fungible(1000)], transportEndpoints: [] },
         ]);
         expect(txs).toHaveLength(1);
         expect(txs[0]).toMatchObject({ direction: 'receive', status: 'confirmed' });
@@ -1567,76 +1111,36 @@ describe('RgbWallet', () => {
       });
 
       it("a send without a transaction id stays listed: it is the user's own action", async () => {
-        const txs = await historyOf([{ ...request, kind: 'Send', status: 'Failed', requestedAssignment: { type: 'Fungible', amount: 3 } }]);
+        const txs = await history([{ ...request, kind: 'Send', status: 'Failed', requestedAssignment: fungible(3) }]);
         expect(txs).toHaveLength(1);
         expect(txs[0]).toMatchObject({ direction: 'send', status: 'failed' });
       });
-    });
-
-    it('handles transfer timestamps in milliseconds (older SDK / test fixtures) by scaling to seconds', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-A', name: 'A', ticker: 'A', precision: 0, balance: { settled: 0, future: 0, spendable: 0 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
-      });
-      (sdkWallet.listTransactions as any) = vi.fn().mockResolvedValue([]);
-      (sdkWallet.listTransfers as any) = vi.fn().mockResolvedValue([
-        {
-          idx: 1,
-          batchTransferIdx: 1,
-          // 13-digit ms — anything over 1e12 falls into the "looks like ms" branch.
-          createdAt: 1784000000000,
-          updatedAt: 1784000000000,
-          status: 'Settled',
-          kind: 'ReceiveBlind',
-          assignments: [{ type: 'Fungible', amount: 1 }],
-          transportEndpoints: [],
-          txid: 'tx-millis',
-        },
-      ]);
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const txs = await w.getCommonTransactions();
-      expect(txs).toHaveLength(1);
-      expect(txs[0].timestamp).toBe(1784000000);
     });
   });
 
   describe('fetchTokenBalances', () => {
     it('tolerates SDK builds without listChannels — falls back to on-chain balance only', async () => {
-      const { sdkWallet } = installAdapter();
-      delete (sdkWallet as any).listChannels;
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [{ assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: { settled: 42, future: 42, spendable: 42 } }],
-        cfa: [],
-        ifa: [],
-        uda: [],
+      const { sdkWallet } = installAdapter({
+        listAssets: vi.fn().mockResolvedValue({ nia: [{ assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: balance(42) }], cfa: [], ifa: [], uda: [] }),
       });
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
+      delete (sdkWallet as any).listChannels;
+      const w = newWallet();
       await w.init({} as any);
       await w.fetchTokenBalances();
       expect(w.getTokenBalances()[0].balance).toBe('42');
     });
 
     it('keeps what is accepted but not confirmed apart from what can be spent', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockResolvedValue({
-        nia: [
-          { assetId: 'in', name: 'In', ticker: 'IN', precision: 0, balance: { settled: 10, future: 35, spendable: 10 } },
-          // Our own send of 5 in flight: the change of 95 comes back with the confirmation.
-          { assetId: 'out', name: 'Out', ticker: 'OUT', precision: 0, balance: { settled: 100, future: 95, spendable: 0 } },
-          { assetId: 'idle', name: 'Idle', ticker: 'IDL', precision: 0, balance: { settled: 7, future: 7, spendable: 7 } },
-        ],
+      const { w } = await openWallet({
+        listAssets: vi.fn().mockResolvedValue({
+          nia: [
+            { assetId: 'in', name: 'In', ticker: 'IN', precision: 0, balance: { settled: 10, future: 35, spendable: 10 } },
+            // Our own send of 5 in flight: the change of 95 comes back with the confirmation.
+            { assetId: 'out', name: 'Out', ticker: 'OUT', precision: 0, balance: { settled: 100, future: 95, spendable: 0 } },
+            { assetId: 'idle', name: 'Idle', ticker: 'IDL', precision: 0, balance: { settled: 7, future: 7, spendable: 7 } },
+          ],
+        }),
       });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       await w.fetchTokenBalances();
       const [incoming, outgoing, idle] = w.getTokenBalances();
       expect(incoming).toMatchObject({ balance: '10', pendingBalance: '25' });
@@ -1645,15 +1149,12 @@ describe('RgbWallet', () => {
     });
 
     it('dedupes concurrent callers into a single SDK round-trip', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockImplementation(async () => {
-        await new Promise((r) => setTimeout(r, 10));
-        return { nia: [], cfa: [], ifa: [], uda: [] };
+      const { w, sdkWallet } = await openWallet({
+        listAssets: vi.fn().mockImplementation(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+          return { nia: [], cfa: [], ifa: [], uda: [] };
+        }),
       });
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
 
       // Three concurrent callers, only one listAssets call should happen.
       await Promise.all([w.fetchTokenBalances(), w.fetchTokenBalances(), w.fetchTokenBalances()]);
@@ -1661,12 +1162,7 @@ describe('RgbWallet', () => {
     });
 
     it('survives listAssets failure without nuking the wallet', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listAssets as any) = vi.fn().mockRejectedValueOnce(new Error('indexer down'));
-
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w } = await openWallet({ listAssets: vi.fn().mockRejectedValueOnce(new Error('indexer down')) });
 
       // getOffchainBalance kicks off fetchTokenBalances but must not propagate its error.
       const bal = await w.getOffchainBalance();
@@ -1676,10 +1172,7 @@ describe('RgbWallet', () => {
 
   describe('asset issuance', () => {
     it('createUtxos delegates to the SDK with default fee rate and triggers a backup', async () => {
-      const { sdkWallet } = installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet();
       const slots = await w.createUtxos();
       expect(slots).toBe(1);
       expect(sdkWallet.createUtxos).toHaveBeenCalledWith({ upTo: true, num: 1, feeRate: 1 });
@@ -1687,10 +1180,7 @@ describe('RgbWallet', () => {
     });
 
     it('requestReceive: prefers blindReceive when slots are available', async () => {
-      const { sdkWallet } = installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet();
       const out = await w.requestReceive({ assetId: 'rgb:asset-1', amount: 100 });
       // One confirmation before the asset can be spent (the engine's default is none).
       expect(sdkWallet.blindReceive).toHaveBeenCalledWith({ assetId: 'rgb:asset-1', amount: 100, minConfirmations: 1 });
@@ -1701,13 +1191,13 @@ describe('RgbWallet', () => {
       expect(out.expirationTimestamp).toBe(1730000000);
     });
 
-    it('requestReceive: falls back to witnessReceive on InsufficientAllocationSlots', async () => {
-      const { sdkWallet } = installAdapter({
-        blindReceive: vi.fn().mockRejectedValue(Object.assign(new Error('Rgb.RgbLibError.InsufficientAllocationSlots'), { code: 'InsufficientAllocationSlots' })),
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+    it.each([
+      ['on InsufficientAllocationSlots', Object.assign(new Error('Rgb.RgbLibError.InsufficientAllocationSlots'), { code: 'InsufficientAllocationSlots' })],
+      // Seen on Android with a wallet that has no output at all: the bridge answers with a code and a message of its
+      // own and keeps the engine's code in the cause. Receive showed "RGB Lib operation failed" and made no request.
+      ['when the mobile bridge reports no free output', bridgedBare('InsufficientAllocationSlots')],
+    ])('requestReceive: falls back to witnessReceive %s', async (_name, refusal) => {
+      const { w, sdkWallet } = await openWallet({ blindReceive: vi.fn().mockRejectedValue(refusal) });
       const out = await w.requestReceive();
       expect(sdkWallet.blindReceive).toHaveBeenCalledOnce();
       expect(sdkWallet.witnessReceive).toHaveBeenCalledOnce();
@@ -1715,48 +1205,20 @@ describe('RgbWallet', () => {
       expect(out.invoice).toBe('rgb:witness-invoice');
     });
 
-    // Seen on Android with a wallet that has no output at all: the bridge answers with a code and a message of its
-    // own and keeps the engine's code in the cause. Receive showed "RGB Lib operation failed" and made no request.
-    it('requestReceive: falls back to witnessReceive when the mobile bridge reports no free output', async () => {
-      const bridged = Object.assign(new Error('RGB Lib operation failed'), { name: 'WalletBackendError', code: 'INSUFFICIENT_FUNDS', cause: { code: 'RGB_LIB_InsufficientAllocationSlots' } });
-      const { sdkWallet } = installAdapter({ blindReceive: vi.fn().mockRejectedValue(bridged) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      const out = await w.requestReceive();
-      expect(sdkWallet.witnessReceive).toHaveBeenCalledOnce();
-      expect(out.type).toBe('witness');
-    });
-
-    it('requestReceive: another refusal the mobile bridge files under the same code is not a reason for a witness request', async () => {
-      const bridged = Object.assign(new Error('RGB Lib operation failed'), { name: 'WalletBackendError', code: 'INSUFFICIENT_FUNDS', cause: { code: 'RGB_LIB_InsufficientBitcoins' } });
-      const { sdkWallet } = installAdapter({ blindReceive: vi.fn().mockRejectedValue(bridged) });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      await expect(w.requestReceive()).rejects.toThrow('RGB Lib operation failed');
-      expect(sdkWallet.witnessReceive).not.toHaveBeenCalled();
-    });
-
-    it('requestReceive: rethrows non-allocation errors from blindReceive (no witness fallback)', async () => {
+    it.each([
+      ['another refusal the mobile bridge files under the same code is not a reason for a witness request', bridgedBare('InsufficientBitcoins'), 'RGB Lib operation failed'],
       // Defense against the fall-through swallowing real failures (network,
       // validation, etc.). Only the specific allocation-slot error should
       // trigger a witness retry.
-      const { sdkWallet } = installAdapter({
-        blindReceive: vi.fn().mockRejectedValue(new Error('Indexer offline')),
-      });
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      await expect(w.requestReceive()).rejects.toThrow(/Indexer offline/);
+      ['rethrows non-allocation errors from blindReceive (no witness fallback)', new Error('Indexer offline'), /Indexer offline/],
+    ])('requestReceive: %s', async (_name, refusal, message) => {
+      const { w, sdkWallet } = await openWallet({ blindReceive: vi.fn().mockRejectedValue(refusal) });
+      await expect(w.requestReceive()).rejects.toThrow(message);
       expect(sdkWallet.witnessReceive).not.toHaveBeenCalled();
     });
 
     it('issueAssetNia returns a narrow projection and triggers a backup', async () => {
-      const { sdkWallet } = installAdapter();
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet();
       const params = { ticker: 'DEMO', name: 'Demo Token', precision: 2, amounts: [1000] };
       const out = await w.issueAssetNia(params);
       expect(sdkWallet.issueAssetNia).toHaveBeenCalledWith(params);
@@ -1768,11 +1230,7 @@ describe('RgbWallet', () => {
 
   describe('utxo manager helpers', () => {
     it('createUtxos forwards custom { num, size, feeRate, upTo } and triggers a backup', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.createUtxos as any).mockResolvedValue(3);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ createUtxos: vi.fn().mockResolvedValue(3) });
       const slots = await w.createUtxos({ num: 3, size: 2000, feeRate: 7, upTo: false });
       expect(slots).toBe(3);
       expect(sdkWallet.createUtxos).toHaveBeenCalledWith({ upTo: false, num: 3, size: 2000, feeRate: 7 });
@@ -1780,7 +1238,6 @@ describe('RgbWallet', () => {
     });
 
     it('listUnspents syncs (syncWallet + refresh) before returning the SDK shape verbatim', async () => {
-      const { sdkWallet } = installAdapter();
       const fake = [
         {
           utxo: { outpoint: 'a:0', btcAmount: 1000, colorable: true, exists: true },
@@ -1788,10 +1245,7 @@ describe('RgbWallet', () => {
           pendingBlinded: 0,
         },
       ];
-      (sdkWallet.listUnspents as any).mockResolvedValue(fake);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(fake) });
       const out = await w.listUnspents();
       expect(sdkWallet.syncWallet).toHaveBeenCalled();
       expect(sdkWallet.refresh).toHaveBeenCalled();
@@ -1803,12 +1257,7 @@ describe('RgbWallet', () => {
       const forAssets = { utxo: { outpoint: { txid: 'b', vout: 0 }, btcAmount: 1000, colorable: true, exists: true }, rgbAllocations: [], pendingBlinded: 0 };
 
       async function walletWith(spendable: number, unspents: unknown[]) {
-        const { sdkWallet } = installAdapter();
-        (sdkWallet.getBtcBalance as any).mockResolvedValue({ vanilla: { settled: spendable, future: spendable, spendable }, colored: { settled: 5000, future: 5000, spendable: 5000 } });
-        (sdkWallet.listUnspents as any).mockResolvedValue(unspents);
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init({} as any);
+        const { w } = await openWallet({ getBtcBalance: vi.fn().mockResolvedValue({ vanilla: balance(spendable), colored: balance(5000) }), listUnspents: vi.fn().mockResolvedValue(unspents) });
         return w;
       }
 
@@ -1886,11 +1335,7 @@ describe('RgbWallet', () => {
     // sync now runs the expired-only fail pass (no recipient/txid → rgb-lib
     // touches expired WaitingCounterparty transfers only).
     it('sync auto-fails expired transfers (skipSync) and backs up when slots were freed', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.failTransfers as any).mockResolvedValue(true);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ failTransfers: vi.fn().mockResolvedValue(true) });
       const before = (sdkWallet.vssBackup as any).mock.calls.length;
       await w.listUnspents();
       expect(sdkWallet.failTransfers).toHaveBeenCalledWith({ skipSync: true });
@@ -1898,11 +1343,7 @@ describe('RgbWallet', () => {
     });
 
     it('sync does not back up when nothing expired', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.failTransfers as any).mockResolvedValue(false);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ failTransfers: vi.fn().mockResolvedValue(false) });
       const before = (sdkWallet.vssBackup as any).mock.calls.length;
       await w.listUnspents();
       expect(sdkWallet.failTransfers).toHaveBeenCalledWith({ skipSync: true });
@@ -1915,24 +1356,20 @@ describe('RgbWallet', () => {
     // unpaid request, and a restore depends on the sender's file still being
     // on the transport server.
     it('a refresh that moved a transfer is a change: it is uploaded', async () => {
-      const { sdkWallet } = installAdapter({ refresh: vi.fn().mockResolvedValue({ transfers: { 4: { updatedStatus: 'WaitingConfirmations' } } }) });
-      (sdkWallet.failTransfers as any).mockResolvedValue(false);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({
+        refresh: vi.fn().mockResolvedValue({ transfers: { 4: { updatedStatus: 'WaitingConfirmations' } } }),
+        failTransfers: vi.fn().mockResolvedValue(false),
+      });
       const before = (sdkWallet.vssBackup as any).mock.calls.length;
       await w.listUnspents();
       await vi.waitFor(() => expect((sdkWallet.vssBackup as any).mock.calls.length).toBe(before + 1));
     });
 
     it('a refresh that moved nothing is not uploaded: a transfer that failed to refresh did not move', async () => {
-      const { sdkWallet } = installAdapter({
+      const { w, sdkWallet } = await openWallet({
         refresh: vi.fn().mockResolvedValue({ transfers: { 4: { failure: { name: 'ProxyError', message: 'no answer' } }, 5: {}, 6: { updatedStatus: null } } }),
+        failTransfers: vi.fn().mockResolvedValue(false),
       });
-      (sdkWallet.failTransfers as any).mockResolvedValue(false);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       const before = (sdkWallet.vssBackup as any).mock.calls.length;
       await w.listUnspents();
       await new Promise((r) => setTimeout(r, 20));
@@ -1943,16 +1380,13 @@ describe('RgbWallet', () => {
     // cannot see what moved. Its own refresh runs first, on the same turn.
     it('a refreshing call through the raw handle comes after a refresh by the wallet itself and the upload of what it moved', async () => {
       const order: string[] = [];
-      const { sdkWallet } = installAdapter({
+      const { w, sdkWallet } = await openWallet({
         refresh: vi.fn(async () => {
           order.push('refresh');
           return { transfers: { 1: { updatedStatus: 'Settled' } } };
         }),
+        failTransfers: vi.fn().mockResolvedValue(false),
       });
-      (sdkWallet.failTransfers as any).mockResolvedValue(false);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
       order.length = 0;
       (sdkWallet.vssBackup as any).mockImplementation(async () => {
         order.push('upload');
@@ -1967,11 +1401,7 @@ describe('RgbWallet', () => {
     });
 
     it('a refreshing call through the raw handle is refused when the upload before it finds the cloud copy taken', async () => {
-      const { sdkWallet } = installAdapter({ refresh: vi.fn().mockResolvedValue({ transfers: { 1: { updatedStatus: 'Settled' } } }) });
-      (sdkWallet.failTransfers as any).mockResolvedValue(false);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ refresh: vi.fn().mockResolvedValue({ transfers: { 1: { updatedStatus: 'Settled' } } }), failTransfers: vi.fn().mockResolvedValue(false) });
       (sdkWallet.vssBackup as any).mockRejectedValue(Object.assign(new Error('The VSS backup changed'), { code: 'VSS_VERSION_CONFLICT' }));
       const call = vi.fn(async () => 'status');
       await expect(w.runRefresh(call)).rejects.toBeInstanceOf(RgbUsedElsewhereError);
@@ -1979,13 +1409,9 @@ describe('RgbWallet', () => {
     });
 
     it('failTransfers() reports true when the sync pass already freed the slots', async () => {
-      const { sdkWallet } = installAdapter();
       // first call = the sync pass ({ skipSync: true }) frees something; the
       // explicit button call ({}) then finds nothing left.
-      (sdkWallet.failTransfers as any).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ failTransfers: vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false) });
       await expect(w.failTransfers()).resolves.toBe(true);
       expect(sdkWallet.failTransfers).toHaveBeenNthCalledWith(1, { skipSync: true });
       expect(sdkWallet.failTransfers).toHaveBeenNthCalledWith(2, {});
@@ -1995,66 +1421,39 @@ describe('RgbWallet', () => {
   describe('prepareWallet', () => {
     // Mock unspents shape: a single non-colorable spendable output (so listUnspents
     // is non-empty) plus zero free colorable slots → triggers the top-up branch.
-    const oneVanillaUnspent = [{ utxo: { outpoint: 'a:0', btcAmount: 5000, colorable: false, exists: true }, rgbAllocations: [], pendingBlinded: 0 }];
-    const oneFreeColorable = [...oneVanillaUnspent, { utxo: { outpoint: 'b:0', btcAmount: 1000, colorable: true, exists: true }, rgbAllocations: [], pendingBlinded: 0 }];
-    const threeFreeColorable = [
-      ...oneVanillaUnspent,
-      { utxo: { outpoint: 'c:0', btcAmount: 1000, colorable: true, exists: true }, rgbAllocations: [], pendingBlinded: 0 },
-      { utxo: { outpoint: 'd:0', btcAmount: 1000, colorable: true, exists: true }, rgbAllocations: [], pendingBlinded: 0 },
-      { utxo: { outpoint: 'e:0', btcAmount: 1000, colorable: true, exists: true }, rgbAllocations: [], pendingBlinded: 0 },
-    ];
+    const vanilla = { utxo: { outpoint: 'a:0', btcAmount: 5000, colorable: false, exists: true }, rgbAllocations: [], pendingBlinded: 0 };
+    const freeColorable = (outpoint: string) => ({ utxo: { outpoint, btcAmount: 1000, colorable: true, exists: true }, rgbAllocations: [], pendingBlinded: 0 });
+    const oneFreeColorable = [vanilla, freeColorable('b:0')];
+    const threeFreeColorable = [vanilla, freeColorable('c:0'), freeColorable('d:0'), freeColorable('e:0')];
 
     it('testnet: skips the fee gate, tops up when free slots are scarce', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listUnspents as any).mockResolvedValue(oneFreeColorable);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(oneFreeColorable) });
       await w.prepareWallet();
       expect(sdkWallet.estimateFeeRate).not.toHaveBeenCalled();
       expect(sdkWallet.createUtxos).toHaveBeenCalledWith({ upTo: true, num: 5, size: 1000, feeRate: 1 });
       expect(sdkWallet.vssBackup).toHaveBeenCalled();
     });
 
-    it('skips top-up when there are already plenty of free slots', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listUnspents as any).mockResolvedValue(threeFreeColorable);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
-      await w.prepareWallet();
-      expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
-    });
-
-    it('skips when the wallet has no spendable outputs at all', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listUnspents as any).mockResolvedValue([]);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+    it.each([
+      ['skips top-up when there are already plenty of free slots', threeFreeColorable],
+      ['skips when the wallet has no spendable outputs at all', []],
+    ])('%s', async (_name, unspents) => {
+      const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(unspents) });
       await w.prepareWallet();
       expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
     });
 
     it('mainnet: skips when network fees exceed the gate', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listUnspents as any).mockResolvedValue(oneFreeColorable);
-      (sdkWallet.estimateFeeRate as any).mockResolvedValue(10); // > 3
-      const w = new RgbWallet(NETWORK_RGB);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const estimateFeeRate = vi.fn().mockResolvedValue(10); // > 3
+      const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(oneFreeColorable), estimateFeeRate }, {} as IStorage, NETWORK_RGB);
       await w.prepareWallet();
       expect(sdkWallet.estimateFeeRate).toHaveBeenCalledWith(6);
       expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
     });
 
     it('mainnet: proceeds when fees are at or below the gate', async () => {
-      const { sdkWallet } = installAdapter();
-      (sdkWallet.listUnspents as any).mockResolvedValue(oneFreeColorable);
-      (sdkWallet.estimateFeeRate as any).mockResolvedValue(2); // ≤ 3
-      const w = new RgbWallet(NETWORK_RGB);
-      w.setSecret(MNEMONIC);
-      await w.init({} as any);
+      const estimateFeeRate = vi.fn().mockResolvedValue(2); // ≤ 3
+      const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(oneFreeColorable), estimateFeeRate }, {} as IStorage, NETWORK_RGB);
       await w.prepareWallet();
       // Mainnet defaultFeeRate is 5 (see RgbWallet.defaultFeeRate)
       expect(sdkWallet.createUtxos).toHaveBeenCalledWith({ upTo: true, num: 5, size: 1000, feeRate: 5 });
@@ -2074,23 +1473,16 @@ describe('RgbWallet', () => {
    */
   describe('backup-failure handling', () => {
     describe('init probe', () => {
+      /** The wallet the adapter creates when there is nothing to restore: the probe is asked of it, and it is kept or disposed. */
+      const candidate = (answers: Partial<IRgbWallet>) => ({ dispose: vi.fn().mockResolvedValue(undefined), ...answers }) as unknown as IRgbWallet;
+
       it('throws RgbBackupServerUnreachableError when probe call itself fails', async () => {
         // restoreFromVss says "missing"; probe says nothing (throws). Without
         // the probe gate, the old code would have created a fresh wallet and
         // overwritten the user's real backup on the next mutation.
-        const probeWallet = {
-          vssBackupInfo: vi.fn().mockRejectedValue(new Error('connect ETIMEDOUT')),
-          dispose: vi.fn().mockResolvedValue(undefined),
-        } as unknown as IRgbWallet;
-        const adapter: IRgbAdapter = {
-          createWallet: vi.fn().mockResolvedValue(probeWallet),
-          restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { name: 'NotFoundError' })),
-          replaceFromVss: vi.fn(),
-        };
-        (globalThis as any).rgbAdapter = adapter;
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await expect(w.init(makeMemoryStorage())).rejects.toBeInstanceOf(RgbBackupServerUnreachableError);
+        const probeWallet = candidate({ vssBackupInfo: vi.fn().mockRejectedValue(new Error('connect ETIMEDOUT')) });
+        installAdapterWithoutRestore(notFound(), probeWallet);
+        await expect(newWallet().init(makeMemoryStorage())).rejects.toBeInstanceOf(RgbBackupServerUnreachableError);
         // Probe wallet was disposed — we don't keep dangling state.
         expect(probeWallet.dispose).toHaveBeenCalled();
       });
@@ -2099,63 +1491,37 @@ describe('RgbWallet', () => {
         // A backup that shows up between the restore and the probe was
         // uploaded by another device with this seed: restore again. If that
         // fails too, the error is real — never a misleading fresh wallet.
-        const probeWallet = {
-          vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: true, backupRequired: false, serverVersion: 7 }),
-          dispose: vi.fn().mockResolvedValue(undefined),
-        } as unknown as IRgbWallet;
+        const probeWallet = candidate({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: true, backupRequired: false, serverVersion: 7 }) });
         const restoreErr = Object.assign(new Error('Rgb.RgbLibError.VssBackupNotFound'), { code: 'VssBackupNotFound' });
-        const adapter: IRgbAdapter = {
-          createWallet: vi.fn().mockResolvedValue(probeWallet),
-          restoreFromVss: vi.fn().mockRejectedValue(restoreErr),
-          replaceFromVss: vi.fn(),
-        };
-        (globalThis as any).rgbAdapter = adapter;
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await expect(w.init(makeMemoryStorage())).rejects.toBe(restoreErr);
+        const adapter = installAdapterWithoutRestore(restoreErr, probeWallet);
+        await expect(newWallet().init(makeMemoryStorage())).rejects.toBe(restoreErr);
         expect(adapter.restoreFromVss).toHaveBeenCalledTimes(2);
         expect(probeWallet.dispose).toHaveBeenCalledTimes(1);
       });
 
-      it('throws RgbBackupLostError when device flag is set and probe says missing', async () => {
+      it.each([
         // Hardest case: this device has used RGB before (flag set), but VSS
         // now reports no backup. Either the user nuked their VSS account or
         // something is very wrong server-side. Refuse to silently recreate.
-        const probeWallet = {
-          vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }),
-          dispose: vi.fn().mockResolvedValue(undefined),
-        } as unknown as IRgbWallet;
-        const adapter: IRgbAdapter = {
-          createWallet: vi.fn().mockResolvedValue(probeWallet),
-          restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { name: 'NotFoundError' })),
-          replaceFromVss: vi.fn(),
-        };
-        (globalThis as any).rgbAdapter = adapter;
+        ['throws RgbBackupLostError when device flag is set and probe says missing', () => vi.fn().mockResolvedValue(NO_BACKUP)],
+        [
+          'treats a "missing" probe throw as backupExists:false and throws RgbBackupLostError when device flag is set',
+          () => vi.fn().mockRejectedValue(Object.assign(new Error('Requested key not found.'), { statusCode: 404 })),
+        ],
+      ])('%s', async (_name, vssBackupInfo) => {
+        installAdapterWithoutRestore(notFound(), candidate({ vssBackupInfo: vssBackupInfo() }));
         const storage = makeMemoryStorage({ [getRgbInitializedStorageKey(NETWORK_RGB_TESTNET)]: 'true' });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await expect(w.init(storage)).rejects.toBeInstanceOf(RgbBackupLostError);
+        await expect(newWallet().init(storage)).rejects.toBeInstanceOf(RgbBackupLostError);
       });
 
       it('creates fresh wallet when probe says missing AND device has never initialized', async () => {
         // The genuine first-creation path — no flag set, server confirms no
         // backup. Same outcome as the old fall-back-on-missing behavior, but
         // now reached only after probe confirmation.
-        const freshWallet = {
-          vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: false, serverVersion: null }),
-          vssBackup: vi.fn().mockResolvedValue(undefined),
-          dispose: vi.fn().mockResolvedValue(undefined),
-        } as unknown as IRgbWallet;
-        const adapter: IRgbAdapter = {
-          createWallet: vi.fn().mockResolvedValue(freshWallet),
-          restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { name: 'NotFoundError' })),
-          replaceFromVss: vi.fn(),
-        };
-        (globalThis as any).rgbAdapter = adapter;
+        const freshWallet = candidate({ vssBackupInfo: vi.fn().mockResolvedValue(NO_BACKUP), vssBackup: vi.fn().mockResolvedValue(undefined) });
+        installAdapterWithoutRestore(notFound(), freshWallet);
         const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        await newWallet().init(storage);
         // The flag is set once the first backup is on the server — from then
         // on a probe-missing triggers RgbBackupLostError instead of silent
         // fresh creation. Not earlier: an empty wallet without a backup looks
@@ -2170,20 +1536,13 @@ describe('RgbWallet', () => {
         // Web SDK throws (rather than returns) on a 404 from getObject. If
         // that throw matches isVssBackupMissing, the probe should treat it as
         // a confirmed "no backup" answer — not as "server unreachable".
-        const probeWallet = {
+        const probeWallet = candidate({
           vssBackupInfo: vi.fn().mockRejectedValue(Object.assign(new Error('VSS backup not found'), { statusCode: 404 })),
           vssBackup: vi.fn().mockRejectedValue(new Error('network down')),
-          dispose: vi.fn().mockResolvedValue(undefined),
-        } as unknown as IRgbWallet;
-        const adapter: IRgbAdapter = {
-          createWallet: vi.fn().mockResolvedValue(probeWallet),
-          restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { name: 'NotFoundError' })),
-          replaceFromVss: vi.fn(),
-        };
-        (globalThis as any).rgbAdapter = adapter;
+        });
+        installAdapterWithoutRestore(notFound(), probeWallet);
         const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
+        const w = newWallet();
         await w.init(storage);
         // The first backup failed, so the flag stays unset: the next open of
         // this still empty wallet must create it again, not report a lost backup.
@@ -2194,32 +1553,11 @@ describe('RgbWallet', () => {
         expect(probeWallet.dispose).not.toHaveBeenCalled();
       });
 
-      it('treats a "missing" probe throw as backupExists:false and throws RgbBackupLostError when device flag is set', async () => {
-        const probeWallet = {
-          vssBackupInfo: vi.fn().mockRejectedValue(Object.assign(new Error('Requested key not found.'), { statusCode: 404 })),
-          dispose: vi.fn().mockResolvedValue(undefined),
-        } as unknown as IRgbWallet;
-        const adapter: IRgbAdapter = {
-          createWallet: vi.fn().mockResolvedValue(probeWallet),
-          restoreFromVss: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { name: 'NotFoundError' })),
-          replaceFromVss: vi.fn(),
-        };
-        (globalThis as any).rgbAdapter = adapter;
-        const storage = makeMemoryStorage({ [getRgbInitializedStorageKey(NETWORK_RGB_TESTNET)]: 'true' });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await expect(w.init(storage)).rejects.toBeInstanceOf(RgbBackupLostError);
-      });
-
       it('does not invoke the probe at all when restoreFromVss succeeds', async () => {
         // Happy path — backup exists, restore succeeds, no probe needed. The
         // RGB_INITIALIZED flag is still set on the way out so a future
         // backup-loss is detectable.
-        const { adapter, sdkWallet } = installAdapter();
-        const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        const { adapter, sdkWallet, storage } = await openWallet({}, makeMemoryStorage());
         expect(adapter.createWallet).not.toHaveBeenCalled();
         // Asked once all the same: whether the cloud copy is this install's own.
         expect(sdkWallet.vssBackupInfo).toHaveBeenCalledOnce();
@@ -2429,13 +1767,25 @@ describe('RgbWallet', () => {
         return { promise, resolve, reject };
       };
 
-      async function open(overrides: Partial<IRgbWallet>, storage = makeMemoryStorage()) {
+      const open = (overrides: Partial<IRgbWallet>, storage = makeMemoryStorage()) => openWallet(overrides, storage);
+      /** Opens a wallet whose cloud copy is its own. */
+      const openOurs = (overrides: Partial<IRgbWallet> = {}, storage = makeMemoryStorage()) => open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), ...overrides }, storage);
+      // Opens under fake timers while an answer the wallet waits for at its start is still on its way (about the versions,
+      // or to the upload that settles them): the clock is moved past that wait.
+      async function openPastTheWait(overrides: Partial<IRgbWallet>, storage = makeMemoryStorage()) {
         const installed = installAdapter(overrides);
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
-        return { ...installed, w, storage };
+        const w = newWallet();
+        const opening = w.init(storage);
+        await vi.advanceTimersByTimeAsync(60_000);
+        await opening;
+        return { ...installed, w };
       }
+      /** A storage with the backup ledger an earlier session left. */
+      const withLedger = (ledger: object) => makeMemoryStorage({ [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify(ledger) });
+      const leftUndone = () => withLedger({ pendingMutations: 1, lastBackupAt: null, lastBackupError: null });
+      const conflictRecorded = (pendingMutations: number) => withLedger({ pendingMutations, lastBackupAt: null, lastBackupError: { kind: 'conflict', at: 1, message: 'old' } });
+      /** The engine reads any request as one it can pay. */
+      const decodesAny = () => vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} });
 
       it('stops the wallet when the cloud copy is a version this install does not know', async () => {
         const { w, sdkWallet, storage } = await open(foreign());
@@ -2493,127 +1843,79 @@ describe('RgbWallet', () => {
       it('a version this install does not know holds every change until the upload that settles it is answered; taken, they go on', async () => {
         const upload = deferred<number>();
         vi.useFakeTimers();
-        try {
-          const { sdkWallet } = installAdapter({ vssBackupInfo: vi.fn().mockResolvedValue(THEIRS), vssBackup: vi.fn().mockReturnValueOnce(upload.promise).mockResolvedValue(7) });
-          const w = new RgbWallet(NETWORK_RGB_TESTNET);
-          w.setSecret(MNEMONIC);
-          const opening = w.init(makeMemoryStorage());
-          // Opening does not wait for the upload for ever.
-          await vi.advanceTimersByTimeAsync(60_000);
-          await opening;
-          const paying = w.pay('tb1p...', 1000);
-          await w.getOffchainBalance();
-          await vi.advanceTimersByTimeAsync(0);
-          expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
-          expect(sdkWallet.refresh).not.toHaveBeenCalled();
-          expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
+        // Opening does not wait for the upload for ever.
+        const { w, sdkWallet } = await openPastTheWait({ vssBackupInfo: vi.fn().mockResolvedValue(THEIRS), vssBackup: vi.fn().mockReturnValueOnce(upload.promise).mockResolvedValue(7) });
+        const paying = w.pay('tb1p...', 1000);
+        await w.getOffchainBalance();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
+        expect(sdkWallet.refresh).not.toHaveBeenCalled();
+        expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
 
-          upload.resolve(6);
-          expect(await paying).toBe('btc-txid-abc');
-          expect(w.isUsedElsewhere()).toBe(false);
-          expect(w.getBackupStatus()).toMatchObject({ pendingMutations: 0, lastBackupError: null });
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        upload.resolve(6);
+        expect(await paying).toBe('btc-txid-abc');
+        expect(w.isUsedElsewhere()).toBe(false);
+        expect(w.getBackupStatus()).toMatchObject({ pendingMutations: 0, lastBackupError: null });
+        w.dispose();
       });
 
       it('refused, none of them is made', async () => {
         const upload = deferred<number>();
         vi.useFakeTimers();
-        try {
-          const { sdkWallet } = installAdapter({ vssBackupInfo: vi.fn().mockResolvedValue(THEIRS), vssBackup: vi.fn().mockReturnValue(upload.promise) });
-          const w = new RgbWallet(NETWORK_RGB_TESTNET);
-          w.setSecret(MNEMONIC);
-          const opening = w.init(makeMemoryStorage());
-          await vi.advanceTimersByTimeAsync(60_000);
-          await opening;
-          const paying = w.pay('tb1p...', 1000).catch((e) => e);
-          const asking = w.requestReceive().catch((e) => e);
+        const { w, sdkWallet } = await openPastTheWait({ vssBackupInfo: vi.fn().mockResolvedValue(THEIRS), vssBackup: vi.fn().mockReturnValue(upload.promise) });
+        const paying = w.pay('tb1p...', 1000).catch((e) => e);
+        const asking = w.requestReceive().catch((e) => e);
 
-          upload.reject(CONFLICT());
-          expect(await paying).toBeInstanceOf(RgbUsedElsewhereError);
-          expect(await asking).toBeInstanceOf(RgbUsedElsewhereError);
-          expect(w.isUsedElsewhere()).toBe(true);
-          expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
-          expect(sdkWallet.blindReceive).not.toHaveBeenCalled();
-          expect(sdkWallet.vssBackup).toHaveBeenCalledOnce();
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        upload.reject(CONFLICT());
+        expect(await paying).toBeInstanceOf(RgbUsedElsewhereError);
+        expect(await asking).toBeInstanceOf(RgbUsedElsewhereError);
+        expect(w.isUsedElsewhere()).toBe(true);
+        expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
+        expect(sdkWallet.blindReceive).not.toHaveBeenCalled();
+        expect(sdkWallet.vssBackup).toHaveBeenCalledOnce();
+        w.dispose();
       });
 
       it('an answer about the versions that is older than an upload of ours that went through is dropped', async () => {
         const info = deferred<typeof THEIRS>();
-        const storage = makeMemoryStorage({
-          [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 1, lastBackupAt: null, lastBackupError: null }),
-        });
+        const storage = leftUndone();
         vi.useFakeTimers();
-        try {
-          const vssBackup = vi.fn().mockResolvedValueOnce(6).mockRejectedValue(new Error('connect ETIMEDOUT'));
-          installAdapter({ vssBackupInfo: vi.fn().mockReturnValue(info.promise), vssBackup });
-          const w = new RgbWallet(NETWORK_RGB_TESTNET);
-          w.setSecret(MNEMONIC);
-          const opening = w.init(storage);
-          await vi.advanceTimersByTimeAsync(60_000);
-          await opening;
-          // The upload an earlier session left undone went through meanwhile.
-          expect(vssBackup).toHaveBeenCalledOnce();
-          expect(w.getBackupStatus().pendingMutations).toBe(0);
+        const vssBackup = vi.fn().mockResolvedValueOnce(6).mockRejectedValue(new Error('connect ETIMEDOUT'));
+        const { w } = await openPastTheWait({ vssBackupInfo: vi.fn().mockReturnValue(info.promise), vssBackup }, storage);
+        // The upload an earlier session left undone went through meanwhile.
+        expect(vssBackup).toHaveBeenCalledOnce();
+        expect(w.getBackupStatus().pendingMutations).toBe(0);
 
-          info.resolve(THEIRS);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(w.isUsedElsewhere()).toBe(false);
-          expect(vssBackup).toHaveBeenCalledOnce();
-          // An ordinary failed upload stays an ordinary failed upload.
-          expect(await w.retryBackup()).toBe(false);
-          expect(w.isUsedElsewhere()).toBe(false);
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
-      });
-
-      // Opens with the answer about the versions still on its way (the wait for it is over).
-      async function openBeforeTheAnswer(overrides: Partial<IRgbWallet>, storage = makeMemoryStorage()) {
-        const installed = installAdapter(overrides);
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        const opening = w.init(storage);
+        info.resolve(THEIRS);
         await vi.advanceTimersByTimeAsync(60_000);
-        await opening;
-        return { ...installed, w };
-      }
-      const leftUndone = () => makeMemoryStorage({ [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 1, lastBackupAt: null, lastBackupError: null }) });
+        expect(w.isUsedElsewhere()).toBe(false);
+        expect(vssBackup).toHaveBeenCalledOnce();
+        // An ordinary failed upload stays an ordinary failed upload.
+        expect(await w.retryBackup()).toBe(false);
+        expect(w.isUsedElsewhere()).toBe(false);
+        w.dispose();
+      });
 
       it('an answer that the cloud copy is ours does not lift a stop found after it was asked for', async () => {
         const info = deferred<typeof OURS>();
         vi.useFakeTimers();
-        try {
-          const { w, sdkWallet } = await openBeforeTheAnswer({
-            vssBackupInfo: vi.fn().mockReturnValue(info.promise),
-            vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
-            listUnspents: vi.fn().mockResolvedValue([{ utxo: { colorable: true }, rgbAllocations: [{}] }]),
-          });
-          expect(await w.retryBackup()).toBe(false);
-          expect(w.isUsedElsewhere()).toBe(true);
+        const { w, sdkWallet } = await openPastTheWait({
+          vssBackupInfo: vi.fn().mockReturnValue(info.promise),
+          vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
+          listUnspents: vi.fn().mockResolvedValue([{ utxo: { colorable: true }, rgbAllocations: [{}] }]),
+        });
+        expect(await w.retryBackup()).toBe(false);
+        expect(w.isUsedElsewhere()).toBe(true);
 
-          info.resolve(OURS);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(w.isUsedElsewhere()).toBe(true);
-          expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        info.resolve(OURS);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(w.isUsedElsewhere()).toBe(true);
+        expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
+        w.dispose();
       });
 
       it('the time of an upload in an earlier session says nothing about this one, whatever the clock shows', async () => {
-        const storage = makeMemoryStorage({
-          [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 0, lastBackupAt: Date.now() + 86_400_000, lastBackupError: null }),
-        });
-        const { w, sdkWallet } = await open(foreign(), storage);
+        const { w, sdkWallet } = await open(foreign(), withLedger({ pendingMutations: 0, lastBackupAt: Date.now() + 86_400_000, lastBackupError: null }));
         expect(w.isUsedElsewhere()).toBe(true);
         expect(sdkWallet.vssBackup).toHaveBeenCalledOnce();
       });
@@ -2622,20 +1924,16 @@ describe('RgbWallet', () => {
         const info = deferred<typeof THEIRS>();
         const first = deferred<number>();
         vi.useFakeTimers();
-        try {
-          const vssBackup = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValue(new Error('connect ETIMEDOUT'));
-          const { w } = await openBeforeTheAnswer({ vssBackupInfo: vi.fn().mockReturnValue(info.promise), vssBackup }, leftUndone());
-          expect(vssBackup).toHaveBeenCalledOnce();
-          info.resolve(THEIRS);
-          await vi.advanceTimersByTimeAsync(0);
-          first.resolve(6);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(w.isUsedElsewhere()).toBe(false);
-          expect(vssBackup).toHaveBeenCalledOnce();
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        const vssBackup = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValue(new Error('connect ETIMEDOUT'));
+        const { w } = await openPastTheWait({ vssBackupInfo: vi.fn().mockReturnValue(info.promise), vssBackup }, leftUndone());
+        expect(vssBackup).toHaveBeenCalledOnce();
+        info.resolve(THEIRS);
+        await vi.advanceTimersByTimeAsync(0);
+        first.resolve(6);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(w.isUsedElsewhere()).toBe(false);
+        expect(vssBackup).toHaveBeenCalledOnce();
+        w.dispose();
       });
 
       it('the upload that settles an unknown version waits for one already on its way', async () => {
@@ -2643,54 +1941,41 @@ describe('RgbWallet', () => {
         const first = deferred<number>();
         const settling = deferred<number>();
         vi.useFakeTimers();
-        try {
-          const vssBackup = vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(settling.promise);
-          const { w } = await openBeforeTheAnswer({ vssBackupInfo: vi.fn().mockReturnValue(info.promise), vssBackup }, leftUndone());
-          info.resolve(THEIRS);
-          await vi.advanceTimersByTimeAsync(0);
-          expect(vssBackup).toHaveBeenCalledOnce();
-          // That one gets no answer, which says nothing about whose the copy is.
-          first.reject(new Error('connect ETIMEDOUT'));
-          await vi.advanceTimersByTimeAsync(0);
-          expect(vssBackup).toHaveBeenCalledTimes(2);
-          expect(w.isUsedElsewhere()).toBe(false);
-          settling.reject(CONFLICT());
-          await vi.advanceTimersByTimeAsync(0);
-          expect(w.isUsedElsewhere()).toBe(true);
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        const vssBackup = vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(settling.promise);
+        const { w } = await openPastTheWait({ vssBackupInfo: vi.fn().mockReturnValue(info.promise), vssBackup }, leftUndone());
+        info.resolve(THEIRS);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vssBackup).toHaveBeenCalledOnce();
+        // That one gets no answer, which says nothing about whose the copy is.
+        first.reject(new Error('connect ETIMEDOUT'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vssBackup).toHaveBeenCalledTimes(2);
+        expect(w.isUsedElsewhere()).toBe(false);
+        settling.reject(CONFLICT());
+        await vi.advanceTimersByTimeAsync(0);
+        expect(w.isUsedElsewhere()).toBe(true);
+        w.dispose();
       });
 
       it('a transfer whose upload got no answer and then a conflict is not called incomplete: its txid is kept', async () => {
-        const { w } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
+        const { w } = await openOurs({
           // The first upload may have reached the server; another install can have taken it from there.
           vssBackup: vi.fn().mockRejectedValueOnce(new Error('connect ETIMEDOUT')).mockRejectedValue(CONFLICT()),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
+          decodeRGBInvoice: decodesAny(),
           send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }),
         });
         vi.useFakeTimers();
-        try {
-          const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
-          await vi.advanceTimersByTimeAsync(60_000);
-          const error = await sending;
-          expect(error.txid).toBe('aa'.repeat(32));
-          expect(error.message).not.toMatch(/not completed/);
-          expect(w.isUsedElsewhere()).toBe(true);
-        } finally {
-          vi.useRealTimers();
-        }
+        const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
+        await vi.advanceTimersByTimeAsync(60_000);
+        const error = await sending;
+        expect(error.txid).toBe('aa'.repeat(32));
+        expect(error.message).not.toMatch(/not completed/);
+        expect(w.isUsedElsewhere()).toBe(true);
       });
 
       describe('a bitcoin payment that went out although its upload did not', () => {
         it('refused as a conflict: sent, and RGB is paused here', async () => {
-          const { w, sdkWallet } = await open({
-            vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-            vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
-            sendBtc: vi.fn().mockResolvedValue('bb'.repeat(32)),
-          });
+          const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()), sendBtc: vi.fn().mockResolvedValue('bb'.repeat(32)) });
           const error = await w.pay('tb1p...', 1000).catch((e) => e);
           expect(sdkWallet.sendBtc).toHaveBeenCalledOnce();
           expect(sentButNotBackedUp(error)).toEqual({ txid: 'bb'.repeat(32), paused: true });
@@ -2698,20 +1983,12 @@ describe('RgbWallet', () => {
         });
 
         it('left without an answer: sent, and the backup is worth another try', async () => {
-          const { w } = await open({
-            vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-            vssBackup: vi.fn().mockRejectedValue(new Error('connect ETIMEDOUT')),
-            sendBtc: vi.fn().mockResolvedValue('bb'.repeat(32)),
-          });
+          const { w } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(new Error('connect ETIMEDOUT')), sendBtc: vi.fn().mockResolvedValue('bb'.repeat(32)) });
           vi.useFakeTimers();
-          try {
-            const paying = w.pay('tb1p...', 1000).catch((e) => e);
-            await vi.advanceTimersByTimeAsync(60_000);
-            expect(sentButNotBackedUp(await paying)).toEqual({ txid: 'bb'.repeat(32), paused: false });
-            expect(w.isUsedElsewhere()).toBe(false);
-          } finally {
-            vi.useRealTimers();
-          }
+          const paying = w.pay('tb1p...', 1000).catch((e) => e);
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(sentButNotBackedUp(await paying)).toEqual({ txid: 'bb'.repeat(32), paused: false });
+          expect(w.isUsedElsewhere()).toBe(false);
         });
 
         it('a payment that never went out is not read as sent', async () => {
@@ -2736,40 +2013,25 @@ describe('RgbWallet', () => {
       });
 
       it('lets the wallet work when the cloud copy is its own, and forgets a conflict an earlier session recorded', async () => {
-        const storage = makeMemoryStorage({
-          [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 0, lastBackupAt: null, lastBackupError: { kind: 'conflict', at: 1, message: 'old' } }),
-        });
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS) }, storage);
+        const { w, sdkWallet } = await openOurs({}, conflictRecorded(0));
         expect(w.isUsedElsewhere()).toBe(false);
         expect(w.getBackupStatus().lastBackupError).toBeNull();
         await w.requestReceive();
         expect(sdkWallet.blindReceive).toHaveBeenCalledOnce();
       });
 
-      it('keeps a conflict an earlier session recorded while the server cannot be asked', async () => {
-        const storage = makeMemoryStorage({
-          [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 1, lastBackupAt: null, lastBackupError: { kind: 'conflict', at: 1, message: 'old' } }),
-        });
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockRejectedValue(new Error('connect ETIMEDOUT')) }, storage);
-        expect(w.isUsedElsewhere()).toBe(true);
-        expect(sdkWallet.vssBackup).not.toHaveBeenCalled();
-      });
-
-      it('keeps a conflict an earlier session recorded when the answer does not say whose the cloud copy is', async () => {
-        const storage = makeMemoryStorage({
-          [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 1, lastBackupAt: null, lastBackupError: { kind: 'conflict', at: 1, message: 'old' } }),
-        });
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: true, backupRequired: false, serverVersion: 7 }) }, storage);
+      it.each([
+        ['while the server cannot be asked', () => vi.fn().mockRejectedValue(new Error('connect ETIMEDOUT'))],
+        ['when the answer does not say whose the cloud copy is', () => vi.fn().mockResolvedValue({ backupExists: true, backupRequired: false, serverVersion: 7 })],
+      ])('keeps a conflict an earlier session recorded %s', async (_name, vssBackupInfo) => {
+        const { w, sdkWallet } = await open({ vssBackupInfo: vssBackupInfo() }, conflictRecorded(1));
         expect(w.isUsedElsewhere()).toBe(true);
         expect(sdkWallet.vssBackup).not.toHaveBeenCalled();
       });
 
       // Nothing to take from the cloud, so staying stopped would have no way out.
       it('forgets a conflict an earlier session recorded when the server no longer has a cloud copy', async () => {
-        const storage = makeMemoryStorage({
-          [getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)]: JSON.stringify({ pendingMutations: 0, lastBackupAt: null, lastBackupError: { kind: 'conflict', at: 1, message: 'old' } }),
-        });
-        const { w } = await open({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: true, serverVersion: null, knownVersion: 4 }) }, storage);
+        const { w } = await open({ vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: false, backupRequired: true, serverVersion: null, knownVersion: 4 }) }, conflictRecorded(0));
         expect(w.isUsedElsewhere()).toBe(false);
       });
 
@@ -2794,7 +2056,7 @@ describe('RgbWallet', () => {
         ['the mobile engine', Object.assign(new Error('The VSS backup changed since this wallet last uploaded or restored it (version 4)'), { code: 'VSS_VERSION_CONFLICT' })],
         ['the web engine', Object.assign(new Error('BackupStoreVersionConflict: Backup store version conflict'), { code: 'NATIVE_ERROR' })],
       ])('an upload refused as a conflict by %s stops the wallet', async (_engine, conflict) => {
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup: vi.fn().mockRejectedValue(conflict) });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(conflict) });
         expect(w.isUsedElsewhere()).toBe(false);
         // The request is made and its upload is refused. It is not handed out:
         // the cloud copy does not know it, and this wallet no longer refreshes.
@@ -2805,37 +2067,28 @@ describe('RgbWallet', () => {
       });
 
       it('issuing an asset whose upload is refused as a conflict says the wallet is used elsewhere', async () => {
-        const { w } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup: vi.fn().mockRejectedValue(CONFLICT()) });
+        const { w } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()) });
         await expect(w.issueAssetNia({ ticker: 'T', name: 'T', precision: 0, amounts: [1] })).rejects.toBeInstanceOf(RgbUsedElsewhereError);
       });
 
       it('the automatic createUtxos still runs when the cloud copy is found to be ours after opening stopped waiting', async () => {
         const info = deferred<typeof OURS>();
         vi.useFakeTimers();
-        try {
-          const installed = installAdapter({
-            vssBackupInfo: vi.fn().mockReturnValue(info.promise),
-            listUnspents: vi.fn().mockResolvedValue([{ utxo: { colorable: true }, rgbAllocations: [{}] }]),
-          });
-          const w = new RgbWallet(NETWORK_RGB_TESTNET);
-          w.setSecret(MNEMONIC);
-          const opening = w.init(makeMemoryStorage());
-          await vi.advanceTimersByTimeAsync(60_000);
-          await opening;
-          expect(installed.sdkWallet.createUtxos).not.toHaveBeenCalled();
-          info.resolve(OURS);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(installed.sdkWallet.createUtxos).toHaveBeenCalledOnce();
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        const { w, sdkWallet } = await openPastTheWait({
+          vssBackupInfo: vi.fn().mockReturnValue(info.promise),
+          listUnspents: vi.fn().mockResolvedValue([{ utxo: { colorable: true }, rgbAllocations: [{}] }]),
+        });
+        expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
+        info.resolve(OURS);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sdkWallet.createUtxos).toHaveBeenCalledOnce();
+        w.dispose();
       });
 
       it('an upload queued behind one that is refused as a conflict does not run, and does not lift the stop', async () => {
         const first = deferred<number>();
         const vssBackup = vi.fn().mockReturnValueOnce(first.promise).mockRejectedValue(new Error('connect ETIMEDOUT'));
-        const { w } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup });
+        const { w } = await openOurs({ vssBackup });
         const uploads = [w.retryBackup(), w.retryBackup()];
         await flush();
         first.reject(CONFLICT());
@@ -2847,7 +2100,7 @@ describe('RgbWallet', () => {
       it('a change queued behind an upload that is refused as a conflict is not made', async () => {
         const first = deferred<number>();
         const vssBackup = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(9);
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup });
+        const { w, sdkWallet } = await openOurs({ vssBackup });
         const retry = w.retryBackup();
         const creating = w.createUtxos().catch((e) => e);
         await flush();
@@ -2862,7 +2115,7 @@ describe('RgbWallet', () => {
 
       it('a change and its upload are one step: the next change starts when that upload is answered', async () => {
         const upload = deferred<number>();
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup: vi.fn().mockReturnValueOnce(upload.promise).mockResolvedValue(9) });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockReturnValueOnce(upload.promise).mockResolvedValue(9) });
         const issuing = w.issueAssetNia({ ticker: 'T', name: 'T', precision: 0, amounts: [1] });
         const asking = w.requestReceive();
         await flush();
@@ -2890,11 +2143,7 @@ describe('RgbWallet', () => {
 
       it('the top-up of outputs after a start is counted in storage and is not shown as pending while the engine is asked', async () => {
         const engine = deferred<number>();
-        const { w, sdkWallet, storage } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          listUnspents: vi.fn().mockResolvedValue(everyOutputInUse),
-          createUtxos: vi.fn().mockReturnValue(engine.promise),
-        });
+        const { w, sdkWallet, storage } = await openOurs({ listUnspents: vi.fn().mockResolvedValue(everyOutputInUse), createUtxos: vi.fn().mockReturnValue(engine.promise) });
         const preparing = w.prepareWallet();
         await vi.waitFor(() => expect(sdkWallet.createUtxos).toHaveBeenCalledOnce());
         // A wallet killed here opens with the warning.
@@ -2912,8 +2161,7 @@ describe('RgbWallet', () => {
       it('a top-up that made outputs is shown as pending while its upload is under way', async () => {
         const engine = deferred<number>();
         const upload = deferred<number>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
+        const { w, sdkWallet } = await openOurs({
           listUnspents: vi.fn().mockResolvedValue(everyOutputInUse),
           createUtxos: vi.fn().mockReturnValue(engine.promise),
           vssBackup: vi.fn().mockReturnValue(upload.promise),
@@ -2933,7 +2181,7 @@ describe('RgbWallet', () => {
       // behind. Only the wallet's own top-up is kept back.
       it('a change the user started is shown as pending from the moment the engine is asked', async () => {
         const engine = deferred<number>();
-        const { w, storage } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), createUtxos: vi.fn().mockReturnValue(engine.promise) });
+        const { w, storage } = await openOurs({ createUtxos: vi.fn().mockReturnValue(engine.promise) });
         const making = w.createUtxos();
         await flush();
         expect(storedCount(storage)).toBe(1);
@@ -2945,11 +2193,7 @@ describe('RgbWallet', () => {
 
       it('a top-up refused before it starts hides nothing: the count of the change before it stays shown', async () => {
         const unspents = deferred<typeof everyOutputInUse>();
-        const { w, sdkWallet, storage } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
-          listUnspents: vi.fn().mockReturnValue(unspents.promise),
-        });
+        const { w, sdkWallet, storage } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()), listUnspents: vi.fn().mockReturnValue(unspents.promise) });
         // The top-up has looked and waits for the list of outputs; the user's change is refused its upload meanwhile.
         const preparing = w.prepareWallet();
         await flush();
@@ -2967,8 +2211,7 @@ describe('RgbWallet', () => {
 
       it('a change that waits for its upload stays shown while the top-up is asked of the engine', async () => {
         const engine = deferred<number>();
-        const { w, sdkWallet, storage } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
+        const { w, sdkWallet, storage } = await openOurs({
           listUnspents: vi.fn().mockResolvedValue(everyOutputInUse),
           createUtxos: vi.fn().mockResolvedValueOnce(1).mockReturnValue(engine.promise),
           vssBackup: vi.fn().mockRejectedValue(new Error('Network request failed')),
@@ -2987,8 +2230,7 @@ describe('RgbWallet', () => {
       });
 
       it('handing out an open request, or freeing nothing, leaves nothing waiting for an upload', async () => {
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
+        const { w, sdkWallet } = await openOurs({
           failTransfers: vi.fn().mockResolvedValue(false),
           listTransfers: vi
             .fn()
@@ -3009,42 +2251,30 @@ describe('RgbWallet', () => {
 
       it('a change that cannot start soon is refused, and is not made when its turn comes', async () => {
         const probe = deferred<number>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockReturnValue(probe.promise),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
-        });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockReturnValue(probe.promise), decodeRGBInvoice: decodesAny() });
         vi.useFakeTimers();
-        try {
-          // The send screen's upload before a send, with a server that does not answer.
-          const backing = w.retryBackup();
-          const paying = w.pay('tb1p...', 1000).catch((e) => e);
-          const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(await paying).toBeInstanceOf(RgbWalletBusyError);
-          expect(await sending).toBeInstanceOf(RgbWalletBusyError);
+        // The send screen's upload before a send, with a server that does not answer.
+        const backing = w.retryBackup();
+        const paying = w.pay('tb1p...', 1000).catch((e) => e);
+        const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(await paying).toBeInstanceOf(RgbWalletBusyError);
+        expect(await sending).toBeInstanceOf(RgbWalletBusyError);
 
-          // The server answers after all: what was given up on stays undone.
-          probe.resolve(5);
-          expect(await backing).toBe(true);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
-          expect(sdkWallet.send).not.toHaveBeenCalled();
-          expect(w.getBackupStatus().pendingMutations).toBe(0);
-          expect(w.canRefresh()).toBe(true);
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        // The server answers after all: what was given up on stays undone.
+        probe.resolve(5);
+        expect(await backing).toBe(true);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
+        expect(sdkWallet.send).not.toHaveBeenCalled();
+        expect(w.getBackupStatus().pendingMutations).toBe(0);
+        expect(w.canRefresh()).toBe(true);
+        w.dispose();
       });
 
       it('readers of the balance do not wait for the upload of what a refresh freed', async () => {
         const upload = deferred<number>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          failTransfers: vi.fn().mockResolvedValue(true),
-          vssBackup: vi.fn().mockReturnValue(upload.promise),
-        });
+        const { w, sdkWallet } = await openOurs({ failTransfers: vi.fn().mockResolvedValue(true), vssBackup: vi.fn().mockReturnValue(upload.promise) });
         expect(await w.getOffchainBalance()).toBe(100);
         expect(sdkWallet.vssBackup).toHaveBeenCalledOnce();
         // Still one step: nothing else changes the wallet until that upload is answered.
@@ -3057,9 +2287,8 @@ describe('RgbWallet', () => {
       });
 
       it('outputs made for a transfer that the engine then refuses are still uploaded', async () => {
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
+        const { w, sdkWallet } = await openOurs({
+          decodeRGBInvoice: decodesAny(),
           send: vi.fn().mockRejectedValueOnce(new Error('InsufficientAllocationSlots')).mockRejectedValue(new Error('InsufficientBitcoins')),
         });
         const uploads = (sdkWallet.vssBackup as ReturnType<typeof vi.fn>).mock.calls.length;
@@ -3072,7 +2301,7 @@ describe('RgbWallet', () => {
 
       it.each(['taken', 'refused'])('a change still waiting when the wallet is closed is not made, and a closed wallet writes nothing (upload %s)', async (answer) => {
         const first = deferred<number>();
-        const { w, sdkWallet, storage } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup: vi.fn().mockReturnValue(first.promise) });
+        const { w, sdkWallet, storage } = await openOurs({ vssBackup: vi.fn().mockReturnValue(first.promise) });
         const backing = w.retryBackup();
         const paying = w.pay('tb1p...', 1000).catch((e) => e);
         const backingAgain = w.retryBackup();
@@ -3093,7 +2322,7 @@ describe('RgbWallet', () => {
 
       it('the cloud copy is not taken into a wallet that was closed while that waited', async () => {
         const first = deferred<number>();
-        const { w, adapter } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup: vi.fn().mockReturnValue(first.promise) });
+        const { w, adapter } = await openOurs({ vssBackup: vi.fn().mockReturnValue(first.promise) });
         const backing = w.retryBackup();
         const importing = w.runAndClose(async () => 'a backup file put in its place');
         const restoring = w.restoreFromCloud().catch((e) => e);
@@ -3106,7 +2335,7 @@ describe('RgbWallet', () => {
 
       it('what replaces the engine from outside takes its turn in the queue, and nothing waiting behind it runs on the engine that is gone', async () => {
         const first = deferred<number>();
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), vssBackup: vi.fn().mockReturnValue(first.promise) });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockReturnValue(first.promise) });
         const backing = w.retryBackup();
         const replace = vi.fn(async () => 'replaced');
         const importing = w.runAndClose(replace);
@@ -3121,7 +2350,7 @@ describe('RgbWallet', () => {
       });
 
       it('a change the engine refuses is not counted as waiting for an upload', async () => {
-        const { w, sdkWallet } = await open({ vssBackupInfo: vi.fn().mockResolvedValue(OURS), createUtxos: vi.fn().mockRejectedValue(new Error('InsufficientBitcoins')) });
+        const { w, sdkWallet } = await openOurs({ createUtxos: vi.fn().mockRejectedValue(new Error('InsufficientBitcoins')) });
         const uploads = (sdkWallet.vssBackup as ReturnType<typeof vi.fn>).mock.calls.length;
         await expect(w.createUtxos()).rejects.toThrow('InsufficientBitcoins');
         expect(w.getBackupStatus().pendingMutations).toBe(0);
@@ -3131,12 +2360,7 @@ describe('RgbWallet', () => {
 
       it('an upload asked for during a transfer waits for the transfer and its own upload: it cannot carry the transfer to the cloud first', async () => {
         const handing = deferred<{ txid: string }>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
-          send: vi.fn().mockReturnValue(handing.promise),
-        });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()), decodeRGBInvoice: decodesAny(), send: vi.fn().mockReturnValue(handing.promise) });
         const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
         await flush();
         expect(sdkWallet.send).toHaveBeenCalledOnce();
@@ -3155,8 +2379,7 @@ describe('RgbWallet', () => {
 
       it('a send that was reading the request when the wallet was stopped is not made', async () => {
         const decoded = deferred<unknown>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
+        const { w, sdkWallet } = await openOurs({
           vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
           decodeRGBInvoice: vi.fn().mockReturnValue(decoded.promise),
           send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }),
@@ -3171,11 +2394,7 @@ describe('RgbWallet', () => {
 
       it('the automatic createUtxos does not run when the wallet is stopped while it was looking at the outputs', async () => {
         const unspents = deferred<unknown[]>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
-          listUnspents: vi.fn().mockReturnValue(unspents.promise),
-        });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()), listUnspents: vi.fn().mockReturnValue(unspents.promise) });
         const preparing = w.prepareWallet();
         await flush();
         expect(sdkWallet.listUnspents).toHaveBeenCalledOnce();
@@ -3188,41 +2407,31 @@ describe('RgbWallet', () => {
 
       it('nothing refreshes a transfer until its upload is answered; refused as a conflict, it is not completed', async () => {
         const upload = deferred<number>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockReturnValue(upload.promise),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
-          send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }),
-        });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockReturnValue(upload.promise), decodeRGBInvoice: decodesAny(), send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }) });
         vi.useFakeTimers();
-        try {
-          const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
-          await vi.advanceTimersByTimeAsync(0);
-          expect(sdkWallet.send).toHaveBeenCalledOnce();
-          const refreshes = (sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length;
-          const syncs = (sdkWallet.syncWallet as ReturnType<typeof vi.fn>).mock.calls.length;
-          // The screens keep asking for the balance, and the loop that follows a sent transfer would have turned.
-          await vi.advanceTimersByTimeAsync(60_000);
-          await w.getOffchainBalance();
-          expect((sdkWallet.syncWallet as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(syncs);
-          expect(sdkWallet.refresh).toHaveBeenCalledTimes(refreshes);
+        const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sdkWallet.send).toHaveBeenCalledOnce();
+        const refreshes = (sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length;
+        const syncs = (sdkWallet.syncWallet as ReturnType<typeof vi.fn>).mock.calls.length;
+        // The screens keep asking for the balance, and the loop that follows a sent transfer would have turned.
+        await vi.advanceTimersByTimeAsync(60_000);
+        await w.getOffchainBalance();
+        expect((sdkWallet.syncWallet as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(syncs);
+        expect(sdkWallet.refresh).toHaveBeenCalledTimes(refreshes);
 
-          upload.reject(CONFLICT());
-          const error = await sending;
-          expect(error).toBeInstanceOf(RgbUsedElsewhereError);
-          expect(error.message).toMatch(/not completed/);
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(sdkWallet.refresh).toHaveBeenCalledTimes(refreshes);
-        } finally {
-          vi.useRealTimers();
-        }
+        upload.reject(CONFLICT());
+        const error = await sending;
+        expect(error).toBeInstanceOf(RgbUsedElsewhereError);
+        expect(error.message).toMatch(/not completed/);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sdkWallet.refresh).toHaveBeenCalledTimes(refreshes);
       });
 
       it('the loop that follows an earlier transfer does not refresh while the next one is being handed over', async () => {
         const second = deferred<{ txid: string }>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
+        const { w, sdkWallet } = await openOurs({
+          decodeRGBInvoice: decodesAny(),
           send: vi
             .fn()
             .mockResolvedValueOnce({ txid: 'aa'.repeat(32) })
@@ -3230,79 +2439,53 @@ describe('RgbWallet', () => {
           listTransfers: vi.fn().mockResolvedValue([{ txid: 'aa'.repeat(32), kind: 'Send', status: 'WaitingCounterparty' }]),
         });
         vi.useFakeTimers();
-        try {
-          await w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice');
-          const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
-          await vi.advanceTimersByTimeAsync(0);
-          expect(sdkWallet.send).toHaveBeenCalledTimes(2);
-          const refreshes = (sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length;
-          // The engine runs its calls in turn: a refresh asked for now runs right after this send, before its upload.
-          await vi.advanceTimersByTimeAsync(30_000);
-          expect(sdkWallet.refresh).toHaveBeenCalledTimes(refreshes);
+        await w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice');
+        const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sdkWallet.send).toHaveBeenCalledTimes(2);
+        const refreshes = (sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length;
+        // The engine runs its calls in turn: a refresh asked for now runs right after this send, before its upload.
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(sdkWallet.refresh).toHaveBeenCalledTimes(refreshes);
 
-          second.resolve({ txid: 'bb'.repeat(32) });
-          expect(await sending).toBe('bb'.repeat(32));
-          await vi.advanceTimersByTimeAsync(30_000);
-          expect((sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(refreshes);
-          w.dispose();
-        } finally {
-          vi.useRealTimers();
-        }
+        second.resolve({ txid: 'bb'.repeat(32) });
+        expect(await sending).toBe('bb'.repeat(32));
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect((sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(refreshes);
+        w.dispose();
       });
 
       it('a transfer that the engine refuses lets refreshes go on', async () => {
-        const { w } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
-          send: vi.fn().mockRejectedValue(new Error('InvalidInvoice')),
-        });
+        const { w } = await openOurs({ decodeRGBInvoice: decodesAny(), send: vi.fn().mockRejectedValue(new Error('InvalidInvoice')) });
         await expect(w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice')).rejects.toThrow('InvalidInvoice');
         expect(w.canRefresh()).toBe(true);
       });
 
       it('a transfer whose upload goes through is refreshed afterwards until it is broadcast', async () => {
         const upload = deferred<number>();
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockReturnValue(upload.promise),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
-          send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }),
-        });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockReturnValue(upload.promise), decodeRGBInvoice: decodesAny(), send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }) });
         vi.useFakeTimers();
-        try {
-          const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice');
-          await vi.advanceTimersByTimeAsync(0);
-          const refreshes = (sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length;
-          upload.resolve(5);
-          expect(await sending).toBe('aa'.repeat(32));
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect((sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(refreshes);
-        } finally {
-          vi.useRealTimers();
-        }
+        const sending = w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice');
+        await vi.advanceTimersByTimeAsync(0);
+        const refreshes = (sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length;
+        upload.resolve(5);
+        expect(await sending).toBe('aa'.repeat(32));
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect((sdkWallet.refresh as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(refreshes);
       });
 
       it('a transfer whose upload is refused as a conflict is reported as not completed, and is not refreshed', async () => {
         const conflict = Object.assign(new Error('conflict'), { code: 'VSS_VERSION_CONFLICT' });
-        const { w, sdkWallet } = await open({
-          vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-          vssBackup: vi.fn().mockRejectedValue(conflict),
-          decodeRGBInvoice: vi.fn().mockResolvedValue({ recipientId: 'bcrt:utxob:x', assignment: {} }),
-          send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }),
-        });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(conflict), decodeRGBInvoice: decodesAny(), send: vi.fn().mockResolvedValue({ txid: 'aa'.repeat(32) }) });
         vi.useFakeTimers();
-        try {
-          const error = await w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
-          expect(error).toBeInstanceOf(RgbUsedElsewhereError);
-          expect(error.message).toMatch(/not completed/);
-          expect(error.txid).toBeUndefined();
-          expect(sdkWallet.vssBackup).toHaveBeenCalledOnce();
-          // Past the first turn of the loop that refreshes a sent transfer.
-          await vi.advanceTimersByTimeAsync(60_000);
-          expect(sdkWallet.refresh).not.toHaveBeenCalled();
-        } finally {
-          vi.useRealTimers();
-        }
+        const error = await w.transferToken('rgb:asset', 5n, 'rgb:~/~/~/invoice').catch((e) => e);
+        expect(error).toBeInstanceOf(RgbUsedElsewhereError);
+        expect(error.message).toMatch(/not completed/);
+        expect(error.txid).toBeUndefined();
+        expect(sdkWallet.vssBackup).toHaveBeenCalledOnce();
+        // Past the first turn of the loop that refreshes a sent transfer.
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(sdkWallet.refresh).not.toHaveBeenCalled();
       });
 
       it('restoreFromCloud takes the cloud copy, then uploads once so the other install learns of it', async () => {
@@ -3353,14 +2536,8 @@ describe('RgbWallet', () => {
       it('no upload runs while a request is being looked up, and a request asked for on a stopped wallet is refused', async () => {
         const transfers = deferred<object[]>();
         // The wallet made the request `rgb:~/~/~/old` for its Receive screen in an earlier start.
-        const { w, sdkWallet } = await open(
-          {
-            vssBackupInfo: vi.fn().mockResolvedValue(OURS),
-            vssBackup: vi.fn().mockRejectedValue(CONFLICT()),
-            listTransfers: vi.fn().mockReturnValue(transfers.promise),
-          },
-          makeMemoryStorage({ [getRgbOwnRequestStorageKey(NETWORK_RGB_TESTNET, 0)]: 'rgb:~/~/~/old' })
-        );
+        const storage = makeMemoryStorage({ [getRgbOwnRequestStorageKey(NETWORK_RGB_TESTNET, 0)]: 'rgb:~/~/~/old' });
+        const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()), listTransfers: vi.fn().mockReturnValue(transfers.promise) }, storage);
         const asking = w.requestReceive();
         const retry = w.retryBackup();
         await flush();
@@ -3408,12 +2585,10 @@ describe('RgbWallet', () => {
     });
 
     describe('tryBackup ledger', () => {
+      const networkDown = () => vi.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'NetworkError' }));
+
       it('records a successful backup: pendingMutations -> 0, lastBackupAt set, no error', async () => {
-        const { sdkWallet } = installAdapter();
-        const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        const { w, sdkWallet, storage } = await openWallet({}, makeMemoryStorage());
         // issueAssetNia uploads what it made; the default vssBackup mock
         // resolves successfully.
         await w.issueAssetNia({ ticker: 'X', name: 'X', precision: 0, amounts: [1] });
@@ -3431,13 +2606,7 @@ describe('RgbWallet', () => {
         // Default tryBackup (non-critical) is used by createUtxos. Force the
         // SDK call to fail; ledger should record the error and the bumped
         // counter, but not throw.
-        const { sdkWallet } = installAdapter({
-          vssBackup: vi.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'NetworkError' })),
-        });
-        const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        const { w, sdkWallet, storage } = await openWallet({ vssBackup: networkDown() }, makeMemoryStorage());
         await w.createUtxos();
         const status = w.getBackupStatus();
         expect(status.pendingMutations).toBe(1);
@@ -3452,13 +2621,7 @@ describe('RgbWallet', () => {
       // second asset of the same name. The asset exists: the failed upload is
       // for the ledger and the banner.
       it('an issued asset is returned also when its upload failed: the ledger has the failure', async () => {
-        const { sdkWallet } = installAdapter({
-          vssBackup: vi.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'NetworkError' })),
-        });
-        const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        const { w, sdkWallet } = await openWallet({ vssBackup: networkDown() }, makeMemoryStorage());
 
         await expect(w.issueAssetNia({ ticker: 'X', name: 'X', precision: 0, amounts: [1] })).resolves.toMatchObject({ ticker: expect.any(String) });
 
@@ -3468,10 +2631,8 @@ describe('RgbWallet', () => {
       });
 
       it('an issued asset whose upload finds the cloud copy taken is refused: the copy that replaces this state does not have it', async () => {
-        installAdapter({ vssBackup: vi.fn().mockRejectedValue(Object.assign(new Error('version conflict'), { code: 'VSS_VERSION_CONFLICT' })) });
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(makeMemoryStorage());
+        const conflict = Object.assign(new Error('version conflict'), { code: 'VSS_VERSION_CONFLICT' });
+        const { w } = await openWallet({ vssBackup: vi.fn().mockRejectedValue(conflict) }, makeMemoryStorage());
 
         await expect(w.issueAssetNia({ ticker: 'X', name: 'X', precision: 0, amounts: [1] })).rejects.toBeInstanceOf(RgbUsedElsewhereError);
       });
@@ -3482,13 +2643,7 @@ describe('RgbWallet', () => {
         // attempt: a successful transfer must not end in an error dialog, but
         // the ledger must still say "not backed up".
         const unavailable = Object.assign(new Error('VSS backup is not available: no VSS server URL is configured for this build'), { name: 'VssUnavailable' });
-        const { sdkWallet } = installAdapter({
-          vssBackup: vi.fn().mockRejectedValue(unavailable),
-        });
-        const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        const { w, sdkWallet } = await openWallet({ vssBackup: vi.fn().mockRejectedValue(unavailable) }, makeMemoryStorage());
         // The asset is issued; its upload has nowhere to go.
         await expect(w.issueAssetNia({ ticker: 'X', name: 'X', precision: 0, amounts: [1] })).resolves.toBeDefined();
         expect(sdkWallet.issueAssetNia).toHaveBeenCalledOnce();
@@ -3501,11 +2656,7 @@ describe('RgbWallet', () => {
       it('retryBackup clears pendingMutations and the recorded error on success', async () => {
         // Wire vssBackup to fail first, then succeed on the retry.
         const vssBackup = vi.fn().mockRejectedValueOnce(new Error('transient')).mockResolvedValueOnce(1);
-        const { sdkWallet } = installAdapter({ vssBackup });
-        const storage = makeMemoryStorage();
-        const w = new RgbWallet(NETWORK_RGB_TESTNET);
-        w.setSecret(MNEMONIC);
-        await w.init(storage);
+        const { w, sdkWallet } = await openWallet({ vssBackup }, makeMemoryStorage());
         await w.createUtxos(); // first attempt fails, ledger records it
         expect(w.getBackupStatus().pendingMutations).toBe(1);
         const ok = await w.retryBackup();
@@ -3518,22 +2669,13 @@ describe('RgbWallet', () => {
       it('preserves pendingMutations across re-init by reading from persisted state', async () => {
         // A force-quit between mutation and successful backup must not
         // silently clear the warning state on next launch.
-        const storage = makeMemoryStorage();
-        {
-          const { sdkWallet } = installAdapter({
-            vssBackup: vi.fn().mockRejectedValue(new Error('boom')),
-          });
-          void sdkWallet;
-          const w1 = new RgbWallet(NETWORK_RGB_TESTNET);
-          w1.setSecret(MNEMONIC);
-          await w1.init(storage);
-          await w1.createUtxos();
-          expect(w1.getBackupStatus().pendingMutations).toBe(1);
-        }
+        const { w: w1, storage } = await openWallet({ vssBackup: vi.fn().mockRejectedValue(new Error('boom')) }, makeMemoryStorage());
+        await w1.createUtxos();
+        expect(w1.getBackupStatus().pendingMutations).toBe(1);
         // Simulate fresh process: new wallet instance, same storage.
         installAdapter();
-        const w2 = new RgbWallet(NETWORK_RGB_TESTNET);
-        w2.setSecret(MNEMONIC);
+        const w2 = newWallet();
+        // Not through `openWallet`: the upload that catches up is on its way, and the count is read before it lands.
         await w2.init(storage);
         // Counter survived the process boundary.
         expect(w2.getBackupStatus().pendingMutations).toBe(1);
@@ -3542,17 +2684,12 @@ describe('RgbWallet', () => {
       it('retries an undone backup in the background on the next init', async () => {
         // The warning must not outlive the outage: once the server answers
         // again, the next launch uploads without waiting for a new mutation.
-        const storage = makeMemoryStorage();
-        installAdapter({ vssBackup: vi.fn().mockRejectedValue(new Error('boom')) });
-        const w1 = new RgbWallet(NETWORK_RGB_TESTNET);
-        w1.setSecret(MNEMONIC);
-        await w1.init(storage);
+        const { w: w1, storage } = await openWallet({ vssBackup: vi.fn().mockRejectedValue(new Error('boom')) }, makeMemoryStorage());
         await w1.createUtxos();
         expect(w1.getBackupStatus().lastBackupError).not.toBeNull();
 
         const { sdkWallet } = installAdapter();
-        const w2 = new RgbWallet(NETWORK_RGB_TESTNET);
-        w2.setSecret(MNEMONIC);
+        const w2 = newWallet();
         await w2.init(storage);
         await vi.waitFor(() => expect(w2.getBackupStatus().pendingMutations).toBe(0));
         expect(sdkWallet.vssBackup).toHaveBeenCalledTimes(1);
@@ -3560,10 +2697,13 @@ describe('RgbWallet', () => {
       });
     });
   });
+
   describe('USDT on Bitcoin', () => {
     const USDT = RGB_USDT_ASSETS[NETWORK_RGB_TESTNET]!;
-    const usdtAsset = { assetId: USDT.assetId, ticker: 'USDTBitcoin', name: 'USDTBitcoin', precision: 6, balance: { settled: 0, future: 0, spendable: 0 } };
+    const usdtAsset = { assetId: USDT.assetId, ticker: 'USDTBitcoin', name: 'USDTBitcoin', precision: 6, balance: balance(0) };
     const OURS = { backupExists: true, backupRequired: false, serverVersion: 4, knownVersion: 4 };
+    /** What the engine lists as its assets: these bridged ones and nothing else. */
+    const listed = (...bfa: object[]) => ({ nia: [], uda: [], cfa: [], ifa: [], bfa });
 
     // An engine that learns the asset when its contract is imported.
     function engine(overrides: Partial<IRgbWallet> = {}) {
@@ -3571,16 +2711,10 @@ describe('RgbWallet', () => {
       const importContract = vi.fn(async () => {
         known = true;
       });
-      const listAssets = vi.fn(async () => ({ nia: [], uda: [], cfa: [], ifa: [], bfa: known ? [usdtAsset] : [] }));
+      const listAssets = vi.fn(async () => listed(...(known ? [usdtAsset] : [])));
       return { importContract, listAssets, vssBackupInfo: vi.fn().mockResolvedValue(OURS), ...overrides } as Partial<IRgbWallet>;
     }
-    async function open(overrides: Partial<IRgbWallet>) {
-      const installed = installAdapter(overrides);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init(makeMemoryStorage());
-      return { ...installed, w };
-    }
+    const open = (overrides: Partial<IRgbWallet>) => openWallet(overrides, makeMemoryStorage());
 
     it('a wallet that never received it learns it from the contract file, uploads that, and shows it as USDT', async () => {
       const { w, sdkWallet } = await open(engine());
@@ -3598,7 +2732,7 @@ describe('RgbWallet', () => {
     });
 
     it('is not imported into a wallet that knows it', async () => {
-      const { w, sdkWallet } = await open(engine({ listAssets: vi.fn().mockResolvedValue({ nia: [], uda: [], cfa: [], ifa: [], bfa: [usdtAsset] }) }));
+      const { w, sdkWallet } = await open(engine({ listAssets: vi.fn().mockResolvedValue(listed(usdtAsset)) }));
       await w.prepareWallet();
       expect(sdkWallet.importContract).not.toHaveBeenCalled();
       // Asked once: an engine does not forget an asset.
@@ -3611,19 +2745,11 @@ describe('RgbWallet', () => {
     // After every start the wallet asks whether the engine knows the asset. Counted as a change, that question stood on
     // Receive as "Backup pending / 1 change is syncing to backup" for as long as the engine took to answer.
     const stored = (storage: { _data: Record<string, string> }) => JSON.parse(storage._data[getRgbBackupStateStorageKey(NETWORK_RGB_TESTNET, 0)] ?? '{"pendingMutations":0}').pendingMutations;
-    async function openOn(storage: ReturnType<typeof makeMemoryStorage>, overrides: Partial<IRgbWallet>) {
-      const installed = installAdapter(overrides);
-      const w = new RgbWallet(NETWORK_RGB_TESTNET);
-      w.setSecret(MNEMONIC);
-      await w.init(storage);
-      return { ...installed, w };
-    }
 
     it('asking a wallet that knows it is no change: nothing is counted while the engine answers, in storage or for the notice', async () => {
-      const knows = { nia: [], uda: [], cfa: [], ifa: [], bfa: [usdtAsset] };
+      const knows = listed(usdtAsset);
       const listAssets = vi.fn().mockResolvedValue(knows);
-      const storage = makeMemoryStorage();
-      const { w, sdkWallet } = await openOn(storage, engine({ listAssets }));
+      const { w, sdkWallet, storage } = await open(engine({ listAssets }));
       let answer: ((assets: typeof knows) => void) | undefined;
       listAssets.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
       const preparing = w.prepareWallet();
@@ -3640,12 +2766,8 @@ describe('RgbWallet', () => {
     it('the import into a wallet that does not know it is counted before the engine is given the file', async () => {
       let imported: (() => void) | undefined;
       const importContract = vi.fn(() => new Promise<void>((resolve) => (imported = resolve)));
-      const listAssets = vi
-        .fn()
-        .mockResolvedValueOnce({ nia: [], uda: [], cfa: [], ifa: [], bfa: [] })
-        .mockResolvedValue({ nia: [], uda: [], cfa: [], ifa: [], bfa: [usdtAsset] });
-      const storage = makeMemoryStorage();
-      const { w } = await openOn(storage, engine({ importContract, listAssets }));
+      const listAssets = vi.fn().mockResolvedValueOnce(listed()).mockResolvedValue(listed(usdtAsset));
+      const { w, storage } = await open(engine({ importContract, listAssets }));
       const preparing = w.prepareWallet();
       await vi.waitFor(() => expect(imported).toBeDefined());
       // A wallet killed here opens with the warning.
@@ -3681,7 +2803,7 @@ describe('RgbWallet', () => {
         if (known) throw new Error('AssetAlreadyKnown');
         known = true;
       });
-      const listAssets = vi.fn(async () => ({ nia: [], uda: [], cfa: [], ifa: [], bfa: known ? [usdtAsset] : [] }));
+      const listAssets = vi.fn(async () => listed(...(known ? [usdtAsset] : [])));
       const { w, sdkWallet } = await open(engine({ importContract, listAssets }));
       const preparing = w.prepareWallet();
       const made = await w.requestReceive({ assetId: USDT.assetId, amount: 1_000_000 });
@@ -3694,7 +2816,7 @@ describe('RgbWallet', () => {
 
     it('a contract file that makes another asset is an error, and that asset is marked instead of shown as USDT', async () => {
       const lookalike = { ...usdtAsset, assetId: 'rgb:lookalike' };
-      const { w, sdkWallet } = await open(engine({ importContract: vi.fn(async () => {}), listAssets: vi.fn().mockResolvedValue({ nia: [], uda: [], cfa: [], ifa: [], bfa: [lookalike] }) }));
+      const { w, sdkWallet } = await open(engine({ importContract: vi.fn(async () => {}), listAssets: vi.fn().mockResolvedValue(listed(lookalike)) }));
       const uploads = (sdkWallet.vssBackup as ReturnType<typeof vi.fn>).mock.calls.length;
       await expect(w.requestReceive({ assetId: USDT.assetId })).rejects.toThrow(/does not make/);
       // Whatever it made is in the engine now: uploaded like any change.
