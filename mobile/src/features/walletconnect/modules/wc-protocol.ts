@@ -1,15 +1,11 @@
 /**
- * Pure WalletConnect/WebRGB protocol helpers — no React, no native imports,
- * unit-testable in Node. Ported from UTEXO's reference wallet
- * (rgb-sdk-rn-sandbox utils/wallet/connection-protocol.ts) with our deep-link
- * scheme instead of the demo's.
+ * Pure WalletConnect/WebRGB protocol helpers: no React, no native imports, unit-testable in Node. Ported from UTEXO's
+ * reference wallet (rgb-sdk-rn-sandbox utils/wallet/connection-protocol.ts) with our deep-link scheme.
  */
 
 /**
- * Normalize user input (QR scan, paste, deep link) into a validated `wc:`
- * pairing URI. Throws a user-facing message on anything else — an RGB or
- * Lightning invoice pasted here must produce a clear error, not a relay
- * round-trip.
+ * Normalize user input (QR scan, paste, deep link) into a validated `wc:` pairing URI. Throws a user-facing message
+ * on anything else: an RGB or Lightning invoice pasted here must produce a clear error, not a relay round-trip.
  */
 export function parseWalletConnectUri(input: string): string {
   let uri = input.trim();
@@ -58,10 +54,8 @@ export type WcSessionLike = {
 };
 
 /**
- * A persisted WalletConnect session is "ours" only if it carries the WebRGB
- * profile, hasn't expired, binds OUR account and stays within the method set
- * we advertise — anything else is stale (network switched, older app
- * version with a wider surface) and must not be surfaced as active.
+ * A persisted WalletConnect session is "ours" only if it carries the WebRGB profile, hasn't expired, binds OUR account
+ * and stays within the method set we advertise. Anything else is stale and must not be surfaced as active.
  */
 export function isRgbSession(session: WcSessionLike, account: string, rpcMethods: readonly string[]): boolean {
   const chain = account.split(':').slice(0, 2).join(':');

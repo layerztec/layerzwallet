@@ -11,11 +11,9 @@ import { wcService } from '@/src/features/walletconnect/modules/wc-service';
 import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
 /**
- * One approval sheet for every WalletConnect prompt (session connect and
- * receive-invoice consent). Rendered as a transparentModal route; the
- * service pushes it when a prompt appears (see WcBootstrap). Dismissing the
- * sheet (back gesture / tap outside) rejects — a dApp must never get an
- * approval the user didn't explicitly tap.
+ * One approval sheet for every WalletConnect prompt (session connect and receive-invoice consent), pushed as a
+ * transparentModal route when a prompt appears (see WcBootstrap). Dismissing the sheet (back gesture / tap outside)
+ * rejects: a dApp must never get an approval the user didn't explicitly tap.
  */
 export default function WalletConnectApproveModal() {
   const router = useRouter();
@@ -27,16 +25,13 @@ export default function WalletConnectApproveModal() {
     if (prompt) renderedPrompt.current = prompt;
   }, [prompt]);
 
-  // Prompt resolved elsewhere (expiry, abort) → close the sheet; guard so
-  // our own finish() doesn't pop the screen UNDER the fading modal twice.
+  // Prompt resolved elsewhere (expiry, abort) → close the sheet; guard so our own finish() doesn't pop the screen UNDER the fading modal twice.
   useEffect(() => {
     if (!prompt && !closedByUs.current && router.canGoBack()) router.back();
   }, [prompt, router]);
 
-  // ANY unmount without an explicit decision rejects — Android hardware
-  // back and navigation gestures pop this route straight through
-  // react-navigation, bypassing the sheet's onClose; without this, the
-  // orphaned prompt would block the dApp serial queue for 4 minutes.
+  // ANY unmount without an explicit decision rejects: Android hardware back and navigation gestures pop this route
+  // bypassing the sheet's onClose, and the orphaned prompt would block the dApp serial queue for 4 minutes.
   useEffect(() => {
     return () => {
       renderedPrompt.current?.resolve(false);

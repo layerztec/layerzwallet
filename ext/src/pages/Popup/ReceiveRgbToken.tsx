@@ -89,8 +89,7 @@ const ReceiveRgbToken: React.FC = () => {
       if (cancelled) return;
       initialBalancesRef.current = snapshotRgbBalances(wallet.getTokenBalances());
 
-      // Stays on after the transfer shows up: it is "incoming" until its
-      // confirmation, and the card turns to "received" when that comes.
+      // Stays on after the transfer shows up: it is "incoming" until its confirmation, then the card turns to "received".
       let shown: RgbIncoming | undefined;
       const tick = async () => {
         const w = await BackgroundCaller.lazyInitWallet(network, accountNumber);
@@ -115,9 +114,8 @@ const ReceiveRgbToken: React.FC = () => {
     };
   }, [result, network, accountNumber, isRgb]);
 
-  // Render QR whenever we get a new invoice. Revoke the previous object URL
-  // on change/unmount — createObjectURL pins the Blob in the URL registry for
-  // the popup's lifetime otherwise, leaking one Blob per generated invoice.
+  // Render QR whenever we get a new invoice. Revoke the previous object URL on change/unmount: createObjectURL pins
+  // the Blob for the popup's lifetime otherwise.
   useEffect(() => {
     if (!result?.invoice) return;
     const url = qrGifDataUrl(result.invoice);
@@ -125,21 +123,18 @@ const ReceiveRgbToken: React.FC = () => {
     return () => URL.revokeObjectURL(url);
   }, [result]);
 
-  // Receive opens on a ready QR code: a request for any asset and any amount
-  // is made right away, and the options below it are only for narrowing it.
-  // A request is for one payment; one that is still open is shown again.
+  // Receive opens on a ready QR code: a request for any asset and any amount is made right away, and the options
+  // below it are only for narrowing it. A request is for one payment; one that is still open is shown again.
   const startedRef = useRef(false);
   useEffect(() => {
     if (startedRef.current || !isRgb) return;
     startedRef.current = true;
-    // No cancel-on-cleanup here: the ref lets this run once, so a cleanup
-    // that dropped the result would leave the screen loading for good.
+    // No cancel-on-cleanup here: the ref lets this run once, so a cleanup that dropped the result would leave the screen loading for good.
     (async () => {
       try {
         const wallet = await BackgroundCaller.lazyInitWallet(network, accountNumber);
         assert(wallet instanceof RgbWallet, 'Wallet is not an RgbWallet');
-        // A request can name only an asset the wallet already knows. Before
-        // the first receive it does not know the preset one, so the request
+        // A request can name only an asset the wallet already knows: while it does not know the preset one, the request
         // stays open to any asset.
         let assetId: string | undefined;
         if (presetAssetId) {
@@ -240,11 +235,9 @@ const ReceiveRgbToken: React.FC = () => {
     <div style={{ position: 'relative' }}>
       <ThemedText type="headline">Receive</ThemedText>
 
-      {/* A request is shown also when its backup did not go through (the
-          backup server can be down). It must not be shown without saying so.
-          Once the notice has reopened the wallet or replaced it with its cloud
-          copy, the request on screen may be unknown to it, and an error from
-          before is over: ask the wallet again, for what the form shows. */}
+      {/* A request is shown also when its backup did not go through: it must not be shown without saying so. Once the
+          notice has reopened the wallet or replaced it with its cloud copy, the request on screen may be unknown to
+          it, and an error from before is over: ask the wallet again, for what the form shows. */}
       <RgbBackupBanner
         onRecovered={() => {
           setResult(null);
@@ -252,8 +245,7 @@ const ReceiveRgbToken: React.FC = () => {
         }}
       />
 
-      {/* The box takes the size of the code: a request is several times longer
-          than an address, and its code is larger than the 200px placeholder. */}
+      {/* The box takes the size of the code: a request is several times longer than an address, and its code is larger than the 200px placeholder. */}
       <div
         data-testid="ReceiveRgb.QrBox"
         style={{

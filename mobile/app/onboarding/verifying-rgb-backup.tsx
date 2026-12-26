@@ -1,15 +1,8 @@
 /**
- * Restore-from-seed gate. Sits between import-wallet and TOS, for a user who
- * can reach an RGB network (see `getReachableRgbNetwork`).
- *
- * init() refuses to silently create a fresh RGB wallet when the backup server
- * is unreachable (it would overwrite the real backup with empty state). We
- * surface that *during onboarding*, not on first RGB tap, so a user
- * restoring on a flaky network gets a clear "server unreachable, retry?"
- * before they're dropped into the wallet UI.
- *
- * On Skip the user proceeds to TOS; subsequent RGB inits still fail with
- * the same typed error, so the safety net is never bypassed.
+ * Restore-from-seed gate. Sits between import-wallet and TOS, for a user who can reach an RGB network (see
+ * `getReachableRgbNetwork`). init() refuses to silently create a fresh RGB wallet when the backup server is
+ * unreachable (it would overwrite the real backup with empty state). We surface that during onboarding, not on first
+ * RGB tap. On Skip the user proceeds to TOS; subsequent RGB inits still fail with the same typed error.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
@@ -42,8 +35,7 @@ export default function VerifyingRgbBackupScreen() {
     if (!rgbNetwork) return router.replace(TARGET_NEXT);
     try {
       const wallet = await BackgroundExecutor.lazyInitWallet(rgbNetwork, 0);
-      // The one moment to say it: the same wallet may still be on the device
-      // it came from, and two installs working on it lose assets.
+      // The one moment to say it: the same wallet may still be on the device it came from, and two installs working on it lose assets.
       if (wallet instanceof RgbWallet && wallet.wasMovedHere()) return setStatus('restored');
       router.replace(TARGET_NEXT);
     } catch (e: any) {
@@ -51,9 +43,7 @@ export default function VerifyingRgbBackupScreen() {
         setErrorKind('unreachable');
         setErrorMessage('Backup server is unreachable. We can’t verify your RGB backup right now.');
       } else {
-        // E.g. Esplora chain backend timeout, or other init failure. Treat as
-        // recoverable: let the user skip into the rest of the app; RGB runs
-        // the same check again when it is opened.
+        // E.g. Esplora chain backend timeout, or other init failure. Recoverable: the user may skip; RGB runs the same check again when it is opened.
         setErrorKind('other');
         setErrorMessage(rgbErrorText(e, 'Could not verify your RGB backup.'));
       }
@@ -61,8 +51,7 @@ export default function VerifyingRgbBackupScreen() {
     }
   }, [router, rgbNetwork]);
 
-  // The state starts as 'probing', so the first run needs no reset. Which RGB
-  // network there is to check depends on the settings: wait for them.
+  // Which RGB network there is to check depends on the settings: wait for them.
   useEffect(() => {
     if (!isSettingsLoaded) return;
     // Every setState in there runs after an await; the rule cannot see that.

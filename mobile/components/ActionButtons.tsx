@@ -122,10 +122,8 @@ export default function ActionButtons({ onFundPress, highlightReceive = false, o
     { children: <Action text="Cancel" />, onClick: () => {} },
   ];
 
-  // RGB has two distinct receive flavors: a plain bech32m address for BTC sats
-  // (handled by the existing /Receive screen) and an RGB invoice for assets
-  // (new /receive-rgb-token screen). Surface both via the popup pattern that
-  // USDT already uses.
+  // RGB has two distinct receive flavors: a plain bech32m address for BTC sats (the /Receive screen) and an RGB invoice
+  // for assets (/receive-rgb-token). Surface both via the popup pattern that USDT already uses.
   const handleReceiveRgbToken = () => router.push('/receive-rgb-token');
   const rgbReceiveActions = [
     { children: <Action network={network} text="Receive sats" />, onClick: handleReceive },
@@ -181,16 +179,13 @@ export default function ActionButtons({ onFundPress, highlightReceive = false, o
     return <HomeActionButton title="Fund" icon={{ name: 'add', type: 'ionicons', size: 24 }} onPress={handleFund} testID="FundButton" />;
   };
 
-  // RGB-only: lets the user mint a NIA asset directly from the wallet so they
-  // can self-fund test assets without depending on a counterparty.
+  // RGB-only: lets the user mint a NIA asset directly from the wallet, to self-fund test assets.
   const renderIssueButton = () => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return null;
     return <HomeActionButton title="Issue" icon={{ name: 'add-circle-outline', type: 'material', size: 24 }} onPress={() => router.push('/issue-asset')} testID="IssueButton" />;
   };
 
-  // RGB-only debug surface: list colorable UTXOs, allocations attached to
-  // each output, and create more on demand. Helpful when InsufficientAllocationSlots
-  // shows up unexpectedly or a pending blind-receive is holding a slot.
+  // RGB-only debug surface: list colorable UTXOs, allocations attached to each output, and create more on demand.
   const renderUtxosButton = () => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return null;
     return <HomeActionButton title="UTXOs" icon={{ name: 'view-list', type: 'material', size: 24 }} onPress={() => router.push('/utxo-manager')} testID="UtxosButton" />;

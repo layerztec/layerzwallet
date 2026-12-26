@@ -118,9 +118,8 @@ export const txFetcher = async (arg: txFetcherArg): Promise<CommonTransaction[]>
       const rgbUsdt = getRgbUsdtAsset(NETWORK_RGB);
       let rgbTxs: CommonTransaction[] = [];
       if (rgbUsdt) {
-        // An RGB wallet that cannot open (its backup server does not answer,
-        // say) does not take the history of the other layers away with it.
-        // Its own notice is on the RGB network's home, not on this layer.
+        // An RGB wallet that cannot open (its backup server does not answer, say) does not take the history of the
+        // other layers away with it. Its own notice is on the RGB network's home, not on this layer.
         try {
           const rgbWallet = await backgroundCaller.lazyInitWallet(NETWORK_RGB, accountNumber);
           assert(rgbWallet instanceof RgbWallet, 'Not an RGB wallet');

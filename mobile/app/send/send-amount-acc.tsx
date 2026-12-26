@@ -31,9 +31,8 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
 
   const formattedBalance = formatBalance(balance || '0', decimals);
 
-  // Bitcoin from the RGB wallet pays its fee out of the same balance, so the
-  // most that can be sent is less than the balance. When it cannot be read,
-  // the checks below go by the balance and the engine has the last word.
+  // Bitcoin from the RGB wallet pays its fee out of the same balance, so the most that can be sent is less than the
+  // balance. When it cannot be read, the checks below go by the balance and the engine has the last word.
   const { accountNumber } = useContext(AccountNumberContext);
   const paysFeeFromBalance = isRgbNetwork(network) && !token;
   // The balance is in the key: when it changes, the outputs did.
@@ -86,8 +85,7 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
     const amountInBase = new BigNumber(amt).multipliedBy(new BigNumber(10).pow(decimals));
     if (amountInBase.isNaN() || amountInBase.lte(0)) return 'Invalid amount';
     if (new BigNumber(balance).lt(amountInBase)) {
-      // RGB: what just arrived, or the change of the last send, is not
-      // spendable until its confirmation. Say so instead of a bare "no funds".
+      // RGB: what just arrived, or the change of the last send, is not spendable until its confirmation. Say so instead of a bare "no funds".
       const pending = (token as CachedTokenInfo | undefined)?.pendingBalance;
       if (pending && new BigNumber(balance).plus(pending).gte(amountInBase)) return `${formatBalance(pending, decimals)} ${ticker} are waiting for a confirmation, about 10 minutes`;
       return 'Insufficient balance';

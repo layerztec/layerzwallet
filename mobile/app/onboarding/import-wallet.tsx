@@ -152,11 +152,8 @@ export default function ImportWalletScreen() {
         await updateSetting('seedBackedUp', 'ON');
 
         setStep(EStep.TOS);
-        // Restore-from-seed gate, for a user who can reach RGB: check the RGB
-        // backup before TOS so a flaky network can't lead to silent
-        // fresh-wallet creation. The verifying screen redirects to TOS on
-        // success or skip. With no RGB network there is nothing to check, and
-        // the check would open an RGB wallet nobody asked for.
+        // Restore-from-seed gate, for a user who can reach RGB: the verifying screen redirects to TOS on success or
+        // skip. With no RGB network there is nothing to check, and the check would open an RGB wallet nobody asked for.
         router.replace(rgbNetwork ? '/onboarding/verifying-rgb-backup' : '/onboarding/tos');
       }
     } catch (err) {
@@ -199,18 +196,14 @@ export default function ImportWalletScreen() {
             style: 'destructive',
             onPress: async () => {
               try {
-                // Sessions/transport are bound to the old wallet identity — a
-                // surviving dApp session would read the NEW wallet after re-import.
+                // Sessions are bound to the old wallet identity: a surviving dApp session would read the NEW wallet after re-import.
                 await wcService.reset().catch(() => {});
                 await BackgroundExecutor.clear();
                 await AsyncStorage.clear();
                 await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
-                // The RGB engine keeps its state in files that none of the
-                // above touches: without this the old wallet's RGB data stays
-                // on the device, and an import of the same seed reopens it.
+                // The RGB engine keeps its state in files that none of the above touches: left there, an import of the same seed reopens it.
                 await wipeAllRgbData();
-                // As after "Clear All Data": the new wallet does not start
-                // with what memory holds of the old one.
+                // As after "Clear All Data": the new wallet does not start with what memory holds of the old one.
                 forgetWalletInMemory();
 
                 await proceedWithImport(sanitizedMnemonic);

@@ -230,31 +230,24 @@ export default function TabThreeScreen() {
           try {
             await updateSetting('biometricAuth', 'OFF');
             await updateSetting('seedBackedUp', 'OFF');
-            // Sessions/transport are bound to the old wallet identity — a
-            // surviving dApp session would read the NEW wallet after re-import.
+            // Sessions are bound to the old wallet identity: a surviving dApp session would read the NEW wallet after re-import.
             await wcService.reset().catch(() => {});
             await BackgroundExecutor.clear();
             await AsyncStorage.clear();
-            // The settings on screen follow the storage: left as they were,
-            // test networks stay shown here while the stored switch is gone,
-            // and the wallet factory goes by the stored one.
+            // The settings on screen follow the storage: left as they were, test networks stay shown here while the
+            // stored switch is gone, and the wallet factory goes by the stored one.
             await resetToDefaults();
-            // The same for the rest that memory holds of the cleared wallet:
-            // no restart follows that would empty it.
+            // The same for the rest that memory holds of the cleared wallet: no restart follows that would empty it.
             forgetWalletInMemory();
             await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
-            // AsyncStorage.clear() does not touch the RGB engine's state on
-            // the filesystem: remove it too, or the next import of the same
-            // seed reopens the old RGB wallet.
+            // AsyncStorage.clear() does not touch the RGB engine's files: left there, the next import of the same seed reopens the old RGB wallet.
             await wipeAllRgbData();
             Alert.alert('Storage Cleared', 'All app data has been cleared.', [
               {
                 text: 'OK',
                 onPress: () => {
-                  // The step alone moves the app: the screens of an open
-                  // wallet go away with it and the router falls back to the
-                  // start. A `replace('/')` here was resolved while they
-                  // still existed, to the tabs, and left a blank screen.
+                  // The step alone moves the app: the screens of an open wallet go away with it and the router falls back
+                  // to the start. A `replace('/')` here resolves while they still exist, to the tabs, and leaves a blank screen.
                   setStep(EStep.INTRO);
                 },
               },
@@ -303,10 +296,8 @@ export default function TabThreeScreen() {
     ]);
   };
 
-  // The backup file is encrypted with a seed-derived key, so seed + file
-  // restores the assets. It acts on the selected RGB network; from any other
-  // network, on the one this user can reach. With none, the section is not
-  // there.
+  // The backup file is encrypted with a seed-derived key, so seed + file restores the assets. It acts on the selected
+  // RGB network; from any other network, on the one this user can reach. With none, the section is not there.
   const reachableRgbNetwork = useReachableRgbNetwork();
   const rgbBackupNetwork = isRgbNetwork(network) ? network : reachableRgbNetwork;
   const rgbBackupTarget = async () => {

@@ -38,8 +38,7 @@ export default function ReceiveRgbTokenScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<ReceiveRgbTokenProps>();
   const { network: contextNetwork } = useContext(NetworkContext);
-  // Any screen can be opened by a link into the app: an RGB network the user
-  // cannot reach is not taken from one.
+  // Any screen can be opened by a link into the app: an RGB network the user cannot reach is not taken from one.
   const network = useNetworkFromLink(params.network) ?? contextNetwork;
   const presetAssetId = params.assetId;
   const { accountNumber } = useContext(AccountNumberContext);
@@ -60,9 +59,7 @@ export default function ReceiveRgbTokenScreen() {
   const initialBalancesRef = useRef<RgbBalanceSnapshot | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | number | null>(null);
 
-  // Cache the wallet's known token list for the asset dropdown. RGB asset
-  // discovery already happens via `prepareWallet` + ongoing `fetchTokenBalances`
-  // so this is just reading the current snapshot.
+  // Load the wallet's asset list for the dropdown (this syncs first).
   useEffect(() => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
     let cancelled = false;
@@ -82,9 +79,8 @@ export default function ReceiveRgbTokenScreen() {
     };
   }, [network, accountNumber]);
 
-  // Snapshot current balances right after we've generated an invoice, then
-  // poll every 4s for an increase. First detected delta wins and gets the
-  // card; polling goes on until that transfer has its confirmation.
+  // Snapshot current balances right after we've generated an invoice, then poll every 4s for an increase. First
+  // detected delta wins and gets the card; polling goes on until that transfer has its confirmation.
   useEffect(() => {
     if (!result) return;
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
@@ -96,8 +92,7 @@ export default function ReceiveRgbTokenScreen() {
       if (cancelled) return;
       initialBalancesRef.current = snapshotRgbBalances(wallet.getTokenBalances());
 
-      // Stays on after the transfer shows up: it is "incoming" until its
-      // confirmation, and the card turns to "received" when that comes.
+      // Stays on after the transfer shows up: it is "incoming" until its confirmation, then the card turns to "received".
       let shown: RgbIncoming | undefined;
       const tick = async () => {
         const w = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
@@ -122,21 +117,18 @@ export default function ReceiveRgbTokenScreen() {
     };
   }, [result, network, accountNumber]);
 
-  // Receive opens on a ready QR code: a request for any asset and any amount
-  // is made right away, and the options below it are only for narrowing it.
-  // A request is for one payment; one that is still open is shown again.
+  // Receive opens on a ready QR code: a request for any asset and any amount is made right away, and the options
+  // below it are only for narrowing it. A request is for one payment; one that is still open is shown again.
   const startedRef = useRef(false);
   useEffect(() => {
     if (startedRef.current || (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET)) return;
     startedRef.current = true;
-    // No cancel-on-cleanup here: the ref lets this run once, so a cleanup
-    // that dropped the result would leave the screen loading for good.
+    // No cancel-on-cleanup here: the ref lets this run once, so a cleanup that dropped the result would leave the screen loading for good.
     (async () => {
       try {
         const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
         if (!(wallet instanceof RgbWallet)) throw new Error('Wallet is not an RgbWallet');
-        // A request can name only an asset the wallet already knows. Before
-        // the first receive it does not know the preset one, so the request
+        // A request can name only an asset the wallet already knows: while it does not know the preset one, the request
         // stays open to any asset.
         let assetId: string | undefined;
         if (presetAssetId) {
@@ -212,8 +204,7 @@ export default function ReceiveRgbTokenScreen() {
     }
   };
 
-  // Shown when polling detects an incoming asset: "Incoming" while it waits
-  // for its confirmation (it cannot be spent yet), "Received" after.
+  // Shown when polling detects an incoming asset: "Incoming" while it waits for its confirmation (it cannot be spent yet), "Received" after.
   if (received) {
     const display = formatTokenAmount(received.delta, received.decimals);
     return (
@@ -243,11 +234,9 @@ export default function ReceiveRgbTokenScreen() {
       <ScreenHeader title="Receive" />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          {/* A request is shown also when its backup did not go through (the
-              backup server can be down). It must not be shown without saying so.
-              Once the notice has reopened the wallet or replaced it with its
-              cloud copy, the request on screen may be unknown to it, and an
-              error from before is over: ask the wallet again, for what the form shows. */}
+          {/* A request is shown also when its backup did not go through: it must not be shown without saying so. Once
+              the notice has reopened the wallet or replaced it with its cloud copy, the request on screen may be
+              unknown to it, and an error from before is over: ask the wallet again, for what the form shows. */}
           <RgbBackupBanner
             network={network}
             onRecovered={() => {
@@ -461,9 +450,7 @@ const styles = StyleSheet.create({
   successTitle: {
     color: 'white',
     fontSize: 28,
-    // ThemedText defaults to the paragraph style's lineHeight: 24, which
-    // clips 28px glyphs top and bottom — always pair an enlarged fontSize
-    // with its own lineHeight.
+    // ThemedText defaults to lineHeight: 24, which clips 28px glyphs: always pair an enlarged fontSize with its own lineHeight.
     lineHeight: 36,
     fontWeight: '700',
     marginBottom: 4,

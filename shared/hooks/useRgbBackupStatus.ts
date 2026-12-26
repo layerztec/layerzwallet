@@ -12,19 +12,11 @@ export interface UseRgbBackupStatusResult {
   pendingCount: number;
   lastBackupAt: number | null;
   lastError: RgbBackupPersistedState['lastBackupError'];
-  /** Re-attempts a backup outside of any specific mutation. Returns true on
-   *  success. Triggers SWR revalidation either way. */
+  /** Re-attempts a backup outside of any specific mutation. Returns true on success. */
   retry: () => Promise<boolean>;
-  /**
-   * For `lastError.kind === 'conflict'` (the wallet was changed on another
-   * device): replaces the RGB state here with the cloud copy. Rejects when
-   * that fails; the state here is then as it was.
-   */
+  /** For `lastError.kind === 'conflict'`: replaces the RGB state here with the cloud copy. Rejects when that fails; the state here is then as it was. */
   restoreFromCloud: () => Promise<void>;
-  /**
-   * The wallet did not open, and this is why. Nothing else here is known
-   * then: the rest reads as `synced`.
-   */
+  /** The wallet did not open, and this is why. Nothing else here is known then: the rest reads as `synced`. */
   openError: string | null;
   /** Tries to open the wallet again; `openError` says how it went. */
   reopen: () => Promise<void>;
@@ -49,10 +41,8 @@ const SYNCED: UseRgbBackupStatusResult = {
 };
 
 /**
- * A read of the wallet that failed in this launch. Both apps keep the SWR
- * cache between launches, errors too, and a kept error comes back as a plain
- * `Error`: it says how the last launch ended, not that the wallet is closed
- * now. Only this one closes the wallet on screen.
+ * A read of the wallet that failed in this launch. Both apps keep the SWR cache between launches, errors too, and a
+ * kept error comes back as a plain `Error`: it says how the last launch ended. Only this one closes the wallet on screen.
  */
 export class RgbStatusReadError extends Error {
   constructor(readonly reason: unknown) {
@@ -62,13 +52,10 @@ export class RgbStatusReadError extends Error {
 }
 
 /**
- * What the banner is told, from what the last read of the wallet left: its
- * backup ledger, or the error it ended with. An error of this launch comes
- * first. SWR keeps the data of an earlier read next to the error of the last
- * one, and both apps keep that data between launches: read the other way
- * round, a wallet that opened once and does not open now looks as it did
- * then, with no notice. An error kept from an earlier launch is not read at
- * all: the wallet is opening, and its last ledger is the better guess.
+ * What the banner is told, from what the last read of the wallet left: its backup ledger, or the error it ended
+ * with. An error of this launch comes first: SWR keeps the data of an earlier read next to it, and read the other
+ * way round a wallet that opened once and does not open now looks as it did then, with no notice. An error kept
+ * from an earlier launch is not read at all: the wallet is opening, and its last ledger is the better guess.
  */
 export function rgbBackupReading(
   data: RgbBackupPersistedState | null | undefined,
@@ -81,11 +68,7 @@ export function rgbBackupReading(
   return { status, pendingCount: data.pendingMutations, lastBackupAt: data.lastBackupAt, lastError: data.lastBackupError, openError: null };
 }
 
-/**
- * How soon the ledger is read again. An upload under way ends within seconds,
- * and the banner says so: it is not left on screen for half a minute after
- * the upload is done. A failed one waits for the user, at the slow pace.
- */
+/** How soon the ledger is read again. An upload under way ends within seconds; a failed one waits for the user, at the slow pace. */
 export function rgbBackupPollMs(data: RgbBackupPersistedState | null | undefined): number {
   return data && data.pendingMutations > 0 && !data.lastBackupError ? 2_000 : 30_000;
 }
@@ -99,16 +82,11 @@ export const RGB_LOST_RETRY_MS = 60_000;
 const closedRetries = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
- * The retry of a read that found the wallet closed, for SWR: at a steady pace, one waiting per wallet.
- *
- * SWR does not poll a read that ended in an error, and its own retries double up to minutes apart. After an outage of
- * a few minutes the retry of another read opened the wallet, and this one kept "The RGB wallet is not open" over the
- * balance for three more minutes, with the assets and the history waiting for it to go.
- *
- * SWR asks for a retry after every read that failed, and a press of "Tap to try again", the app coming back to the
- * front and a screen that refreshed the banner are each such a read. SWR's own retries thin out; a steady one for each
- * of them would run side by side for as long as the wallet stays closed, every try an attempt to open it. So a read
- * that failed later takes the place of the one waiting.
+ * The retry of a read that found the wallet closed, for SWR: at a steady pace, one waiting per wallet. SWR does not
+ * poll a read that ended in an error, and its own retries double up to minutes apart. It asks for a retry after
+ * every read that failed (a press of "Tap to try again", the app coming back to the front): a steady one for each
+ * would run side by side, every try an attempt to open the wallet. So a read that failed later takes the place of
+ * the one waiting.
  */
 export function retryClosedRgbWallet<O>(error: unknown, key: string, _config: unknown, revalidate: (opts: O) => unknown, opts: O): void {
   const lost = error instanceof RgbStatusReadError && error.reason instanceof RgbBackupLostError;
@@ -134,9 +112,8 @@ export async function readRgbBackupStatus(arg: FetcherArg): Promise<RgbBackupPer
 const CACHE_KEY = 'rgbBackupStatus';
 
 /**
- * For a screen that has just changed the wallet: the banners read the ledger
- * again now, not at their next poll. A request to receive is shown also when
- * its backup did not go through, and the notice has to come with it.
+ * For a screen that has just changed the wallet: the banners read the ledger again now, not at their next poll.
+ * A request to receive is shown also when its backup did not go through, and the notice has to come with it.
  */
 export function useRefreshRgbBackupStatus(): () => void {
   const { mutate } = useSWRConfig();
@@ -144,33 +121,23 @@ export function useRefreshRgbBackupStatus(): () => void {
 }
 
 /**
- * Three-state view of the per-wallet RGB backup ledger, surfaced to the UI by
- * the warning banner on RGB home / send / receive flows.
- *
- * - `synced`: no pending mutations, no recorded error
- * - `pending`: at least one mutation hasn't been pushed to VSS yet
- *              (transient: usually clears within seconds of a transfer/issue)
- * - `failed`: the last backup attempt threw — until the user retries (or a
- *              new mutation succeeds), VSS is stale relative to local state
- *
+ * Three-state view of the per-wallet RGB backup ledger, for the warning banner: `synced` (no pending mutations, no
+ * recorded error), `pending` (at least one mutation hasn't been pushed to VSS yet), `failed` (the last backup
+ * attempt threw: VSS is stale until the user retries or a new mutation succeeds).
  * See .agents/rgb.md ("Cloud backup and the stop") for why this exists.
  */
 export function useRgbBackupStatus(network: Networks, accountNumber: number, backgroundCaller: IBackgroundCaller): UseRgbBackupStatusResult {
   const isRgb = network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
 
   const arg: FetcherArg = { cacheKey: CACHE_KEY, network, accountNumber, backgroundCaller };
-  // The apps install their own cache (SWRConfig provider); the `mutate`
-  // exported by swr works on the default one and would reach nothing here.
+  // The apps install their own cache (SWRConfig provider); the `mutate` exported by swr would reach nothing here.
   const { mutate: mutateEverything } = useSWRConfig();
-  // The pace follows what was read last. Kept in state, not given to SWR as a
-  // function: SWR asks such a function only when it plans its next read, so a
-  // ledger that turned "pending" between two slow reads stayed on screen
-  // until the slow one came.
+  // The pace follows what was read last. Kept in state, not given to SWR as a function: SWR asks such a function
+  // only when it plans its next read, so a ledger that turned "pending" would stay on screen until the slow read.
   const [pollMs, setPollMs] = useState(() => rgbBackupPollMs(undefined));
   const { data, error, mutate } = useSWR(isRgb ? arg : null, readRgbBackupStatus, {
     refreshInterval: pollMs,
-    // Both apps skip a read made within 5 s of the one before: the fast pace
-    // would be every third tick. The read is of memory and costs nothing.
+    // Both apps skip a read made within 5 s of the one before: the fast pace would be every third tick. The read costs nothing.
     dedupingInterval: 1_000,
     refreshWhenHidden: false,
     revalidateOnFocus: true,
@@ -179,10 +146,9 @@ export function useRgbBackupStatus(network: Networks, accountNumber: number, bac
   useEffect(() => setPollMs(rgbBackupPollMs(data)), [data]);
 
   const reading = rgbBackupReading(data, error);
-  // A wallet that could not open has opened by this hook's own retry, or is found open by it (another read's retry
-  // opened it), not through `reopen` below. Balances, assets and history failed with it and wait on their own retry
-  // timers, which are minutes apart after a long outage: until then the home showed a zero balance with nothing said.
-  // Ask them again now.
+  // A wallet that could not open has opened by this hook's own retry, or is found open by it, not through `reopen`
+  // below. Balances, assets and history failed with it and wait on their own retry timers, minutes apart after a
+  // long outage: ask them again now.
   const isClosed = isRgb && reading.openError !== null;
   const wasClosed = useRef(false);
   useEffect(() => {
@@ -197,8 +163,7 @@ export function useRgbBackupStatus(network: Networks, accountNumber: number, bac
       ...SYNCED,
       ...reading,
       reopen: async () => {
-        // Balances, assets and history failed with the wallet: they are asked
-        // again as well, not left to their own retry timers.
+        // Balances, assets and history failed with the wallet: they are asked again as well.
         await mutate().catch(() => {});
         await mutateEverything(() => true);
       },
@@ -219,14 +184,12 @@ export function useRgbBackupStatus(network: Networks, accountNumber: number, bac
     restoreFromCloud: async () => {
       const wallet = await backgroundCaller.lazyInitWallet(network, accountNumber);
       if (!(wallet instanceof RgbWallet)) return;
-      // A banner that is out of date: the wallet has been restored already,
-      // and a second restore would drop what it did since.
+      // A banner that is out of date: the wallet has been restored already, and a second restore would drop what it did since.
       if (!wallet.isUsedElsewhere()) return void (await mutate());
       try {
         await wallet.restoreFromCloud();
       } finally {
-        // The banner first, then balances, assets and history: all of them
-        // come from the replaced state.
+        // The banner first, then balances, assets and history: all of them come from the replaced state.
         await mutate();
         await mutateEverything(() => true);
       }

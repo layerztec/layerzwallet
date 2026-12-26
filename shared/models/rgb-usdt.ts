@@ -18,17 +18,13 @@ export const RGB_USDT_SYMBOL = 'USDT';
 export const RGB_USDT_NAME = 'Tether USD';
 
 /**
- * USDT issued on Bitcoin as an RGB asset (schema BFA), per network. This is
- * the allowlist: anyone can issue an asset with the same ticker, so only the
- * ids written here are shown as USDT. A network without an entry has none.
+ * USDT issued on Bitcoin as an RGB asset (schema BFA), per network. This is the allowlist: anyone can issue an asset
+ * with the same ticker, so only the ids written here are shown as USDT. A network without an entry has none.
  *
- * Ids and contract files: https://docs.utexo.com/usdt-on-bitcoin/overview
- * (mainnet, issued 2026-12-23) and https://docs.utexo.com/usdt-on-bitcoin/signet
- * (the Mint sandbox, reissued 2026-12-22). The SHA-256 of each file as UTEXO
- * publishes it is checked in rgb-usdt.test.ts. The engine derives the asset
- * id from the contract, so a file that is not this asset's cannot take its id.
- *
- * Mainnet is not shown until `RGB_MAINNET_ENABLED` is on.
+ * Ids and contract files: https://docs.utexo.com/usdt-on-bitcoin/overview (mainnet, issued 2026-12-23) and
+ * https://docs.utexo.com/usdt-on-bitcoin/signet (the Mint sandbox, reissued 2026-12-22). The SHA-256 of each file as
+ * UTEXO publishes it is checked in rgb-usdt.test.ts. The engine derives the asset id from the contract, so a file
+ * that is not this asset's cannot take its id. Mainnet is not shown until `RGB_MAINNET_ENABLED` is on.
  */
 export const RGB_USDT_ASSETS: Partial<Record<RgbUsdtNetwork, RgbUsdtEntry>> = {
   [NETWORK_RGB]: {
@@ -52,11 +48,7 @@ export function getRgbUsdtAsset(network: Networks, assets: typeof RGB_USDT_ASSET
   return entry ? { network, ...entry } : undefined;
 }
 
-/**
- * The RGB USDT that the USDT layer shows. Mainnet once it is enabled. Until
- * then the testnet asset, for people who turned test networks on: it lets the
- * whole path be tried, and the row says Testnet.
- */
+/** The RGB USDT that the USDT layer shows: mainnet once it is enabled, until then the testnet asset for people who turned test networks on. */
 export function getRgbUsdtForUsdtLayer(showTestnets: boolean, assets: typeof RGB_USDT_ASSETS = RGB_USDT_ASSETS): RgbUsdtAsset | undefined {
   return getRgbUsdtAsset(NETWORK_RGB, assets) ?? (showTestnets ? getRgbUsdtAsset(NETWORK_RGB_TESTNET, assets) : undefined);
 }
@@ -72,19 +64,16 @@ const USDT_LOOKS = ['USDT', 'TETHER'];
 const comparable = (text: string): string => text.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /**
- * A letter of another alphabet reads as a Latin one, an invisible character
- * as nothing, and no list of them is complete: a ticker or name that holds
- * anything outside ASCII cannot be trusted to say what it seems to.
+ * A letter of another alphabet reads as a Latin one, an invisible character as nothing, and no list of them is
+ * complete: a ticker or name that holds anything outside ASCII cannot be trusted to say what it seems to.
  */
 const hasOddCharacters = (text: string): boolean => /[\u0080-\uFFFF]/.test(text);
 
 const looksLikeUsdt = (text: string): boolean => hasOddCharacters(text) || USDT_LOOKS.some((looks) => comparable(text).includes(looks));
 
 /**
- * How an RGB asset is shown. Only the pinned id is USDT. Anyone can issue an
- * asset under the same ticker or name, so any other asset that borrows them
- * is marked right here, in its ticker and its name: every screen that prints
- * either one shows the mark, with no check of its own to forget.
+ * How an RGB asset is shown. Only the pinned id is USDT. Any other asset that borrows its ticker or name is marked
+ * right here, in its ticker and its name: every screen that prints either one shows the mark, with no check of its own.
  */
 export function rgbAssetLabels(network: Networks, asset: { assetId: string; ticker?: string; name: string }, assets: typeof RGB_USDT_ASSETS = RGB_USDT_ASSETS): { symbol: string; name: string } {
   if (isRgbUsdt(network, asset.assetId, assets)) return { symbol: RGB_USDT_SYMBOL, name: RGB_USDT_NAME };

@@ -57,8 +57,7 @@ const SettingsPage: React.FC = () => {
     }
   };
 
-  // Backup acts on the selected RGB network; from any other network, on the
-  // one this user can reach. With none, the buttons are not there.
+  // Backup acts on the selected RGB network; from any other network, on the one this user can reach. With none, the buttons are not there.
   const reachableRgbNetwork = useReachableRgbNetwork();
   const rgbBackupNetwork = isRgbNetwork(network) ? network : reachableRgbNetwork;
   const rgbBackupTarget = async () => {
@@ -223,14 +222,12 @@ const SettingsPage: React.FC = () => {
           if (!window.confirm('Remove this wallet and all of its data from this browser? Without the recovery phrase the funds are lost. RGB assets also need their cloud backup or a backup file.'))
             return;
           await BackgroundCaller.clear();
-          // This page keeps wallets of its own (RGB runs here, not in the
-          // background): stop them before the storage they write to goes.
+          // This page keeps wallets of its own (RGB runs here, not in the background): stop them before the storage they write to goes.
           await clearWalletCache();
           await chrome.storage.local.clear();
           localStorage.clear();
           await wipeAllRgbData();
-          // A new document: nothing of the old wallet is left in memory, and a
-          // seed imported next cannot be handed the previous one's wallets.
+          // A new document: nothing of the old wallet is left in memory, and a seed imported next cannot be handed the previous one's wallets.
           navigate('/');
           window.location.reload();
         }}

@@ -12,8 +12,7 @@ import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 import { Networks } from '@shared/types/networks';
 
-// Keeps the banner persistent until the user retries or a fresh mutation
-// succeeds (see .agents/rgb.md).
+// Shown while a change waits for its upload, the last upload failed, or the wallet is not open (see .agents/rgb.md).
 
 /**
  * `network`: for a screen that shows another RGB network than the selected one (receiving USDT from the USDT layer).
@@ -31,12 +30,10 @@ const RgbBackupBanner: React.FC<{ network?: Networks; onRecovered?: () => void }
   if (status === 'synced' && !isClosed) return null;
 
   const isFailed = status === 'failed';
-  // No cloud backup on this network (mainnet has no VSS server yet; see
-  // modules/rgb-adapter.ts). Retrying is pointless, so the banner points at
+  // No cloud backup on this network (mainnet has no VSS server yet). Retrying is pointless, so the banner points at
   // the one real safety net: the manually exported backup file.
   const isUnavailable = isFailed && lastError?.kind === 'unavailable';
-  // The cloud copy is another install's (same seed on another device): the
-  // wallet refuses to change state until this one takes that copy.
+  // The cloud copy is another install's (same seed on another device): the wallet refuses to change state until this one takes that copy.
   const isConflict = isFailed && lastError?.kind === 'conflict';
   const title = isClosed ? 'The RGB wallet is not open' : isConflict ? 'RGB is paused on this device' : isUnavailable ? 'No cloud backup yet' : isFailed ? 'Backup failed' : 'Backup pending';
   const detail = isClosed

@@ -98,9 +98,8 @@ const SendRgb: React.FC = () => {
         await wallet.fetchTokenBalances();
         const tokens = wallet.getTokenBalances();
 
-        // A request may leave the asset, the amount or both to the sender
-        // (our own Receive screen makes such requests by default). Ask for
-        // what is missing, then come back here on the next Continue.
+        // A request may leave the asset, the amount or both to the sender (our own Receive screen makes such requests by
+        // default). Ask for what is missing, then come back here on the next Continue.
         let plan = planRgbSend(d, tokens, presetAssetId);
         const choices = plan.kind === 'pick' ? plan.tokens : [];
         // The picker is on screen and holds the user's choice: plan with it.
@@ -133,8 +132,7 @@ const SendRgb: React.FC = () => {
         const sats = new BigNumber(amountStr).multipliedBy(new BigNumber(10).pow(8)).toNumber();
         assert(Number.isInteger(sats) && sats > 0, 'Amount must be a positive integer in sats');
 
-        // What one send can carry: the balance less the fee. Above it the
-        // engine refuses, with "insufficient funds", after the confirm.
+        // What one send can carry: the balance less the fee. Above it the engine refuses, with "insufficient funds", after the confirm.
         const max = await wallet.maxBtcSendSats();
         setVanillaSatBalance(max);
         assert(sats <= max, `Not enough ${nativeTicker}: ${formatBalance(String(max), 8, 8)} can be sent, the rest pays the network fee`);
@@ -171,9 +169,8 @@ const SendRgb: React.FC = () => {
       setSentAssetId(d.isInvoice ? d.token.id : '');
       setStep(Step.Sent);
     } catch (e: any) {
-      // A send whose backup failed after the broadcast carries the txid. The
-      // transaction is ALREADY on the network: returning to Prepared here
-      // would re-enable Confirm and a second hold would pay a second time.
+      // An error with a txid: the send is on the network, or (an asset) handed to the receiver; only its backup failed.
+      // Returning to Prepared here would re-enable Confirm and a second hold would pay a second time.
       const sent = sentButNotBackedUp(e);
       if (sent) {
         setTxid(sent.txid);
@@ -208,8 +205,7 @@ const SendRgb: React.FC = () => {
   const cost = RgbWallet.estimateSendCost(network, recipient.trim());
   const gapAsset = gaps?.assets.length ? gaps.assets.find((t) => t.id === assetId) : gaps?.asset;
   const changeRecipient = (value: string) => {
-    // An amount typed for a bitcoin address is bitcoin, one typed for a
-    // request is the asset: it does not go from one kind of recipient to the other.
+    // An amount typed for a bitcoin address is bitcoin, one typed for a request is the asset: it does not go from one kind of recipient to the other.
     if (isRgbRequest(value) !== isRgbRequest(recipient)) setAmountStr('');
     setRecipient(value);
     // A different request has different gaps; a typed amount belonged to the old one.

@@ -71,12 +71,10 @@ export const tokenDiscoveryFetcher = async (arg: tokenDiscoveryFetcherArg): Prom
     const wallet = await backgroundCaller.lazyInitWallet(network, accountNumber);
     assert(wallet instanceof RgbWallet, 'Not an RGB wallet');
 
-    // The wallet's own list, filled by `getOffchainBalance` (useBalance asks
-    // every 30 s and brings the assets along). Until this instance has listed
-    // its assets once, show the stored list instead of an empty one. After
-    // that the wallet's list is the answer, an empty one too: a wallet
-    // restored from its cloud copy can hold fewer assets than the one it
-    // replaced, and the stored list must not keep showing those.
+    // The wallet's own list, filled by `getOffchainBalance` (useBalance asks every 30 s and brings the assets along).
+    // Until this instance has listed its assets once, show the stored list instead of an empty one. After that the
+    // wallet's list is the answer, an empty one too: a wallet restored from its cloud copy can hold fewer assets
+    // than the one it replaced, and the stored list must not keep showing those.
     if (!wallet._lastTokensFetch) {
       const cachedTokens = await restoreCachedTokens(cacheKey, storage);
       if (cachedTokens) return cachedTokens;

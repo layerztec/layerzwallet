@@ -26,10 +26,9 @@ export function snapshotRgbBalances(tokens: CachedTokenInfo[]): RgbBalanceSnapsh
 }
 
 /**
- * Compares the asset list with the one taken when the screen opened. An
- * accepted transfer first shows up as pending (not spendable), and moves to
- * the spendable balance after its confirmation. Pass the transfer already on
- * screen as `watching` to learn when it gets there.
+ * Compares the asset list with the one taken when the screen opened. An accepted transfer first shows up as pending
+ * (not spendable), and moves to the spendable balance after its confirmation. Pass the transfer already on screen as
+ * `watching` to learn when it gets there.
  */
 export function detectRgbIncoming(initial: RgbBalanceSnapshot, tokens: CachedTokenInfo[], watching?: RgbIncoming): RgbIncoming | undefined {
   const now = snapshotRgbBalances(tokens);

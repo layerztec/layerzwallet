@@ -73,9 +73,8 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
 
   const displayNetwork = contextNetwork === NETWORK_USDT ? contextNetwork : network;
 
-  // A bitcoin send from the RGB wallet: its fee depends on the outputs the
-  // amount needs, and "max" pays whatever is left. The wallet tells it once,
-  // for the wallet as it is when this screen opens; until then the typical fee.
+  // A bitcoin send from the RGB wallet: its fee depends on the outputs the amount needs, and "max" pays whatever is
+  // left. The wallet tells it once, for the wallet as it is when this screen opens; until then the typical fee.
   const rgbBtcSendSats = isRgbNetwork(network) && !token ? new BigNumber(amount || 0).shiftedBy(getDecimalsByNetwork(network)).integerValue().toNumber() : null;
   const [rgbBtcFeeSats, setRgbBtcFeeSats] = useState<number | null>(null);
   useEffect(() => {
@@ -94,17 +93,12 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   const [error, setError] = useState<string>('');
   const [isSuccess, setIsSuccess] = useState(false);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
-  // RGB only: the tx IS broadcast but the critical VSS backup failed.
-  // Restoring from the stale backup would permanently lose this send's
-  // change allocation, so this state keeps
-  // the txid visible and funnels the user into retrying the backup —
-  // never back into the confirm button.
-  // `paused`: the upload was refused because the cloud copy is another
-  // install's. Nothing can be retried then, only restored. `retryFailed`: the
-  // last "Retry backup" did not get through.
+  // RGB only: the send went out (an asset transfer: handed to the receiver) but its VSS backup failed. Restoring from the stale backup would lose this
+  // send's change allocation, so this state keeps the txid visible and funnels the user into retrying the backup,
+  // never back into the confirm button. `paused`: the cloud copy is another install's, nothing can be retried then,
+  // only restored. `retryFailed`: the last "Retry backup" did not get through.
   const [sentNotBackedUp, setSentNotBackedUp] = useState<{ txid: string; paused: boolean; retryFailed?: boolean } | null>(null);
-  // An asset transfer is not on the network when the send call returns: it
-  // waits for the receiver's wallet. The screen follows it from here.
+  // An asset transfer is not on the network when the send call returns: it waits for the receiver's wallet.
   const [rgbTransfer, setRgbTransfer] = useState<{ assetId: string; txid: string } | null>(null);
   const rgbSendState = useRgbSendState(
     () => (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET ? BackgroundExecutor.lazyInitWallet(network, accountNumber) : undefined),
@@ -115,12 +109,9 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   // A send whose backup failed: an asset transfer is called sent only once it is.
   const sentNote = sentNotBackedUp ? rgbSentNotBackedUpText(sentNotBackedUp, rgbTransfer ? rgbSendState : undefined) : null;
   const [isRetryingBackup, setIsRetryingBackup] = useState(false);
-  // RGB only: before enabling Send, run a REAL backup as a liveness probe of
-  // the VSS server (a plain ping lies — the server can answer while
-  // putObjects 500s, seen live 2026-09-09). Side benefit: a fresh backup
-  // right before the send shrinks the worst-case loss window to just this
-  // send's change. 'checking' keeps the Send button disabled; a failure or
-  // timeout re-enables it behind an explicit warning.
+  // RGB only: before enabling Send, run a REAL backup as a liveness probe of the VSS server (a plain ping lies: the
+  // server can answer while putObjects 500s). A fresh backup right before the send also shrinks the worst-case loss
+  // to this send's change. 'checking' keeps Send disabled; a failure or timeout re-enables it behind a warning.
   const [vssProbe, setVssProbe] = useState<'checking' | 'ok' | 'failed' | 'unavailable' | 'elsewhere' | null>(network === NETWORK_RGB || network === NETWORK_RGB_TESTNET ? 'checking' : null);
 
   useEffect(() => {
@@ -130,21 +121,15 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
       try {
         const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
         if (!(wallet instanceof RgbWallet)) return cancelled || setVssProbe('ok');
-        // The probe is a real backup (≈2MB upload); a slow VSS legitimately
-        // takes 20s+ (seen 21s on the iOS sim), so 15s produced false
-        // "unreachable" warnings while the upload was still succeeding.
+        // The probe is a real backup (≈2MB upload) and a slow VSS legitimately takes 20s+: 15s produced false "unreachable" warnings.
         const probe = wallet.retryBackup();
         const ok = await Promise.race([probe, new Promise<false>((r) => setTimeout(() => r(false), 30_000))]);
-        // No cloud backup on this build at all: nothing to wait for, so don't
-        // dress it up as an outage — show a plain reminder instead.
+        // No cloud backup on this build at all: not an outage, show a plain reminder instead.
         const unavailable = !ok && wallet.getBackupStatus().lastBackupError?.kind === 'unavailable';
-        // The cloud copy is another install's: this wallet sends nothing
-        // until it is restored (see RgbUsedElsewhereError). Not an outage.
+        // The cloud copy is another install's: this wallet sends nothing until it is restored (see RgbUsedElsewhereError).
         const elsewhere = !ok && wallet.isUsedElsewhere();
         if (!cancelled) setVssProbe(ok ? 'ok' : elsewhere ? 'elsewhere' : unavailable ? 'unavailable' : 'failed');
-        // A probe that finishes after the deadline still counts: clear the
-        // warning instead of telling the user to wait for something that
-        // already happened.
+        // A probe that finishes after the deadline still counts: clear the warning.
         if (!ok) probe.then((late) => !cancelled && late && setVssProbe('ok')).catch(() => {});
       } catch {
         if (!cancelled) setVssProbe('failed');
@@ -167,9 +152,8 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   const sendToAnimatedStyle = useAnimatedStyle(() => ({ opacity: sendToOpacity.value }));
   const totalAnimatedStyle = useAnimatedStyle(() => ({ top: totalTop.value }));
 
-  // Where the Total card rests after a send: its usual place, or higher when
-  // the state of an RGB transfer, written above the button, leaves no room
-  // for it there. On a short screen the text lay over the card.
+  // Where the Total card rests after a send: its usual place, or higher when the state of an RGB transfer, written
+  // above the button, leaves no room for it there (a short screen).
   const [dockTop, setDockTop] = useState<number | null>(null);
   const [totalHeight, setTotalHeight] = useState(0);
   const totalRestTop = dockTop === null ? 480 : Math.min(480, dockTop - totalHeight - 12);
@@ -233,8 +217,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
 
   // For Liquid, get fee from prepare result
   const liquidFee = liquidPrepareResult?.feesSat ?? 0;
-  // RGB has no prepared transaction to read a fee from: the engine builds,
-  // signs and broadcasts in one call. Show an estimate, marked as one.
+  // RGB has no prepared transaction to read a fee from: the engine builds and signs in one call. Show an estimate, marked as one.
   const isRgb = network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
   const feeToUse = isRgb ? (rgbBtcFeeSats ?? RgbWallet.estimateSendCost(network, address).totalSats) : isLiquid ? liquidFee : actualFee;
 
@@ -321,8 +304,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
       setIsSuccess(true);
     } catch (error: any) {
       console.error('Failed to broadcast transaction:', error);
-      // RgbWallet attaches the already-broadcast txid to post-broadcast
-      // backup failures — funds ARE sent; only the backup is missing.
+      // The txid on the error means the send went out and only its backup failed: never offer to send again.
       const sent = sentButNotBackedUp(error);
       if (sent) {
         setSentNotBackedUp(sent);
@@ -462,11 +444,8 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
                 </View>
               ) : (
                 <>
-                  {/* NOTE: no RgbBackupBanner here. This screen is laid out
-                      with absolute positions (Total at a fixed top, the send
-                      button docked to the bottom), so flow-inserted content
-                      overlaps it. Pre-send backup state is covered by the
-                      VSS probe below; stale-backup nagging lives on Home. */}
+                  {/* No RgbBackupBanner here: this screen is laid out with absolute positions, so flow-inserted
+                      content overlaps it. Pre-send backup state is covered by the VSS probe. */}
 
                   {/* Total Section */}
                   <Animated.View style={[styles.totalSection, totalAnimatedStyle]} onLayout={(e) => setTotalHeight(e.nativeEvent.layout.height)}>
@@ -598,9 +577,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    // Clear the bottom dock (warning + button) so long invoices in "Send to"
-    // scroll fully above it instead of sliding underneath the translucent
-    // button.
+    // Clear the bottom dock (warning + button) so long invoices in "Send to" scroll fully above it.
     paddingBottom: 170,
   },
   container: {
@@ -785,8 +762,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    // Opaque: the button floats over scrollable content; a translucent fill
-    // reads as overlapping text (user-reported).
+    // Opaque: the button floats over scrollable content; a translucent fill reads as overlapping text.
     backgroundColor: '#4A4A52',
     paddingVertical: 16,
     borderRadius: 16,

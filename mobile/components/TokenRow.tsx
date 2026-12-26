@@ -32,8 +32,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; onPress: (token: CachedTokenI
     decimalPlaces = 2;
   }
   const formattedBalance = formatBalance(effectiveBalance, token.decimals, Math.min(decimalPlaces, 8));
-  // Accepted but not confirmed yet (RGB): shown so an incoming transfer does
-  // not look lost, kept apart from the amount that can be spent.
+  // Accepted but not confirmed yet (RGB): shown so an incoming transfer does not look lost, kept apart from the amount that can be spent.
   const pendingBalance = token.pendingBalance && token.pendingBalance !== '0' ? formatBalance(token.pendingBalance, token.decimals, Math.min(decimalPlaces, 8)) : undefined;
   const hasBalance = +formattedBalance > 0 || !!pendingBalance;
 

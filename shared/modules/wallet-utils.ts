@@ -52,8 +52,7 @@ const locks: Record<string, boolean> = {};
 const opensStarted: Record<string, number> = {};
 const failedOpens: Record<string, { open: number; error: unknown }> = {};
 
-// RGB wallets that are still opening. They are not in the cache yet, and a
-// clear has to close them as well: see clearWalletCache.
+// RGB wallets that are still opening. They are not in the cache yet, and a clear has to close them as well: see clearWalletCache.
 const openingRgbWallets = new Set<RgbWallet>();
 let cacheClears = 0;
 
@@ -144,26 +143,19 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
   }
 
   if (network === NETWORK_RGB && !RGB_MAINNET_ENABLED) {
-    // No screen offers mainnet while it is switched off, but a link into the
-    // app can name any network. Refused here, where every wallet is made.
+    // No screen offers mainnet while it is switched off, but a link into the app can name any network. Refused here, where every wallet is made.
     throw new Error('RGB on Bitcoin mainnet is not available yet.');
   }
 
   if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {
-    // The RGB engine takes the whole mnemonic and derives its keys itself: the
-    // adapters have no account to pass. Every accountNumber would open the
-    // same wallet and the same funds, while per-account cache/lock keys and
-    // the backup ledger's per-account storage key would split one wallet's
-    // state across several keys. Pin to 0 (same policy as Liquid above).
+    // The RGB engine takes the whole mnemonic: the adapters have no account to pass. Every accountNumber would open the
+    // same wallet, while per-account cache, lock and ledger keys would split its state. Pin to 0 (as for Liquid above).
     accountNumber = 0;
   }
 
   if (network === NETWORK_RGB_TESTNET && !cachedWallets[network]?.[accountNumber] && !(await testnetsShown(storage))) {
-    // Making this wallet creates it and uploads its backup to a server of
-    // UTEXO's. It is for a user who turned test networks on, and a link into
-    // the app can name any network on any screen: refused here, like mainnet
-    // above. Asked before the cache is looked at, so nothing is awaited
-    // between that look and the lock.
+    // Making this wallet creates it and uploads its backup to a server of UTEXO's: it is for a user who turned test
+    // networks on. Asked before the cache is looked at, so nothing is awaited between that look and the lock.
     throw new RgbTestnetOffError();
   }
 
@@ -179,8 +171,7 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
     const awaitedOpen = opensStarted[lockKey];
     let c = 0;
     while (!cachedWallets[network]?.[accountNumber]) {
-      // The open this call waits for has failed. Waiting on would end in the timeout below, 45 seconds later and with
-      // the wrong reason.
+      // The open this call waits for has failed. Waiting on would end in the timeout below, with the wrong reason.
       if (failedOpens[lockKey]?.open >= awaitedOpen) throw failedOpens[lockKey].error;
       if (c++ > 90 /* 45 seconds */) {
         locks[lockKey] = false;
@@ -361,9 +352,8 @@ export const sanitizeAndValidateMnemonic = (mnemonic: string): string => {
  * Awaited so a fresh init() never races the previous instance's `dispose()`.
  */
 export const clearWalletCache = async (): Promise<void> => {
-  // The wallet is being removed. Screens under the one that clears keep asking
-  // for balances: with the seed still here they would make the wallets again,
-  // on the storage and the RGB data that were just cleared.
+  // The wallet is being removed. Screens under the one that clears keep asking for balances: with the seed still
+  // here they would make the wallets again, on the storage and the RGB data that were just cleared.
   masterSeed = '';
   cacheClears += 1;
   // A closed RGB wallet writes nothing.
@@ -376,8 +366,7 @@ export const clearWalletCache = async (): Promise<void> => {
         arkadeWallets.push(w);
         continue;
       }
-      // Best-effort dispose. Currently only RgbWallet has a dispose() (clears
-      // the deferred prepareWallet timer); others can opt in later.
+      // Best-effort dispose. Currently only RgbWallet has a dispose().
       const d = (w as unknown as { dispose?: () => void }).dispose;
       if (typeof d === 'function') {
         try {

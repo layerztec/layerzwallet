@@ -83,8 +83,7 @@ export function getIsTestnet(network: Networks): boolean {
 
 /**
  * The network to select after a setting was changed, when the selected one cannot stay: with test networks hidden while
- * one of them is selected, its page would stay up over a wallet that nothing may open any more. Undefined: the selection
- * stays.
+ * one of them is selected, its page would stay up over a wallet that nothing may open any more. Undefined: it stays.
  */
 export function networkAfterSetting(key: string, value: unknown, selected: Networks): Networks | undefined {
   return key === 'showTestnets' && value === 'OFF' && getIsTestnet(selected) ? DEFAULT_NETWORK : undefined;

@@ -375,8 +375,7 @@ export default function Home() {
               {/* Seed Backup Warning */}
               {hasBackedUpSeed === false && <BackupWarning onPress={handleBackupSeed} />}
 
-              {/* RGB VSS Backup status banner — only renders on RGB networks
-                  when state is `pending`/`failed`. */}
+              {/* RGB backup banner: renders only on RGB networks. */}
               <RgbBackupBanner />
 
               {/* RGB: the app and the browser extension hold separate RGB wallets */}

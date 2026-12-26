@@ -29,14 +29,10 @@ export default function OnboardingCreatePassword() {
 
     try {
       await BackgroundCaller.encryptMnemonic(pass1);
-      // On the import path a user who can reach RGB passes a one-time check
-      // of the RGB backup before the wallet opens. Create-wallet skips it (no
-      // backup to restore from), and so does a user with no RGB network: the
-      // check opens the RGB wallet, which nobody asked for there.
-      // Flag is set in OnboardingImportWallet.
-      // The gate route is registered in BOTH EStep.PASSWORD and EStep.TOS
-      // Routes blocks so this navigate matches without first transitioning
-      // EStep — the gate itself bumps EStep to TOS when it proceeds.
+      // On the import path (flag set in OnboardingImportWallet) a user who can reach RGB passes a one-time check of the
+      // RGB backup before the wallet opens. Create-wallet skips it, and so does a user with no RGB network: the check
+      // opens the RGB wallet, which nobody asked for there. The gate route is registered in BOTH EStep.PASSWORD and
+      // EStep.TOS Routes blocks, so this navigate matches without first transitioning EStep.
       const justImported = (await LayerzStorage.getItem(STORAGE_KEY_RGB_JUST_IMPORTED)) === '1';
       // One-shot: clear so a later re-onboarding doesn't inherit the flag.
       if (justImported) await LayerzStorage.setItem(STORAGE_KEY_RGB_JUST_IMPORTED, '');

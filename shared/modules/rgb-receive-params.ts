@@ -3,12 +3,9 @@ import BigNumber from 'bignumber.js';
 export type RgbReceiveParams = { assetId?: string; amount?: number };
 
 /**
- * Turns what the user typed on the Receive screen into parameters for a
- * payment request. Both fields are optional: with neither, the request
- * accepts any asset and the sender picks the amount.
- *
- * The amount is typed in the asset's normal units ("12.5"), while the engine
- * wants whole base units, so an amount needs an asset to take the precision
+ * Turns what the user typed on the Receive screen into parameters for a payment request. Both fields are optional:
+ * with neither, the request accepts any asset and the sender picks the amount. The amount is typed in the asset's
+ * normal units ("12.5"), while the engine wants whole base units, so an amount needs an asset to take the precision
  * from. A wallet that holds exactly one asset uses that one.
  */
 export function buildRgbReceiveParams(input: { amount: string; assetId: string | null; assets: { id: string; decimals: number }[] }): { params: RgbReceiveParams } | { error: string } {
@@ -30,16 +27,12 @@ export function buildRgbReceiveParams(input: { amount: string; assetId: string |
 }
 
 /**
- * The form of the Receive screen, read against the wallet's own list of assets.
+ * The form of the Receive screen, read against the wallet's own list of assets. The screen's list comes after a sync
+ * with the network, and the request above the form can be on screen before that: an amount typed in between waits for
+ * the wallet's list here. Without an amount no list is waited for: such a request can be made while the network is away.
  *
- * The screen's list comes after a sync with the network, and the request above the form can be on screen before that
- * (an open one is handed out again at once). An amount typed in between waits for the wallet's list here, and is not
- * refused because the screen has none yet. Without an amount no list is needed, and none is waited for: such a request
- * can be made while the network is away.
- *
- * `shown` is what the form has to show after an amount was read: the list it was read against (the screen's own load
- * may have failed, or be older), and the chosen asset only if that list still holds it. Absent when no list was
- * loaded here: the wallet's list may then be empty for want of a sync, and the screen keeps the one it has.
+ * `shown` is what the form has to show after an amount was read: the list it was read against, and the chosen asset
+ * only if that list still holds it. Absent when no list was loaded here: the screen keeps the one it has.
  */
 export async function rgbReceiveParamsFromForm<A extends { id: string; decimals: number }>(
   wallet: { ensureTokenBalancesLoaded(): Promise<void>; getTokenBalances(): A[] },

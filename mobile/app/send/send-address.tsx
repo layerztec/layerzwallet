@@ -60,23 +60,20 @@ const SendAddress: React.FC = () => {
     setErrorMessage('');
 
     try {
-      // A pasted request often comes with a space or a line break around it,
-      // and the engine takes neither.
+      // A pasted request often comes with a space or a line break around it, and the engine takes neither.
       const entered = isRgb ? localAddress.trim() : localAddress;
       if (!validateAddress(network, entered)) {
         throw new Error('Invalid address');
       }
       const isRequest = isRgb && isRgbRequest(entered);
-      // An asset is chosen, and a bitcoin address cannot receive one: going
-      // on would hand the address to the asset transfer.
+      // An asset is chosen, and a bitcoin address cannot receive one: going on would hand the address to the asset transfer.
       if (isRgb && token && !isRequest) {
         throw new Error(`${RGB_ASSET_NEEDS_REQUEST} To send bitcoin, tap the selected asset again to clear it.`);
       }
       setContextAddress(entered);
 
-      // A request can name the asset, the amount, both or neither (our own
-      // Receive screen leaves both open by default). What it settles is not
-      // asked again; a request is never routed to the plain bitcoin send.
+      // A request can name the asset, the amount, both or neither (our own Receive screen leaves both open by default).
+      // What it settles is not asked again; a request is never routed to the plain bitcoin send.
       if (isRequest) {
         const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
         if (!(wallet instanceof RgbWallet)) {

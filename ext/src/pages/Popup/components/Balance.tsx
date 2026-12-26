@@ -235,8 +235,7 @@ const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceProps>(({ network
   const { tokenList: liquidTokenListOrig, mutate: mutateLiquidTokens } = useTokenDiscovery(NETWORK_LIQUID, accountNumber, BackgroundCaller, LayerzStorage);
   const [tokenBalances, setTokenBalances] = useState<TTokenBalances>({});
   const ticker = getTickerByNetwork(network);
-  // USDT on Bitcoin comes from the allowlist, not from discovery: the row is
-  // there before the first receive, and a look-alike asset never gets in.
+  // USDT on Bitcoin comes from the allowlist, not from discovery: the row is there before the first receive, and a look-alike asset never gets in.
   const showTestnets = useSetting('showTestnets') === 'ON';
   const rgbUsdt = useMemo(() => getRgbUsdtForUsdtLayer(showTestnets), [showTestnets]);
   const rgbUsdtIsTestnet = !!rgbUsdt && getIsTestnet(rgbUsdt.network);

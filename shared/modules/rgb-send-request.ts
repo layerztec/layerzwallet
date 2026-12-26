@@ -22,18 +22,14 @@ export type RgbSendPlan =
 export const RGB_ASSET_NEEDS_REQUEST = 'To send an asset, paste the RGB payment request of the receiver (it starts with "rgb:"). A bitcoin address can only receive bitcoin.';
 
 /**
- * An RGB payment request, as opposed to a bitcoin address. The one test for
- * it: a screen that took a request for an address would offer to send
- * bitcoin to it. As forgiving as `RgbWallet.isAddressValid` about case and
- * spaces around, so the two never disagree.
+ * An RGB payment request, as opposed to a bitcoin address. The one test for it: a screen that took a request for an
+ * address would offer to send bitcoin to it. As forgiving as `RgbWallet.isAddressValid` about case and spaces around.
  */
 export const isRgbRequest = (text: string): boolean => /^\s*(rgb|utxob):/i.test(text);
 
 /**
- * A request in the one spelling the engine reads: no spaces around, the
- * scheme in lower case. `isRgbRequest` takes "RGB:" for a request (a QR
- * scanner or a keyboard writes it so), so the wallet has to be able to pay
- * it. The rest of a request is case-sensitive and stays as it is.
+ * A request in the one spelling the engine reads: no spaces around, the scheme in lower case (`isRgbRequest` also
+ * takes "RGB:", as a QR scanner or a keyboard writes it). The rest of a request is case-sensitive and stays as it is.
  */
 export const canonicalRgbRequest = (text: string): string => text.trim().replace(/^(rgb|utxob):/i, (scheme) => scheme.toLowerCase());
 
@@ -41,13 +37,9 @@ const nameOf = (token: CachedTokenInfo): string => token.symbol || token.name;
 const canSend = (token: CachedTokenInfo): boolean => new BigNumber(token.balance ?? '0').gt(0);
 
 /**
- * Which asset a request is paid with and how much of it, or why it cannot be
- * paid. `tokens` is everything the wallet knows, `chosenAssetId` the asset
- * the user already settled on: the one the screen was opened for, or one
- * tapped in a list.
- *
- * Only a balance above zero counts as something to send: a wallet knows USDT
- * from its first day, long before it holds any.
+ * Which asset a request is paid with and how much of it, or why it cannot be paid. `tokens` is everything the wallet
+ * knows, `chosenAssetId` the asset the user already settled on: the one the screen was opened for, or one tapped in a
+ * list. Only a balance above zero counts as something to send: a wallet knows USDT long before it holds any.
  */
 export function planRgbSend(terms: RgbRequestTerms, tokens: CachedTokenInfo[], chosenAssetId?: string, nowMs: number = Date.now()): RgbSendPlan {
   const refused = (reason: string): RgbSendPlan => ({ kind: 'refused', reason });
@@ -55,8 +47,7 @@ export function planRgbSend(terms: RgbRequestTerms, tokens: CachedTokenInfo[], c
 
   if (terms.expirationTimestamp && terms.expirationTimestamp * 1000 <= nowMs) return refused('This payment request has expired. Ask the receiver for a new one.');
 
-  // A request for one asset is never paid with another, and never switches
-  // the asset the user chose without a word.
+  // A request for one asset is never paid with another, and never switches the asset the user chose without a word.
   if (terms.assetId && chosenAssetId && terms.assetId !== chosenAssetId) return refused('This request asks for a different asset.');
 
   const amountBase = terms.amount ? BigInt(terms.amount) : undefined;

@@ -8,9 +8,8 @@ import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 
 import { BackgroundCaller } from '../../../modules/background-caller';
 
-// Persistent banner for the RGB backup ledger (see .agents/rgb.md).
-// `onRecovered`: called after the notice has reopened or restored the wallet,
-// for a page that holds an error from before.
+// Persistent banner for the RGB backup ledger (see .agents/rgb.md). `onRecovered`: called after the notice has
+// reopened or restored the wallet, for a page that holds an error from before.
 const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }) => {
   const { network } = useContext(NetworkContext);
   const { accountNumber } = useContext(AccountNumberContext);
@@ -23,11 +22,9 @@ const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }
   if (status === 'synced' && !isClosed) return null;
 
   const isFailed = status === 'failed';
-  // No VSS server is configured for this build (see modules/rgb-adapter.ts):
-  // retrying cannot help, so say what that means instead of offering a retry.
+  // No VSS server is configured for this build: retrying cannot help, so say what that means instead of offering a retry.
   const isUnavailable = isFailed && lastError?.kind === 'unavailable';
-  // The cloud copy is another install's (same seed in another browser): the
-  // wallet refuses to change state until this one takes that copy.
+  // The cloud copy is another install's (same seed in another browser): the wallet refuses to change state until this one takes that copy.
   const isConflict = isFailed && lastError?.kind === 'conflict';
   const title = isClosed ? 'The RGB wallet is not open' : isConflict ? 'RGB is paused in this browser' : isUnavailable ? 'No cloud backup yet' : isFailed ? 'Backup failed' : 'Backup pending';
   const detail = isClosed

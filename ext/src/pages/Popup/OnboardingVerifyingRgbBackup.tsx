@@ -17,17 +17,10 @@ const TARGET_NEXT = '/onboarding-tos';
 type Status = 'probing' | 'failed' | 'restored';
 
 /**
- * Restore-from-seed gate. Sits between password and TOS on the import path,
- * for a user who can reach an RGB network (see `getReachableRgbNetwork`).
- *
- * init() refuses to silently create a fresh RGB wallet when the backup server
- * is unreachable (it would overwrite the real backup with empty state). We
- * surface that *during onboarding*, not on first RGB tap, so a user
- * restoring on a flaky network gets a clear "server unreachable, retry?"
- * before they're dropped into the wallet UI.
- *
- * On Skip the user proceeds to TOS; subsequent RGB inits still fail with
- * the same typed error, so the safety net is never bypassed.
+ * Restore-from-seed gate. Sits between password and TOS on the import path, for a user who can reach an RGB network
+ * (see `getReachableRgbNetwork`). init() refuses to silently create a fresh RGB wallet when the backup server is
+ * unreachable (it would overwrite the real backup with empty state). We surface that during onboarding, not on first
+ * RGB tap. On Skip the user proceeds to TOS; subsequent RGB inits still fail with the same typed error.
  */
 const OnboardingVerifyingRgbBackup: React.FC = () => {
   const navigate = useNavigate();
@@ -39,9 +32,7 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
   const [errorKind, setErrorKind] = useState<'unreachable' | 'other'>('unreachable');
 
   const proceed = useCallback(() => {
-    // Same race avoidance as the password screen: navigate first, then bump
-    // the EStep so the new Routes block is mounted with the URL already at
-    // /onboarding-tos.
+    // Navigate first, then bump the EStep, so the new Routes block is mounted with the URL already at /onboarding-tos.
     navigate(TARGET_NEXT, { replace: true });
     setStep(EStep.TOS);
   }, [navigate, setStep]);
@@ -53,8 +44,7 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
     if (!rgbNetwork) return proceed();
     try {
       const wallet = await BackgroundCaller.lazyInitWallet(rgbNetwork, 0);
-      // The one moment to say it: the same wallet may still be in the browser
-      // it came from, and two installs working on it lose assets.
+      // The one moment to say it: the same wallet may still be in the browser it came from, and two installs working on it lose assets.
       if (wallet instanceof RgbWallet && wallet.wasMovedHere()) return setStatus('restored');
       proceed();
     } catch (e: any) {

@@ -67,9 +67,8 @@ export function formatBalance(balance: StringNumber, decimals: number, decimalPl
 }
 
 /**
- * An amount in base units with every digit it has. For what the user is
- * asked to confirm: an asset can have more decimals than a balance shows, and
- * a rounded amount is not the one that is signed.
+ * An amount in base units with every digit it has. For what the user is asked to confirm: an asset can have more
+ * decimals than a balance shows, and a rounded amount is not the one that is signed.
  */
 export function formatExactAmount(base: StringNumber | bigint, decimals: number): StringNumber {
   return formatBalance(String(base), decimals, decimals);

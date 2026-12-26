@@ -18,18 +18,15 @@ export const RGB_SEND_STATE_TEXT: Record<Exclude<RgbSendState, 'unknown'>, { tit
 const BACKUP_DID_NOT_GO_THROUGH = 'The backup of the wallet did not go through.';
 
 /**
- * What to say after a send whose backup did not go through. `assetState` is
- * the state of an asset transfer; a bitcoin payment has none and is on the
- * network at once. An asset transfer is on the network only when the receiver
- * has taken it, and it can still fail: it is called sent only when it is.
- * The screen adds what to do about the backup.
+ * What to say after a send whose backup did not go through. `assetState` is the state of an asset transfer; a bitcoin
+ * payment has none and is on the network at once. An asset transfer is on the network only when the receiver has
+ * taken it, and it can still fail: it is called sent only when it is.
  */
 export function rgbSentNotBackedUpText(sent: { paused: boolean }, assetState?: Exclude<RgbSendState, 'unknown'>): { title: string; text: string } {
   if (sent.paused) {
-    // A paused wallet answers nobody: a transfer the receiver has not taken
-    // yet does not go to the network from here. The cloud copy may hold it
-    // all the same (an upload whose answer was lost), and the install that
-    // took that copy can finish it: it is not called "not sent" either.
+    // A paused wallet answers nobody: a transfer the receiver has not taken yet does not go to the network from here.
+    // The cloud copy may hold it all the same (an upload whose answer was lost), and the install that took that copy
+    // can finish it: it is not called "not sent" either.
     if (assetState === 'waiting_receiver') {
       return {
         // Not "waiting for the receiver": a paused wallet does not learn that the receiver has answered.
@@ -46,10 +43,8 @@ export function rgbSentNotBackedUpText(sent: { paused: boolean }, assetState?: E
 }
 
 /**
- * Follows an asset transfer after `transferToken` returned: the engine has
- * handed it to the receiver but broadcasts only once the receiver answers.
- * Without `assetId` (a plain bitcoin send, broadcast at once) or `txid` it
- * reports `broadcast` and does nothing.
+ * Follows an asset transfer after `transferToken` returned: the engine has handed it to the receiver but broadcasts
+ * only once the receiver answers. Without `assetId` (a plain bitcoin send) or `txid` it reports `broadcast` and does nothing.
  */
 export function useRgbSendState(getWallet: () => Promise<unknown> | unknown, assetId: string | undefined, txid: string | undefined): Exclude<RgbSendState, 'unknown'> {
   const watching = !!assetId && !!txid;

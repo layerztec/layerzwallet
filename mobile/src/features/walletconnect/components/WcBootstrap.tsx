@@ -8,13 +8,11 @@ import { EStep, InitializationContext } from '@shared/hooks/InitializationContex
 
 /**
  * Render-nothing bootstrap (mounted next to TunnelBootstrap in _layout):
- * - boots WalletKit only once initialization reaches READY (for encrypted
- *   wallets the master seed does not exist before the unlock screen — an
- *   earlier boot would fail resolveAccount and never retry) and only when a
- *   previous run had active sessions;
- * - surfaces service prompts as the approval modal route, but never over
- *   the biometric lock: a consent sheet must not be approvable by whoever
- *   holds a locked device. Deferred prompts expire on their own timers.
+ * - boots WalletKit only once initialization reaches READY (for encrypted wallets the master seed does not exist
+ *   before the unlock screen: an earlier boot would fail resolveAccount and never retry) and only when a previous
+ *   run had active sessions;
+ * - surfaces service prompts as the approval modal route, but never over the biometric lock: a consent sheet must
+ *   not be approvable by whoever holds a locked device. Deferred prompts expire on their own timers.
  */
 export function WcBootstrap() {
   const { step } = useContext(InitializationContext);

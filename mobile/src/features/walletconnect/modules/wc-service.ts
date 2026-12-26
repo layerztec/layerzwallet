@@ -1,16 +1,11 @@
 /**
- * WalletConnect/WebRGB wallet-side service — a singleton observable store
- * (snapshot/subscribe, useSyncExternalStore-compatible) owning the WalletKit
- * client, the WebRGB transport adapter and the approval-prompt primitive.
+ * WalletConnect/WebRGB wallet-side service: a singleton observable store (snapshot/subscribe,
+ * useSyncExternalStore-compatible) owning the WalletKit client, the WebRGB transport adapter and the approval prompt.
  *
- * v1 scope: RGB testnet only (chain `rgb:utexo` — what the UTEXO bridge
- * frontend expects), read methods + receive invoices (blinded and witness). No network switching: the
- * served wallet is always NETWORK_RGB_TESTNET regardless of the UI's
- * selected network, so there is no reset()/generation dance from the
- * reference implementation — the transport attaches once per process.
+ * Scope: RGB testnet only, read methods + receive invoices (blinded and witness). No network switching: the served
+ * wallet is always NETWORK_RGB_TESTNET regardless of the UI's selected network.
  *
- * Mechanics ported from UTEXO's reference wallet (rgb-sdk-rn-sandbox
- * utils/wallet/{connection,service}.ts).
+ * Mechanics ported from UTEXO's reference wallet (rgb-sdk-rn-sandbox utils/wallet/{connection,service}.ts).
  */
 import { Core } from '@walletconnect/core';
 import { WalletKit } from '@reown/walletkit';
@@ -36,10 +31,7 @@ export type WcPrompt = {
 export type WcSessionInfo = { topic: string; name: string; url: string; network: string };
 
 export type WcState = {
-  /**
-   * 'idle' until the WalletKit client exists; 'starting' while it boots;
-   * 'testnets-off' when a start was refused because test networks are hidden.
-   */
+  /** 'idle' until the WalletKit client exists; 'starting' while it boots; 'testnets-off' when a start was refused because test networks are hidden. */
   status: 'idle' | 'starting' | 'ready' | 'unconfigured' | 'testnets-off';
   sessions: WcSessionInfo[];
   prompt: WcPrompt | null;
@@ -61,11 +53,9 @@ class WcTestnetsOffError extends Error {
 }
 
 /**
- * WalletConnect serves the RGB test network wallet only, and starting it
- * opens that wallet: creates it and uploads its backup. A user who has test
- * networks hidden asked for neither. Read from where the settings are kept,
- * so every way in (the screen, a deep link, sessions of an earlier run) gets
- * the same answer; anything unreadable counts as hidden.
+ * Starting WalletConnect opens the RGB test network wallet: creates it and uploads its backup. A user who has test
+ * networks hidden asked for neither. Read from where the settings are kept, so every way in (the screen, a deep
+ * link, sessions of an earlier run) gets the same answer; anything unreadable counts as hidden.
  */
 async function rgbTestnetShown(): Promise<boolean> {
   try {
@@ -229,9 +219,8 @@ class WcService {
     const all = Object.values(this.client.getActiveSessions() ?? {}) as unknown as WcSessionLike[];
     const webrgb = all.filter((s) => s.sessionProperties?.webrgb === 'webrgb:1');
     const sessions = webrgb.filter((s) => isRgbSession(s, this.account, WC_RPC_METHODS)).map((s) => ({ topic: s.topic, name: s.peer.metadata.name, url: s.peer.metadata.url, network: WC_NETWORK }));
-    // WebRGB sessions that no longer match (seed changed, older app with a
-    // wider surface) are zombies: invisible here but alive for the dApp.
-    // Disconnect them instead of silently hiding them.
+    // WebRGB sessions that no longer match (seed changed, older app with a wider surface) are invisible here but
+    // alive for the dApp: disconnect them instead of silently hiding them.
     for (const z of webrgb.filter((s) => !isRgbSession(s, this.account, WC_RPC_METHODS))) {
       void this.transport?.disconnect(z.topic).catch(() => {});
     }
@@ -240,11 +229,8 @@ class WcService {
   }
 
   /**
-   * Tear down everything bound to the current wallet identity. MUST be
-   * called before clearing or replacing the seed: the transport and
-   * `account` are bound to the old wallet, and a surviving session would
-   * let a dApp approved under wallet A read wallet B after an in-process
-   * re-import.
+   * Tear down everything bound to the current wallet identity. MUST be called before clearing or replacing the seed:
+   * a surviving session would let a dApp approved under wallet A read wallet B after an in-process re-import.
    */
   async reset(): Promise<void> {
     try {
@@ -280,13 +266,11 @@ class WcService {
   }
 
   /**
-   * One approval prompt at a time; auto-rejects on expiry or an aborted
-   * request. The resolution re-checks expiry — a stale Approve tap after the
-   * dApp gave up must not grant anything.
+   * One approval prompt at a time; auto-rejects on expiry or an aborted request. The resolution re-checks expiry:
+   * a stale Approve tap after the dApp gave up must not grant anything.
    */
   confirm(title: string, origin: string, details: string, expiresAt: number, signal?: AbortSignal, verification?: 'VALID' | 'UNKNOWN'): Promise<boolean> {
-    // An already-dead request must not park a ghost prompt in front of the
-    // serial queue (abort listeners added to an aborted signal never fire).
+    // An already-dead request must not park a ghost prompt in front of the serial queue (abort listeners added to an aborted signal never fire).
     if (signal?.aborted || expiresAt <= Date.now()) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
       let done = false;
