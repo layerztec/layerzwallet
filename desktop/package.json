@@ -1,6 +1,6 @@
 {
   "name": "layerzwallet",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "Layerz Wallet desktop app",
   "scripts": {
     "postinstall": "rm -f node_modules/silent-payments/tsconfig.json",
