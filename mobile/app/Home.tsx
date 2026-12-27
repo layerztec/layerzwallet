@@ -10,6 +10,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import ActionButtons, { Action } from '@/components/ActionButtons';
 import BackupWarning from '@/components/BackupWarning';
+import RgbBackupBanner from '@/components/RgbBackupBanner';
 import Balance from '@/components/Balance';
 import ReceiveCta from '@/components/ReceiveCta';
 import DashboardTiles, { LayerCard } from '@/components/DashboardTiles';
@@ -36,10 +37,12 @@ import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 import { useTransactionHistory } from '@shared/hooks/useTransactionHistory';
 import { getIsTestnet, getTickerByNetwork } from '@shared/models/network-getters';
+import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-extension-phrase';
 import { sleep } from '@shared/modules/sleep';
 import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { CommonTransaction } from '@shared/types/common-transaction';
 import { STORAGE_KEY_RECEIVE_CTA } from '@shared/types/IStorage';
+import { isRgbNetwork } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 import { YieldBearingCachedTokenInfo } from '@shared/hooks/useYieldDiscovery';
 import { OnrampProps } from './Onramp';
@@ -372,6 +375,16 @@ export default function Home() {
               {/* Seed Backup Warning */}
               {hasBackedUpSeed === false && <BackupWarning onPress={handleBackupSeed} />}
 
+              {/* RGB backup banner: renders only on RGB networks. */}
+              <RgbBackupBanner />
+
+              {/* RGB: the app and the browser extension hold separate RGB wallets */}
+              {isRgbNetwork(network) ? (
+                <ThemedText style={styles.rgbSeparateWalletsNote} testID="RgbSeparateWalletsNote">
+                  {RGB_SEPARATE_WALLETS_NOTE}
+                </ThemedText>
+              ) : null}
+
               {/* Yield Section (hidden on MCP automation account) */}
               {accountNumber !== MCP_BALANCE_ACCOUNT_NUMBER ? <YieldView ref={yieldViewRef} onYieldPress={handleYieldPress} /> : null}
 
@@ -493,6 +506,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#F59E0B',
     fontWeight: '500',
+  },
+  rgbSeparateWalletsNote: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: 'rgba(255, 255, 255, 0.6)',
+    marginBottom: 20,
   },
   maestroSettingsButton: {
     position: 'absolute',

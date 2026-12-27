@@ -16,6 +16,7 @@ import { useAccountBalance } from '@shared/hooks/useAccountBalance';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
 import { useExchangeRate } from '@shared/hooks/useExchangeRate';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
+import { useRgbUsdtActions } from '@/hooks/useRgbUsdtActions';
 import { USDT_TOKENS } from '@shared/models/token-list';
 import { formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { NETWORK_BITCOIN, NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT } from '@shared/types/networks';
@@ -65,6 +66,8 @@ export function McpAgentDashboard() {
     router.push('/transfer');
   };
 
+  const rgbUsdt = useRgbUsdtActions();
+
   const handleSendUSDTViaRootstock = (contractAddress: string) => () => {
     const params: SendTokenEvmProps = { contractAddress, network: NETWORK_ROOTSTOCK };
     router.push({ pathname: '/SendTokenEvm', params });
@@ -86,6 +89,7 @@ export function McpAgentDashboard() {
     { children: <Action network={NETWORK_ROOTSTOCK} text="Send rUSDT via Rootstock" />, onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][2]) },
     { children: <Action network={NETWORK_LIQUID} text="Send USDT via Liquid" />, onClick: handleSendUSDTViaLiquid },
     { children: <Action network={NETWORK_SPARK} text="Send USDB via Spark" />, onClick: handleSendUSDBViaSpark },
+    ...(rgbUsdt ? [{ children: <Action network={rgbUsdt.network} text={rgbUsdt.sendText} />, onClick: rgbUsdt.send }] : []),
     { children: <Action text="Cancel" />, onClick: noop },
   ];
 
@@ -108,6 +112,7 @@ export function McpAgentDashboard() {
     { children: <Action network={NETWORK_ROOTSTOCK} text="Receive via Rootstock" />, onClick: handleReceiveTokenViaRootstock },
     { children: <Action network={NETWORK_LIQUID} text="Receive via Liquid" />, onClick: handleReceiveTokenViaLiquid },
     { children: <Action network={NETWORK_SPARK} text="Receive via Spark" />, onClick: handleReceiveTokenViaSpark },
+    ...(rgbUsdt ? [{ children: <Action network={rgbUsdt.network} text={rgbUsdt.receiveText} />, onClick: rgbUsdt.receive }] : []),
     { children: <Action text="Cancel" />, onClick: noop },
   ];
 
