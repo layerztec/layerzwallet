@@ -24,7 +24,7 @@ const STILL_UNREADABLE = 'The wallet still cannot be read. Restart your phone an
 export default function WalletUnreadableScreen() {
   const router = useRouter();
   const { setStep } = useContext(InitializationContext);
-  const { updateSetting } = useSettings();
+  const { resetToDefaults } = useSettings();
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -68,8 +68,7 @@ export default function WalletUnreadableScreen() {
           try {
             // the write to secure storage goes first: when it fails, the wallet data stays and this screen stays
             await SecureStorage.setItem(STORAGE_KEY_MNEMONIC, '');
-            await updateSetting('biometricAuth', 'OFF');
-            await updateSetting('seedBackedUp', 'OFF');
+            await resetToDefaults();
             await BackgroundExecutor.clear();
             await AsyncStorage.clear();
             setStep(EStep.INTRO);
