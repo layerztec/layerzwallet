@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { EStep, resolveInitialStep } from '../../hooks/InitializationContext';
 import { ENCRYPTED_PREFIX, IStorage, STORAGE_KEY_EVM_XPUB } from '../../types/IStorage';
@@ -39,6 +39,16 @@ describe('resolveInitialStep', () => {
   it('does not start onboarding on mobile when wallet data exists but the seed cannot be read', async () => {
     const storage = makeStorage({ [STORAGE_KEY_EVM_XPUB]: 'xpub6-of-the-wallet-that-was-here' });
     expect(await resolveInitialStep(makeCaller({}), storage, 'MOBILE')).toBe(EStep.WALLET_UNREADABLE);
+  });
+
+  it('reads the seed once when it comes back empty, so the error of that read is still there to report', async () => {
+    const caller = makeCaller({});
+    const hasEncryptedMnemonic = vi.spyOn(caller, 'hasEncryptedMnemonic');
+    const storage = makeStorage({ [STORAGE_KEY_EVM_XPUB]: 'xpub6-of-the-wallet-that-was-here' });
+
+    await resolveInitialStep(caller, storage, 'MOBILE');
+
+    expect(hasEncryptedMnemonic).not.toHaveBeenCalled();
   });
 
   it('keeps starting onboarding on extension and desktop when the seed is missing', async () => {

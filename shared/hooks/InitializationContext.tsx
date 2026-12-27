@@ -38,18 +38,19 @@ type InitializationCaller = Pick<IBackgroundCaller, 'hasAcceptedTermsOfService' 
 export async function resolveInitialStep(backgroundCaller: InitializationCaller, storage: IStorage, platform: Platform): Promise<EStep> {
   const hasAcceptedTermsOfService = await backgroundCaller.hasAcceptedTermsOfService();
   const hasMnemonic = await backgroundCaller.hasMnemonic();
-  const hasEncryptedMnemonic = await backgroundCaller.hasEncryptedMnemonic();
-
-  let hasMasterSeedLoaded: boolean = false;
-  try {
-    hasMasterSeedLoaded = !!(await backgroundCaller.getMasterSeed());
-  } catch {}
 
   if (!hasMnemonic) {
     // wallet data without a readable seed: the seed is lost or cannot be read right now, and onboarding would put a new seed on top of it
     const hasWalletData = platform === 'MOBILE' && !!(await storage.getItem(STORAGE_KEY_EVM_XPUB));
     return hasWalletData ? EStep.WALLET_UNREADABLE : EStep.INTRO;
   }
+
+  const hasEncryptedMnemonic = await backgroundCaller.hasEncryptedMnemonic();
+
+  let hasMasterSeedLoaded: boolean = false;
+  try {
+    hasMasterSeedLoaded = !!(await backgroundCaller.getMasterSeed());
+  } catch {}
 
   if ((platform === 'EXT' || platform === 'DESKTOP') && !hasEncryptedMnemonic) {
     // on EXT/DESKTOP its OBLIGATORY to encrypt seed since its less secure environment (seed sits in a plaintext file)
