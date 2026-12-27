@@ -419,7 +419,7 @@ const SendAmountBtc: React.FC = () => {
                         <ThemedText style={styles.feeOptionName}>{option.name}</ThemedText>
                         <ThemedText style={styles.feeOptionRate}>{estimateFees[option.key]} sats v/b</ThemedText>
                       </View>
-                      <ThemedText style={styles.feeOptionAmount}>{formatFee(feeRateOptions[estimateFees[option.key]])}</ThemedText>
+                      <ThemedText style={styles.feeOptionAmount}>{feeRateOptions[estimateFees[option.key]] ? formatFee(feeRateOptions[estimateFees[option.key]]) : ''}</ThemedText>
                     </Pressable>
                   ))}
                 </Animated.View>
