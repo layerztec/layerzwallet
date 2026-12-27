@@ -5,18 +5,24 @@ import { useNavigate } from 'react-router';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
-import { getKnowMoreUrl } from '@shared/models/network-getters';
+import { useSetting } from '@shared/hooks/useSettings';
+import { getIsTestnet, getKnowMoreUrl } from '@shared/models/network-getters';
+import { getRgbUsdtForUsdtLayer } from '@shared/models/rgb-usdt';
+import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-extension-phrase';
 import { getSwapPairs } from '@shared/models/swap-providers-list';
 import { USDT_TOKENS } from '@shared/models/token-list';
 import { sleep } from '@shared/modules/sleep';
 import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import {
+  isRgbNetwork,
   NETWORK_ARK,
   NETWORK_ARK_MUTINYNET,
   NETWORK_BITCOIN,
   NETWORK_LIGHTNING,
   NETWORK_LIQUID,
   NETWORK_LIQUID_TESTNET,
+  NETWORK_RGB,
+  NETWORK_RGB_TESTNET,
   NETWORK_ROOTSTOCK,
   NETWORK_SPARK,
   NETWORK_STACKS,
@@ -29,6 +35,7 @@ import { BackgroundCaller } from '../../modules/background-caller';
 import Balance from './components/Balance';
 import NftsView from './components/NftsView';
 import PartnersView from './components/PartnersView';
+import RgbBackupBanner from './components/RgbBackupBanner';
 import SwapInterfaceView from './components/SwapInterfaceView';
 import SwapListView from './components/SwapListView';
 import TokensView from './components/TokensView';
@@ -58,6 +65,10 @@ const Home: React.FC = () => {
   }, [network]);
 
   const handleReceive = () => {
+    if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {
+      navigate('/receive-rgb-token');
+      return;
+    }
     navigate('/receive');
   };
 
@@ -78,6 +89,10 @@ const Home: React.FC = () => {
         break;
       case NETWORK_LIGHTNING:
         navigate('/send-lightning');
+        break;
+      case NETWORK_RGB:
+      case NETWORK_RGB_TESTNET:
+        navigate('/send-rgb');
         break;
       default:
         navigate('/send-evm');
@@ -128,6 +143,16 @@ const Home: React.FC = () => {
   const handleSendUSDTViaLiquid = () => {
     setNetwork(NETWORK_LIQUID);
     navigate(`/send-liquid?assetId=${USDT_TOKENS[NETWORK_LIQUID][0]}`);
+  };
+
+  // USDT on Bitcoin (an RGB asset). Absent until there is one to show.
+  const showTestnets = useSetting('showTestnets') === 'ON';
+  const rgbUsdt = getRgbUsdtForUsdtLayer(showTestnets);
+  const rgbUsdtSuffix = rgbUsdt && getIsTestnet(rgbUsdt.network) ? ' (Testnet)' : '';
+  const openRgbUsdt = (path: string) => () => {
+    if (!rgbUsdt) return;
+    setNetwork(rgbUsdt.network);
+    navigate(path, { state: { assetId: rgbUsdt.assetId } });
   };
 
   const handleReceiveUSDTViaRootstock = () => {
@@ -201,6 +226,13 @@ const Home: React.FC = () => {
 
       <Balance ref={balanceRef} network={network} accountNumber={accountNumber} BackgroundCaller={BackgroundCaller} />
 
+      <RgbBackupBanner />
+      {isRgbNetwork(network) ? (
+        <div data-testid="RgbSeparateWalletsNote" style={{ color: '#808080', fontSize: 12, lineHeight: '16px', textAlign: 'left', margin: '6px 0 10px' }}>
+          {RGB_SEPARATE_WALLETS_NOTE}
+        </div>
+      ) : null}
+
       {showSwapInterface ? (
         <SwapInterfaceView fromNetwork={swapFromNetwork} />
       ) : (
@@ -251,6 +283,7 @@ const Home: React.FC = () => {
               label: 'Send USDT via Liquid',
               onClick: handleSendUSDTViaLiquid,
             },
+            ...(rgbUsdt ? [{ label: `Send USDT via Bitcoin${rgbUsdtSuffix}`, onClick: openRgbUsdt('/send-rgb') }] : []),
             { label: 'Cancel', onClick: () => {} },
           ]}
         >
@@ -292,6 +325,7 @@ const Home: React.FC = () => {
               label: 'Receive via Liquid',
               onClick: handleReceiveUSDTViaLiquid,
             },
+            ...(rgbUsdt ? [{ label: `Receive via Bitcoin${rgbUsdtSuffix}`, onClick: openRgbUsdt('/receive-rgb-token') }] : []),
             { label: 'Cancel', onClick: () => {} },
           ]}
         >

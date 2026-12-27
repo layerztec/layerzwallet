@@ -15,6 +15,8 @@ import {
   NETWORK_USDT,
   NETWORK_STACKS,
   NETWORK_CITREA,
+  NETWORK_RGB,
+  NETWORK_RGB_TESTNET,
 } from '../types/networks';
 
 export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
@@ -183,5 +185,30 @@ export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
     knowMoreUrl: 'https://stacks.org',
     isEVM: false,
     sortIndex: 70,
+  },
+  [NETWORK_RGB]: {
+    chainId: 20,
+    displayName: 'RGB',
+    ticker: 'BTC',
+    decimals: 8,
+    explorerUrl: 'https://layerz.mempool.space',
+    rpcUrl: '',
+    knowMoreUrl: 'https://rgb.tech',
+    // Mainnet. Hidden by RGB_MAINNET_ENABLED, not by posing as a testnet.
+    isTestnet: false,
+    isEVM: false,
+    sortIndex: 25,
+  },
+  [NETWORK_RGB_TESTNET]: {
+    chainId: 21,
+    displayName: 'RGB Testnet',
+    ticker: 'tBTC',
+    decimals: 8,
+    explorerUrl: 'https://mempool.space/signet',
+    rpcUrl: '',
+    knowMoreUrl: 'https://rgb.tech',
+    isTestnet: true,
+    isEVM: false,
+    sortIndex: 85,
   },
 };

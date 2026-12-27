@@ -8,6 +8,10 @@
   left: 0px;
   right: 0px;
   text-align: center;
+  /* A screen taller than the popup scrolls inside it, over this background.
+     Left to the page, its lower part lies on white, in white text. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .App-logo {

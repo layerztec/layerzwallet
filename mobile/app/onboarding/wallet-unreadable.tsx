@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/ThemedText';
 import { LayerzStorage } from '@/src/class/layerz-storage';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { wipeAllRgbData } from '@/src/modules/rgb-adapter';
 import { reportWalletUnreadable } from '@/src/modules/wallet-unreadable-report';
 import { getRouteForStep, isSeedReadableStep } from '@/src/utils/navigationUtils';
 import { Colors } from '@shared/constants/Colors';
@@ -71,6 +72,8 @@ export default function WalletUnreadableScreen() {
             await resetToDefaults();
             await BackgroundExecutor.clear();
             await AsyncStorage.clear();
+            // The RGB engine keeps its state in files that none of the above touches.
+            await wipeAllRgbData();
             setStep(EStep.INTRO);
             router.replace(getRouteForStep(EStep.INTRO));
           } catch (e) {

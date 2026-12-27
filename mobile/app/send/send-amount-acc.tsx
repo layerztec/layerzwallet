@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import BigNumber from 'bignumber.js';
 import { Stack, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import useSWR from 'swr';
 import Pressable from '../../components/Pressable';
 
 import AmountInput from '@/components/AmountInput';
@@ -11,7 +12,12 @@ import ScreenSendHeader from '@/components/navigation/ScreenSendHeader';
 import { ThemedText } from '@/components/ThemedText';
 import { overlayBackgroundDeeper } from '@shared/constants/Colors';
 import { SendAssetProps, withAsset } from '@/hooks/withAsset';
+import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { formatBalance } from '@shared/modules/string-utils';
+import { isRgbNetwork } from '@shared/types/networks';
+import { CachedTokenInfo } from '@shared/types/token-info';
 import { validateAddress } from '@shared/modules/wallet-utils';
 import { useSendFlow } from './_layout';
 
@@ -24,6 +30,17 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const formattedBalance = formatBalance(balance || '0', decimals);
+
+  // Bitcoin from the RGB wallet pays its fee out of the same balance, so the most that can be sent is less than the
+  // balance. When it cannot be read, the checks below go by the balance and the engine has the last word.
+  const { accountNumber } = useContext(AccountNumberContext);
+  const paysFeeFromBalance = isRgbNetwork(network) && !token;
+  // The balance is in the key: when it changes, the outputs did.
+  const { data: maxSendable = null, mutate: loadMaxSendable } = useSWR(paysFeeFromBalance ? ['rgbMaxBtcSend', network, accountNumber, balance] : null, async () => {
+    if (!isRgbNetwork(network)) return null;
+    const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
+    return wallet instanceof RgbWallet ? wallet.maxBtcSendSats() : null;
+  });
 
   const handleDenominationSwitch = () => {
     if (exchangeRate) {
@@ -39,9 +56,11 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
     }
   };
 
-  const handleMaxPress = () => {
+  const handleMaxPress = async () => {
     if (!balance) return;
-    setLocalAmount(formattedBalance);
+    const max = paysFeeFromBalance ? (maxSendable ?? (await loadMaxSendable().catch(() => null)) ?? null) : null;
+    setLocalAmount(max === null ? formattedBalance : formatBalance(String(max), decimals));
+    setErrorMessage(null);
   };
 
   const validate = () => {
@@ -65,7 +84,13 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
 
     const amountInBase = new BigNumber(amt).multipliedBy(new BigNumber(10).pow(decimals));
     if (amountInBase.isNaN() || amountInBase.lte(0)) return 'Invalid amount';
-    if (new BigNumber(balance).lt(amountInBase)) return 'Insufficient balance';
+    if (new BigNumber(balance).lt(amountInBase)) {
+      // RGB: what just arrived, or the change of the last send, is not spendable until its confirmation. Say so instead of a bare "no funds".
+      const pending = (token as CachedTokenInfo | undefined)?.pendingBalance;
+      if (pending && new BigNumber(balance).plus(pending).gte(amountInBase)) return `${formatBalance(pending, decimals)} ${ticker} are waiting for a confirmation, about 10 minutes`;
+      return 'Insufficient balance';
+    }
+    if (maxSendable !== null && amountInBase.gt(maxSendable)) return `At most ${formatBalance(String(maxSendable), decimals)} ${ticker} can be sent: the rest pays the network fee`;
     return null;
   };
 

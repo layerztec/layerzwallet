@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import useSWR from 'swr';
 import { getIsTestnet } from '../models/network-getters';
+import { isRgbUsdt } from '../models/rgb-usdt';
 import { USDT_TOKENS } from '../models/token-list';
 import { NETWORK_LIQUID, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_STACKS, NETWORK_USDT, Networks } from '../types/networks';
 import { getFiatRate } from '../models/fiatUnit';
@@ -45,6 +46,11 @@ export const tokenExchangeRateFetcher = async (arg: tokenExchangeRateFetcherArg)
 
   // USDB on Spark network
   if (network === NETWORK_SPARK && USDT_TOKENS[NETWORK_SPARK]?.includes(tokenId as any)) {
+    return 1;
+  }
+
+  // USDT on Bitcoin (RGB)
+  if (isRgbUsdt(network, tokenId)) {
     return 1;
   }
 

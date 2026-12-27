@@ -17,6 +17,7 @@ import { overlayBackgroundDeeper } from '@shared/constants/Colors';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { getTickerByNetwork } from '@shared/models/network-getters';
 import { fetch } from '@shared/util/fetch';
+import { useNetworkFromLink } from '@shared/hooks/useAvailableNetworks';
 import { NETWORK_LIGHTNING, Networks } from '@shared/types/networks';
 import { LightningLayer } from './_layout';
 
@@ -42,7 +43,8 @@ const WithdrawLightning: React.FC = () => {
   const params = useLocalSearchParams<WithdrawLightningParams>();
   const { network, setNetwork } = useContext(NetworkContext);
   const { accountNumber } = useContext(AccountNumberContext);
-  const requestedNetwork = typeof params.network === 'string' ? (params.network as Networks) : NETWORK_LIGHTNING;
+  // The network named here becomes the selected one: see `networkFromLink`.
+  const requestedNetwork = useNetworkFromLink(typeof params.network === 'string' ? params.network : undefined) ?? NETWORK_LIGHTNING;
   const lnurl = typeof params.lnurl === 'string' ? params.lnurl.trim() : '';
 
   const [selectedLayer, setSelectedLayer] = useState<LightningLayer | undefined>(undefined);
