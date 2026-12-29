@@ -3,4 +3,6 @@ package-lock.json
 build/
 dist/
 artifacts/
+playwright-report/
+test-results/
 *.tsbuildinfo

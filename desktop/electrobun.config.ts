@@ -1,11 +1,17 @@
 import type { ElectrobunConfig } from 'electrobun';
 
 import { bunBuildPluginSharedDeps } from './src/bun/bun-build-plugin-shared-deps';
+import { E2E_CDP_PORT, E2E_IDENTIFIER } from './src/tests/e2e/e2e-config';
+
+// LAYERZ_E2E=1 makes the build Playwright drives over CDP (src/tests/e2e/fixtures.ts).
+const isE2E = !!process.env.LAYERZ_E2E;
+const e2eChromiumFlags = isE2E ? { chromiumFlags: { 'remote-debugging-port': String(E2E_CDP_PORT) } } : {};
 
 export default {
   app: {
     name: 'layerzwallet',
-    identifier: 'com.layerzwallet.desktop',
+    // E2E builds keep their profile apart from a real wallet's.
+    identifier: isE2E ? E2E_IDENTIFIER : 'com.layerzwallet.desktop',
     version: '1.6.2',
     description: 'Layerz Wallet',
   },
@@ -24,7 +30,10 @@ export default {
     // Ignore Vite output in watch mode — HMR handles view rebuilds separately
     watchIgnore: ['dist/**'],
     mac: {
-      bundleCEF: false,
+      // WKWebView has no remote automation, so e2e builds render with CEF.
+      bundleCEF: isE2E,
+      defaultRenderer: isE2E ? 'cef' : 'native',
+      ...e2eChromiumFlags,
       // Same Icon Composer asset as mobile iOS (see mobile/app.json).
       icons: '../mobile/assets/appicon.icon',
       // Signing needs ELECTROBUN_DEVELOPER_ID (+ cert in keychain), notarization needs
@@ -38,6 +47,7 @@ export default {
       // WebKitGTK is weak for WASM-heavy wallet UI; CEF is recommended on Linux.
       bundleCEF: true,
       defaultRenderer: 'cef',
+      ...e2eChromiumFlags,
       icon: '../mobile/assets/images/android_512x512.png',
     },
     win: {

@@ -1,0 +1,111 @@
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { test as base, chromium, type Browser, type Page } from '@playwright/test';
+
+import { E2E_CDP_PORT, E2E_IDENTIFIER } from './e2e-config';
+
+/**
+ * Desktop e2e drives the real app (Bun process + native window), not a web page:
+ * every test starts the `LAYERZ_E2E=1` dev build with a wiped profile and Playwright
+ * attaches to its webview over CDP. Build it first with `bun run e2e:build`.
+ */
+
+const OS = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'win' : 'linux';
+const BUILD_DIR = path.join(__dirname, '../../../build', `dev-${OS}-${process.arch}`);
+const LAUNCHER = {
+  macos: path.join(BUILD_DIR, 'layerzwallet-dev.app/Contents/MacOS/launcher'),
+  linux: path.join(BUILD_DIR, 'layerzwallet-dev/bin/launcher'),
+  win: path.join(BUILD_DIR, 'layerzwallet-dev/bin/launcher.exe'),
+}[OS];
+const CDP_URL = `http://127.0.0.1:${E2E_CDP_PORT}`;
+
+/** Every place the app keeps state: wallet storage (userData) and the webview profile. */
+function profileDirs(): string[] {
+  const home = homedir();
+  const appData = {
+    macos: [path.join(home, 'Library/Application Support')],
+    linux: [process.env.XDG_DATA_HOME || path.join(home, '.local/share'), path.join(home, '.cache')],
+    win: [process.env.LOCALAPPDATA || path.join(home, 'AppData/Local')],
+  }[OS];
+  return appData.map((dir) => path.join(dir, E2E_IDENTIFIER));
+}
+
+function wipeProfile() {
+  for (const dir of profileDirs()) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  }
+}
+
+async function cdpIsUp(): Promise<boolean> {
+  try {
+    return (await fetch(`${CDP_URL}/json/version`)).ok;
+  } catch {
+    return false;
+  }
+}
+
+async function waitFor(condition: () => Promise<boolean>, timeoutMs: number, what: string) {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await condition())) {
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+function startApp(): ChildProcess {
+  if (!existsSync(LAUNCHER)) {
+    throw new Error(`No e2e build at ${LAUNCHER}. Run "bun run e2e:build" first.`);
+  }
+  return spawn(LAUNCHER, [], {
+    // Own process group, so the whole tree (launcher, Bun, webview helpers) can be stopped at once.
+    detached: OS !== 'win',
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      LAYERZ_E2E: '1',
+      // Windows renders with WebView2, which takes Chromium switches from the environment.
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${E2E_CDP_PORT}`,
+    },
+  });
+}
+
+async function stopApp(app: ChildProcess) {
+  if (app.pid === undefined) return;
+  if (OS === 'win') {
+    spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F']);
+  } else {
+    try {
+      process.kill(-app.pid, 'SIGTERM');
+    } catch {
+      // already gone
+    }
+  }
+  await waitFor(async () => !(await cdpIsUp()), 20_000, 'the app to stop');
+}
+
+export const test = base.extend<{ page: Page }>({
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from this pattern
+  page: async ({}, use) => {
+    if (await cdpIsUp()) {
+      throw new Error(`Port ${E2E_CDP_PORT} is taken: another e2e app instance is still running.`);
+    }
+    wipeProfile();
+    const app = startApp();
+    let browser: Browser | undefined;
+    try {
+      await waitFor(cdpIsUp, 60_000, 'the app to open its debugging port');
+      browser = await chromium.connectOverCDP(CDP_URL);
+      const context = browser.contexts()[0];
+      const page = context.pages()[0] ?? (await context.waitForEvent('page'));
+      await use(page);
+    } finally {
+      await browser?.close();
+      await stopApp(app);
+      wipeProfile();
+    }
+  },
+});
+
+export const expect = test.expect;

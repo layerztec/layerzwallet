@@ -28,7 +28,8 @@ function openHttpLinkInSystemBrowser(url: string | undefined): void {
 // Check if Vite dev server is running for HMR
 async function getMainViewUrl(): Promise<string> {
   const channel = await Updater.localInfo.channel();
-  if (channel === 'dev') {
+  // E2E runs must test the bundled view, never a Vite dev server that happens to be up.
+  if (channel === 'dev' && !process.env.LAYERZ_E2E) {
     try {
       await fetch(DEV_SERVER_URL, { method: 'HEAD' });
       console.log(`HMR enabled: Using Vite dev server at ${DEV_SERVER_URL}`);
