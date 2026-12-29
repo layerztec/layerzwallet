@@ -325,9 +325,18 @@ export default function Home() {
   const panGesture = createSheetPan([-10, 10]);
 
   // The network selector row sits inside the scroll view. Pulling it down minimizes the sheet, so pull to refresh
-  // starts below it. The scroll view waits for this gesture, which gives up at once on an upward drag.
+  // starts below it. The scroll view waits for this gesture, which gives up at once on an upward drag, and on any
+  // drag while the content is scrolled: that one scrolls back to the top.
   const scrollGesture = useMemo(() => Gesture.Native(), []);
-  const networkRowPanGesture = createSheetPan(10).failOffsetY(-5).blocksExternalGesture(scrollGesture);
+  const networkRowPanGesture = createSheetPan(10)
+    .failOffsetY(-5)
+    .onTouchesDown((_event, stateManager) => {
+      'worklet';
+      if (scrollY.value > 0) {
+        stateManager.fail();
+      }
+    })
+    .blocksExternalGesture(scrollGesture);
 
   return (
     <GestureHandlerRootView style={styles.gestureHandlerRoot}>
