@@ -454,3 +454,10 @@ button.onboarding-checkbox-row {
   gap: 12px;
   width: 100%;
 }
+
+/* The app was launched with LAYERZ_E2E_HIDE_SECRETS (see src/bun/index.ts). */
+.hide-secrets .secret-text,
+.hide-secrets .secret-text::selection {
+  color: transparent !important;
+  caret-color: transparent !important;
+}

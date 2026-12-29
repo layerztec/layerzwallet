@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { test as base, chromium, expect, type Page } from '@playwright/test';
 
-import { E2E_CDP_PORT, E2E_IDENTIFIER } from './e2e-config';
+import { E2E_CDP_PORT, E2E_HIDE_SECRETS, E2E_IDENTIFIER } from './e2e-config';
 
 /**
  * Desktop e2e drives the real app (Bun process + native window), not a web page:
@@ -132,6 +132,8 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
         ?.pages()
         .find((candidate) => candidate.url().startsWith(VIEW_URL));
       if (!page) throw new Error('Attached to the app, but its view is not among the pages.');
+      // An app that ignored the parameter must fail here, before a test opens a seed screen.
+      if (E2E_HIDE_SECRETS) await expect(page.locator('html.hide-secrets')).toBeAttached();
       await use(page);
     } finally {
       await browser.close();
