@@ -16,7 +16,7 @@ import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { getIsAccountBased, getIsEVM, getTickerByNetwork } from '@shared/models/network-getters';
-import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-send-request';
+import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-screens';
 import { validateAddress } from '@shared/modules/wallet-utils';
 import { isRgbNetwork, NETWORK_BITCOIN, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';

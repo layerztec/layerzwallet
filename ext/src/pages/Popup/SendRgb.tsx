@@ -9,7 +9,7 @@ import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { RGB_SEND_STATE_TEXT, rgbSentNotBackedUpText, useRgbSendState } from '@shared/hooks/useRgbSendState';
 import { getTickerByNetwork } from '@shared/models/network-getters';
-import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-send-request';
+import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-screens';
 import { formatBalance, formatExactAmount } from '@shared/modules/string-utils';
 import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';

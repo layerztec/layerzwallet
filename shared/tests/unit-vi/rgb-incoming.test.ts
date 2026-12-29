@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { detectRgbIncoming, snapshotRgbBalances } from '../../modules/rgb-incoming';
+import { detectRgbIncoming, snapshotRgbBalances } from '../../modules/rgb-screens';
 import { CachedTokenInfo } from '../../types/token-info';
 
 const token = (balance: string, pendingBalance?: string): CachedTokenInfo => ({ id: 'rgb:a', chainId: 1, name: 'Asset', symbol: 'AST', decimals: 2, balance, pendingBalance });

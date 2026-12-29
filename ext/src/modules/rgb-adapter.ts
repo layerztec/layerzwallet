@@ -2,10 +2,8 @@ import { UTEXOWallet } from '@utexo/rgb-sdk';
 import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb, type RgbLibWebConfig } from '@utexo/rgb-sdk-web';
 
-import { rgbBackupPassword } from '@shared/modules/rgb-backup-password';
-import { rgbExtensionPhrase } from '@shared/modules/rgb-extension-phrase';
-import { proxyRgbFacade } from '@shared/modules/rgb-facade-proxy';
-import { RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
+import { rgbBackupPassword, rgbExtensionPhrase } from '@shared/modules/rgb-keys';
+import { proxyRgbFacade, RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
 import type { IRgbAdapter, IRgbAdapterCreateParams, IRgbWallet, RgbNetwork } from '@shared/types/rgb-adapter';
 
 type Wallet = UTEXOWallet<RgbLibWeb>;

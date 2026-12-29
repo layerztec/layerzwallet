@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /* global __dirname */
 // @utexo/rgb-sdk-rn ships no iOS binaries: its setup script downloads a
-// rgb-lib-swift release from GitHub and builds the bindings from it. That
-// repository went 404 in December 2026, so a clean install (every EAS build)
-// ends with "RgbLib: rgb-lib iOS bindings are not installed" at pod install.
+// rgb-lib-swift release from GitHub and builds the bindings from it, in the
+// SDK's own postinstall. That runs before patch-package, and our patch changes
+// that script (Swift 5 mode), so it has to run once more here.
 //
-// Stopgap until UTEXO publishes the release again: keep a copy of the
-// bindings a machine has built once, keyed by the pinned release hash, and put
-// it back when the upstream script cannot produce them. A machine that never
-// built them is not helped by this.
+// The release went 404 for a while in December 2026 ("RgbLib: rgb-lib iOS
+// bindings are not installed" at pod install). Against a repeat: keep a copy
+// of the bindings a machine has built once, keyed by the pinned release hash,
+// and put it back when the download fails. A machine that never built them
+// (every EAS build) is not helped by the copy.
 
 const { execFileSync } = require('child_process');
 const fs = require('fs');

@@ -8,7 +8,7 @@ import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
 import { useSetting } from '@shared/hooks/useSettings';
 import { getIsTestnet, getKnowMoreUrl } from '@shared/models/network-getters';
 import { getRgbUsdtForUsdtLayer } from '@shared/models/rgb-usdt';
-import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-extension-phrase';
+import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
 import { getSwapPairs } from '@shared/models/swap-providers-list';
 import { USDT_TOKENS } from '@shared/models/token-list';
 import { sleep } from '@shared/modules/sleep';

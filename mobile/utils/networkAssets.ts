@@ -81,8 +81,8 @@ export const getNetworkImageAsset = (network: string): string | null => {
       return require('../assets/images/ui/network/ark.png');
     case NETWORK_RGB:
     case NETWORK_RGB_TESTNET:
-      // Reuse the Bitcoin icon until a dedicated RGB asset is added.
-      return require('../assets/images/ui/network/bitcoin.png');
+      // The mark of UTEXO, whose SDK and USDT the RGB layer is built on.
+      return require('../assets/images/ui/network/utexo.png');
     case NETWORK_CITREA:
     case NETWORK_CITREA_TESTNET:
       return require('../assets/images/ui/network/citrea.png');

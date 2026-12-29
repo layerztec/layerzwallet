@@ -15,12 +15,11 @@ import ScreenHeader from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
-import { detectRgbIncoming, RgbBalanceSnapshot, RgbIncoming, snapshotRgbBalances } from '@shared/modules/rgb-incoming';
+import { detectRgbIncoming, RgbBalanceSnapshot, RgbIncoming, rgbReceiveParamsFromForm, snapshotRgbBalances } from '@shared/modules/rgb-screens';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useRefreshRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 import { useNetworkFromLink } from '@shared/hooks/useAvailableNetworks';
-import { rgbReceiveParamsFromForm } from '@shared/modules/rgb-receive-params';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET, Networks } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 

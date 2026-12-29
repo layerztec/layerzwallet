@@ -3,8 +3,7 @@ import * as bip39 from 'bip39';
 import ecc from '@bitcoinerlab/secp256k1';
 import { describe, expect, it } from 'vitest';
 
-import { bip85ChildMnemonic, bip85ChildMnemonicFromRoot } from '../../modules/bip85';
-import { RGB_EXTENSION_BIP85_INDEX, rgbExtensionPhrase } from '../../modules/rgb-extension-phrase';
+import { bip85ChildMnemonic, bip85ChildMnemonicFromRoot, RGB_EXTENSION_BIP85_INDEX, rgbExtensionPhrase } from '../../modules/rgb-keys';
 
 const bip32 = BIP32Factory(ecc);
 

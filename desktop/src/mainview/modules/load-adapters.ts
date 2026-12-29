@@ -6,5 +6,6 @@ export async function ensureWalletAdapters(): Promise<void> {
   }
   adaptersLoaded = true;
   await import('./breeze-adapter');
+  await import('./rgb-adapter');
   await import('./spark-adapter');
 }

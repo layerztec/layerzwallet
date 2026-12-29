@@ -1,3 +1,7 @@
+import type { IRgbWallet } from '../types/rgb-adapter';
+
+// What the engine adapters of the apps share: the servers of the RGB testnet, and the wrapper around the SDK's wallet.
+
 /**
  * RGB testnet = public Bitcoin signet, the chain the UTEXO Mint sandbox (`sandbox.gateway.mint.utexo.com`) mints
  * to. Confirmed by UTEXO 2026-11-20: the SDK network `utexo` is their private dev chain and must not be used.
@@ -29,3 +33,25 @@ export const RGB_EVM_RPC_URLS: Readonly<Record<string, string>> = { '42161': 'ht
  * backup there, and there is no production server yet, so mainnet gets no VSS at all.
  */
 export const RGB_TESTNET_VSS_URL = 'https://dev.vss-server.mint.utexo.com/vss';
+
+/**
+ * Present an SDK `UTEXOWallet` facade as the `IRgbWallet` the shared code speaks: `overrides` replace or add
+ * members, everything else passes straight through to the facade.
+ *
+ * Two facade details make a naive `Reflect.get(target, prop, receiver)` break:
+ *  - it keeps its engine in a `#private` field, so a getter (`protocol`, `capabilities`) or prototype method run
+ *    with `this` = proxy throws a TypeError: read on the wallet itself and bind prototype methods to it;
+ *  - engine extensions (`exportBackupToFile`, `getBfaCapabilities`, …) are read-only, non-configurable own
+ *    properties, and a Proxy must return exactly such a property's value: they are returned untouched (and
+ *    cannot be overridden).
+ */
+export function proxyRgbFacade(wallet: object, overrides: Record<string, unknown>): IRgbWallet {
+  return new Proxy(wallet as IRgbWallet, {
+    get(target, prop) {
+      if (typeof prop === 'string' && Object.prototype.hasOwnProperty.call(overrides, prop)) return overrides[prop];
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== 'function' || Object.prototype.hasOwnProperty.call(target, prop)) return value;
+      return value.bind(target);
+    },
+  });
+}

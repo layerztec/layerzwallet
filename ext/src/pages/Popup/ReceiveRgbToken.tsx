@@ -5,11 +5,10 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
-import { detectRgbIncoming, RgbBalanceSnapshot, RgbIncoming, snapshotRgbBalances } from '@shared/modules/rgb-incoming';
+import { detectRgbIncoming, RgbBalanceSnapshot, RgbIncoming, rgbReceiveParamsFromForm, snapshotRgbBalances } from '@shared/modules/rgb-screens';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useRefreshRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
-import { rgbReceiveParamsFromForm } from '@shared/modules/rgb-receive-params';
 import { formatExactAmount } from '@shared/modules/string-utils';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';

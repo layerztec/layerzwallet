@@ -1,4 +1,4 @@
-import { RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
+import { RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
 
 import { expect, test } from './fixtures';
 import { helperImportWallet, helperSelectRgbTestnet } from './helpers';

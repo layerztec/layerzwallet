@@ -10,8 +10,7 @@ import type { WalletConnectBackend, WalletConnectWalletContext } from '@utexo/we
 
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { RgbUsedElsewhereError, RgbWallet } from '@shared/class/wallets/rgb-wallet';
-import { proxyRgbFacade } from '@shared/modules/rgb-facade-proxy';
-import { RGB_TESTNET_ENGINE_NETWORK } from '@shared/modules/rgb-testnet-endpoints';
+import { proxyRgbFacade, RGB_TESTNET_ENGINE_NETWORK } from '@shared/modules/rgb-engine';
 import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
 /** The SDK chain name for our RGB testnet (public signet). */

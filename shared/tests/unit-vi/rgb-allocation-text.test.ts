@@ -1,7 +1,7 @@
 import assert from 'assert';
 import { describe, it } from 'vitest';
 
-import { rgbAllocationText } from '../../modules/rgb-allocation-text';
+import { rgbAllocationText } from '../../modules/rgb-screens';
 
 describe('rgbAllocationText: the line under an output that holds an asset', () => {
   it('writes an amount the mobile engine hands over as a bigint', () => {

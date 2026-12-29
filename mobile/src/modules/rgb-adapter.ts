@@ -4,9 +4,8 @@ import { accountXpubsFromMnemonic, isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibRn, restoreBackupFromFile } from '@utexo/rgb-sdk-rn';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { rgbBackupPassword } from '@shared/modules/rgb-backup-password';
-import { proxyRgbFacade } from '@shared/modules/rgb-facade-proxy';
-import { RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
+import { rgbBackupPassword } from '@shared/modules/rgb-keys';
+import { proxyRgbFacade, RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
 import type { IRgbAdapter, IRgbAdapterCreateParams, IRgbWallet, RgbNetwork } from '@shared/types/rgb-adapter';
 
 const RGB_DATA_ROOT = 'rgb';
@@ -31,7 +30,7 @@ function vssUrlFor(params: IRgbAdapterCreateParams): string | null {
   return params.vssServerUrl ?? (params.network === 'testnet' ? RGB_TESTNET_VSS_URL : null);
 }
 
-/** Connection settings the SDK defaults get wrong or cannot know (see rgb-testnet-endpoints.ts). */
+/** Connection settings the SDK defaults get wrong or cannot know (see rgb-engine.ts). */
 function engineEndpoints(network: RgbNetwork) {
   // Mainnet: rgb-lib opens a wallet with the BFA schema (USDT on Bitcoin) only with `allowRecklessSchemas`.
   return network === 'testnet' ? { proxyEndpoint: RGB_TESTNET_PROXY, indexerUrl: RGB_TESTNET_ESPLORA, evmRpcUrls: RGB_EVM_RPC_URLS } : { evmRpcUrls: RGB_EVM_RPC_URLS, allowRecklessSchemas: true };
