@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { test as base, chromium, type Browser, type Page } from '@playwright/test';
@@ -54,14 +54,15 @@ async function waitFor(condition: () => Promise<boolean>, timeoutMs: number, wha
   }
 }
 
-function startApp(): ChildProcess {
+function startApp(logPath: string): ChildProcess {
   if (!existsSync(LAUNCHER)) {
     throw new Error(`No e2e build at ${LAUNCHER}. Run "bun run e2e:build" first.`);
   }
-  return spawn(LAUNCHER, [], {
+  const log = openSync(logPath, 'w');
+  const app = spawn(LAUNCHER, [], {
     // Own process group, so the whole tree (launcher, Bun, webview helpers) can be stopped at once.
     detached: OS !== 'win',
-    stdio: 'ignore',
+    stdio: ['ignore', log, log],
     env: {
       ...process.env,
       LAYERZ_E2E: '1',
@@ -69,6 +70,8 @@ function startApp(): ChildProcess {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${E2E_CDP_PORT}`,
     },
   });
+  closeSync(log);
+  return app;
 }
 
 async function stopApp(app: ChildProcess) {
@@ -87,23 +90,29 @@ async function stopApp(app: ChildProcess) {
 
 export const test = base.extend<{ page: Page }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from this pattern
-  page: async ({}, use) => {
+  page: async ({}, use, testInfo) => {
     if (await cdpIsUp()) {
       throw new Error(`Port ${E2E_CDP_PORT} is taken: another e2e app instance is still running.`);
     }
     wipeProfile();
-    const app = startApp();
+    const appLog = testInfo.outputPath('app.log');
+    const app = startApp(appLog);
     let browser: Browser | undefined;
+    let attached = false;
     try {
       await waitFor(cdpIsUp, 60_000, 'the app to open its debugging port');
       browser = await chromium.connectOverCDP(CDP_URL);
       const context = browser.contexts()[0];
       const page = context.pages()[0] ?? (await context.waitForEvent('page'));
+      attached = true;
       await use(page);
     } finally {
       await browser?.close();
       await stopApp(app);
       wipeProfile();
+      if (!attached || testInfo.status !== testInfo.expectedStatus) {
+        await testInfo.attach('app.log', { path: appLog });
+      }
     }
   },
 });
