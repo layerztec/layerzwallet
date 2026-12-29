@@ -278,48 +278,56 @@ export default function Home() {
     }, [])
   );
 
-  // Modal gesture handling with bounds using new Gesture API
-  const panGesture = Gesture.Pan()
-    .onStart(() => {
-      // Store the current modal position when gesture starts
-      setSharedValue(gestureStartPosition, modalTranslateY.value);
-    })
-    .onUpdate((event) => {
-      const { translationY } = event;
-      const maxTranslate = MODAL_MAX_HEIGHT - MODAL_MIN_HEIGHT;
+  // Dragging the sheet between expanded and minimized. `activeOffsetY` picks which directions start the drag.
+  const createSheetPan = (activeOffsetY: number | [number, number]) =>
+    Gesture.Pan()
+      .onStart(() => {
+        // Store the current modal position when gesture starts
+        setSharedValue(gestureStartPosition, modalTranslateY.value);
+      })
+      .onUpdate((event) => {
+        const { translationY } = event;
+        const maxTranslate = MODAL_MAX_HEIGHT - MODAL_MIN_HEIGHT;
 
-      // Calculate new position based on gesture start position + translation
-      const newPosition = gestureStartPosition.value + translationY;
+        // Calculate new position based on gesture start position + translation
+        const newPosition = gestureStartPosition.value + translationY;
 
-      // Constrain position between 0 and maxTranslate
-      let constrainedPosition = newPosition;
-      if (newPosition < 0) {
-        constrainedPosition = 0;
-      } else if (newPosition > maxTranslate) {
-        constrainedPosition = maxTranslate;
-      }
+        // Constrain position between 0 and maxTranslate
+        let constrainedPosition = newPosition;
+        if (newPosition < 0) {
+          constrainedPosition = 0;
+        } else if (newPosition > maxTranslate) {
+          constrainedPosition = maxTranslate;
+        }
 
-      setSharedValue(modalTranslateY, constrainedPosition);
-    })
-    .onEnd((event) => {
-      const { translationY, velocityY } = event;
-      const maxTranslate = MODAL_MAX_HEIGHT - MODAL_MIN_HEIGHT;
+        setSharedValue(modalTranslateY, constrainedPosition);
+      })
+      .onEnd((event) => {
+        const { translationY, velocityY } = event;
+        const maxTranslate = MODAL_MAX_HEIGHT - MODAL_MIN_HEIGHT;
 
-      // Determine if we should snap to min or max based on velocity and position
-      const shouldSnapToMin = translationY > 100 || velocityY > 500;
+        // Determine if we should snap to min or max based on velocity and position
+        const shouldSnapToMin = translationY > 100 || velocityY > 500;
 
-      if (shouldSnapToMin) {
-        // Snap to minimized state (translate down so only header is visible)
-        setSharedValue(currentModalPosition, maxTranslate);
-        setSharedValue(modalTranslateY, withTiming(maxTranslate, { duration: 300 }));
-      } else {
-        // Snap to expanded state (translate back to original position)
-        setSharedValue(currentModalPosition, 0);
-        setSharedValue(modalTranslateY, withTiming(0, { duration: 300 }));
-      }
-    })
-    .activeOffsetY([-10, 10])
-    .failOffsetX([-50, 50]);
+        if (shouldSnapToMin) {
+          // Snap to minimized state (translate down so only header is visible)
+          setSharedValue(currentModalPosition, maxTranslate);
+          setSharedValue(modalTranslateY, withTiming(maxTranslate, { duration: 300 }));
+        } else {
+          // Snap to expanded state (translate back to original position)
+          setSharedValue(currentModalPosition, 0);
+          setSharedValue(modalTranslateY, withTiming(0, { duration: 300 }));
+        }
+      })
+      .activeOffsetY(activeOffsetY)
+      .failOffsetX([-50, 50]);
+
+  const panGesture = createSheetPan([-10, 10]);
+
+  // The network selector row sits inside the scroll view. Pulling it down minimizes the sheet, so pull to refresh
+  // starts below it. The scroll view waits for this gesture, which gives up at once on an upward drag.
+  const scrollGesture = useMemo(() => Gesture.Native(), []);
+  const networkRowPanGesture = createSheetPan(10).failOffsetY(-5).blocksExternalGesture(scrollGesture);
 
   return (
     <GestureHandlerRootView style={styles.gestureHandlerRoot}>
@@ -333,24 +341,34 @@ export default function Home() {
       {/* Modal: scroll + BlurTarget FIRST (Expo: BlurView that uses blurTarget must mount after the target). Header overlays on top. */}
       <Animated.View style={[styles.modalContainer, { height: MODAL_MAX_HEIGHT }, modalAnimatedStyle]}>
         <BlurTargetView ref={homeBlurTargetRef} style={styles.blurScrollTarget} collapsable={false}>
-          <RadialGradientScreen network={network} scroll={true} onScroll={handleScroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} {...refreshOptions} />}>
-            <View style={[styles.root, styles.contentWithHeader]}>
+          <RadialGradientScreen
+            network={network}
+            scroll={true}
+            scrollGesture={scrollGesture}
+            onScroll={handleScroll}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} {...refreshOptions} />}
+          >
+            <View style={styles.root}>
               {/* Network Selector */}
-              <View style={styles.networkSelectorContainer}>
-                <Pressable testID="NetworkSwitcherTrigger" onPress={handleNetworkSelect} activeOpacity={0.8}>
-                  <View style={styles.networkSelectorSurface}>
-                    <View style={styles.networkSelector}>
-                      <View testID={`selectedNetwork-${network}`} style={styles.networkIcon}>
-                        {networkIconContent}
+              <GestureDetector gesture={networkRowPanGesture}>
+                <View style={styles.networkSelectorRow} collapsable={false}>
+                  <View style={styles.networkSelectorContainer}>
+                    <Pressable testID="NetworkSwitcherTrigger" onPress={handleNetworkSelect} activeOpacity={0.8}>
+                      <View style={styles.networkSelectorSurface}>
+                        <View style={styles.networkSelector}>
+                          <View testID={`selectedNetwork-${network}`} style={styles.networkIcon}>
+                            {networkIconContent}
+                          </View>
+                          <ThemedText style={styles.networkName}>{capitalizeFirstLetter(network)}</ThemedText>
+                          <Pressable onPress={handleNetworkSelect} onLongPress={() => router.push('/BackdoorNetworkSwitcher')} testID="BackdoorNetworkSwitcher">
+                            <Ionicons name="chevron-down" size={20} color="rgba(255, 255, 255, 0.8)" />
+                          </Pressable>
+                        </View>
                       </View>
-                      <ThemedText style={styles.networkName}>{capitalizeFirstLetter(network)}</ThemedText>
-                      <Pressable onPress={handleNetworkSelect} onLongPress={() => router.push('/BackdoorNetworkSwitcher')} testID="BackdoorNetworkSwitcher">
-                        <Ionicons name="chevron-down" size={20} color="rgba(255, 255, 255, 0.8)" />
-                      </Pressable>
-                    </View>
+                    </Pressable>
                   </View>
-                </Pressable>
-              </View>
+                </View>
+              </GestureDetector>
 
               {/* Testnet Warning */}
               {getIsTestnet(network) && (
@@ -450,13 +468,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 100, // Safe area + extra scroll space
   },
-  contentWithHeader: {
+  // Full-width strip from under the sticky header down to the network selector
+  networkSelectorRow: {
+    marginHorizontal: -18,
+    paddingHorizontal: 18,
     paddingTop: 80,
+    paddingBottom: 16,
   },
   networkSelectorContainer: {
     alignSelf: 'flex-start',
-    marginTop: 0,
-    marginBottom: 16,
   },
   networkSelectorSurface: {
     borderRadius: 16,
