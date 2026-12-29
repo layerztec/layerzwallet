@@ -308,6 +308,16 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1
 
+      # The runner is elevated, and an elevated WebView2 ignores the WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+      # the tests set, so the port (E2E_CDP_PORT) goes in through the machine-wide policy. HKCU is not read.
+      - name: Open the WebView2 debugging port
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'bun.exe' -Value '--remote-debugging-port=9333' -PropertyType String -Force | Out-Null
+
       - name: Install dependencies
         working-directory: desktop
         run: bun install --frozen-lockfile
