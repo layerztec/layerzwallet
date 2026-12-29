@@ -76,6 +76,25 @@ TBD
 - `npm run build`
 - `npm run e2e`
 
+## e2e (desktop)
+
+Playwright drives the real app (Bun process and native window), not a web page: it starts the app and attaches to its webview over the Chrome DevTools Protocol. Tests are in `desktop/src/tests/e2e/`.
+
+From `desktop/`:
+
+- `bun run e2e:build` builds the app with `LAYERZ_E2E=1`: an open debugging port and its own app identifier, `com.layerzwallet.desktop.e2e`, so the profile of a real wallet is never touched.
+- `bun run e2e` runs the tests. Each one starts the app with an empty profile.
+
+| OS      | Webview under test | Same as shipped                                               | Runs in CI                |
+| ------- | ------------------ | ------------------------------------------------------------- | ------------------------- |
+| Linux   | CEF                | yes                                                           | yes (`desktop-e2e`, xvfb) |
+| Windows | WebView2           | yes                                                           | yes (`desktop-e2e`)       |
+| macOS   | CEF                | no: the shipped app uses WKWebView, which cannot be automated | no, local only            |
+
+- Playwright needs Node 20+ on `PATH`: it does not run under Bun.
+- macOS: if `electrobun` exits silently, its downloaded CLI has a broken signature. Fix it with `codesign --force --sign - node_modules/electrobun/bin/electrobun`.
+- Windows: an elevated process ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which is how the tests open the port. Run the tests from a non-elevated shell, or set the machine-wide WebView2 policy the way the `desktop-e2e` job does.
+
 ## e2e (mobile)
 
 We are using Maestro. Test flows are located in `mobile/.maestro/`.
