@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { RgbWallet } from '../../class/wallets/rgb-wallet';
-import { isRgbRequest, planRgbSend } from '../../modules/rgb-send-request';
+import { isRgbRequest, planRgbSend } from '../../modules/rgb-screens';
 import { NETWORK_RGB_TESTNET } from '../../types/networks';
 import { CachedTokenInfo } from '../../types/token-info';
 

@@ -8,7 +8,7 @@ RGB assets on Bitcoin L1 through UTEXO's SDKs (rgb-lib). The asset that matters 
 - `RGB_MAINNET_ENABLED = false`: mainnet is not in the network list. It waits for a production cloud-backup server from UTEXO (see "Before mainnet").
 - RGB testnet is a test network: it shows only with "Show testnets" on.
 - `getReachableRgbNetwork()` / `useReachableRgbNetwork()` answer "can this user reach an RGB network at all". While the answer is no, nothing RGB-only runs or shows: no RGB step at seed import, no RGB entries in Tools and Settings, no WalletConnect client. Opening an RGB wallet creates it and uploads its backup to a UTEXO server, and that must not happen for a user who never saw RGB.
-- Mobile (iOS, Android) and the browser extension have RGB. Desktop does not: it only declares the type of `globalThis.rgbAdapter` so the shared code compiles, and leaves the RGB networks out of its list.
+- Mobile (iOS, Android), the browser extension and the desktop app have RGB. The desktop app has the core of it: balance, assets, receive, send, the backup notice (see "Known limits" for what it lacks).
 - Lightning over RGB is not part of this.
 
 ## Where the code is
@@ -19,14 +19,15 @@ RGB assets on Bitcoin L1 through UTEXO's SDKs (rgb-lib). The asset that matters 
 | Platform boundary                  | `shared/types/rgb-adapter.ts` (`IRgbAdapter`, `IRgbWallet`), set as `globalThis.rgbAdapter`                                                                        |
 | Mobile engine                      | `mobile/src/modules/rgb-adapter.ts` (`@utexo/rgb-sdk-rn`, native rgb-lib)                                                                                          |
 | Extension engine                   | `ext/src/modules/rgb-adapter.ts` (`@utexo/rgb-sdk-web`, WASM rgb-lib)                                                                                              |
+| Desktop engine                     | `desktop/src/mainview/modules/rgb-adapter.ts` (the same web engine, in the app's webview)                                                                          |
 | Pinned USDT, asset labels          | `shared/models/rgb-usdt.ts`                                                                                                                                        |
-| Which asset a request is paid with | `shared/modules/rgb-send-request.ts`                                                                                                                               |
-| Receive request parameters         | `shared/modules/rgb-receive-params.ts`                                                                                                                             |
-| Testnet servers                    | `shared/modules/rgb-testnet-endpoints.ts`                                                                                                                          |
-| Extension's own phrase             | `shared/modules/rgb-extension-phrase.ts`, `shared/modules/bip85.ts`                                                                                                |
-| Backup state for the UI            | `shared/hooks/useRgbBackupStatus.ts`, `RgbBackupBanner.tsx` in both apps                                                                                           |
+| Logic behind the screens           | `shared/modules/rgb-screens.ts` (which asset a request is paid with, receive request parameters, incoming transfers)                                               |
+| Testnet servers, SDK wrapper       | `shared/modules/rgb-engine.ts`                                                                                                                                     |
+| Phrase and backup-file password    | `shared/modules/rgb-keys.ts` (the extension's own phrase, BIP-85)                                                                                                  |
+| Backup state for the UI            | `shared/hooks/useRgbBackupStatus.ts`, `RgbBackupBanner.tsx` in each app                                                                                            |
 | Screens, mobile                    | `mobile/app/receive-rgb-token.tsx`, `send/send-address.tsx`, `send/send-confirm.tsx`, `utxo-manager.tsx`, `issue-asset.tsx`, `onboarding/verifying-rgb-backup.tsx` |
 | Screens, extension                 | `ext/src/pages/Popup/SendRgb.tsx`, `ReceiveRgbToken.tsx`, `OnboardingVerifyingRgbBackup.tsx`                                                                       |
+| Screens, desktop                   | `desktop/src/mainview/pages/SendRgb.tsx`, `ReceiveRgb.tsx`, `components/rgb/RgbBackupBanner.tsx`                                                                   |
 | WalletConnect (mobile only)        | `mobile/src/features/walletconnect/`                                                                                                                               |
 
 ## Engine and SDK versions
@@ -37,6 +38,7 @@ RGB assets on Bitcoin L1 through UTEXO's SDKs (rgb-lib). The asset that matters 
 - Android: rgb-lib comes from Maven Central and exists for `arm64-v8a` and `x86_64` only, so `mobile/app.json` builds those two (`buildArchs`). 32-bit Android devices are not supported by the app any more.
 - A bump of the mobile SDK usually changes the native bridge: the app needs a native rebuild, an over-the-air update is not enough.
 - Extension: the engine runs in the popup only. It keeps its state in two IndexedDB databases, `rgb_lib_wallet` and `@utexo/rgb-sdk-web`. The background script has no engine.
+- Desktop: the same web engine and the same two databases, in the app's webview. The app's pages come over `views://`, where a fetch answers without an HTTP status and the engine's own loader takes that for a failed download, so the adapter fetches the wasm itself and hands the bytes over (`loadWasm`). The testnet servers allow that origin (CORS). On macOS the state survives a restart; the webview does not grant `navigator.storage.persist()`. Linux and Windows have RGB too but were not tried: the wallet lives in the webview's IndexedDB, and whether that survives a restart there is not known (the cloud copy covers a loss up to the last upload).
 - Mobile keeps the engine's files under `Documents/rgb/l1/<network>/<seed fingerprint>`.
 
 ## The queue
@@ -61,21 +63,23 @@ An RGB wallet cannot be recovered from the seed alone: the seed gives the keys, 
 
 **The stop.** Two installs on one seed cannot be merged: each would spend outputs whose assets only the other one knows. When the cloud copy is not the one this install last uploaded or restored, the wallet stops (`RgbUsedElsewhereError`, `isUsedElsewhere()`): every change is refused until the user takes the cloud copy (`restoreFromCloud()`). The aim is not to make two installs work side by side. It is to notice the situation early and stop before assets are lost. An asset transfer whose upload is refused this way keeps its txid and is called not finished: this install does not put it on the network, but the cloud copy may hold it, and then it can go out after a restore. A bitcoin payment has already left by then: the screen says it was sent and that RGB is paused here.
 
-**Backup file.** Tools (mobile) and Settings (extension) export and import an encrypted backup file. Its password is derived from the seed and the network (`shared/modules/rgb-backup-password.ts`), so seed plus file is all that is needed. Importing a file while a cloud copy exists ends in the stop, by design. A file that is refused changes nothing. On mobile the old state is set aside (`<fingerprint>.pre-import`) while the file is restored; if the app dies in between, the next open puts it back (`finishInterruptedImport`). A finished import renames the old state (`.import-done`) before deleting it, so a delete that was cut short is never taken for a state to put back. In the extension the engine restores into a scratch place first, so nothing is put back there: a second restore would make the engine forget which cloud copy the wallet is on.
+**Backup file.** Tools (mobile) and Settings (extension) export and import an encrypted backup file. Its password is derived from the seed and the network (`shared/modules/rgb-keys.ts`), so seed plus file is all that is needed. Importing a file while a cloud copy exists ends in the stop, by design. A file that is refused changes nothing. On mobile the old state is set aside (`<fingerprint>.pre-import`) while the file is restored; if the app dies in between, the next open puts it back (`finishInterruptedImport`). A finished import renames the old state (`.import-done`) before deleting it, so a delete that was cut short is never taken for a state to put back. In the extension the engine restores into a scratch place first, so nothing is put back there: a second restore would make the engine forget which cloud copy the wallet is on.
 
 The two engines store their cloud copies apart and cannot read each other's backups or backup files.
 
 **Engines and their data.** Mobile keeps one open engine per wallet (`walletByKey`); closing an engine takes it out of that cache, so a closed one is never handed out again. The extension gives each network a `dataDir` of its own: the web engine stores a wallet under `<dataDir>/<fingerprint of the keys>`, and the keys are the same on every network. Only the RGB engine's wasm is emitted as a file by the extension's webpack config (inlined, it ran the popup out of memory); every other wasm stays inlined, because Breez loads its own in the background script, where a file name is not a valid URL.
 
-## The extension runs on its own keys
+## The extension and the desktop app run on their own keys
 
 Because the engines cannot see each other, a phone and an extension on one seed would not be stopped by anything. The extension therefore never gives the wallet phrase to its engine. It uses a BIP-85 child phrase:
 
 - 12 English words at `m/83696968'/39'/0'/12'/827166'` (index 827166 is "RGB" in ASCII).
-- `rgbExtensionPhrase()` is applied in one place, `ext/src/modules/rgb-adapter.ts`. Keys, cloud identity, local data and the backup-file password all follow from it.
+- `rgbExtensionPhrase()` is applied in one place per app, `ext/src/modules/rgb-adapter.ts` and `desktop/src/mainview/modules/rgb-adapter.ts`. Keys, cloud identity, local data and the backup-file password all follow from it.
 - To derive it outside the app, use any BIP-85 tool: BIP-39 application, English, 12 words, index 827166. `shared/tests/unit-vi/bip85.test.ts` has the vectors.
 
-The RGB wallet of the extension is a different wallet from the one in the mobile app: other addresses, other balances. Both RGB home screens say so (`RGB_SEPARATE_WALLETS_NOTE`). Assets move between them by a normal send.
+The RGB wallet of the extension is a different wallet from the one in the mobile app: other addresses, other balances. Every RGB home screen says so (`RGB_SEPARATE_WALLETS_NOTE`). Assets move between them by a normal send.
+
+The desktop app runs the same engine on the same child phrase, so the extension and the desktop app are one RGB wallet with one cloud copy. They are two installs of it: the stop keeps it to one of them at a time. Seen on 2026-12-29: the desktop app opened the extension's wallet from the cloud copy, and the extension then showed "RGB is paused in this browser".
 
 ## USDT and look-alikes
 
@@ -107,8 +111,9 @@ A link into the mobile app can open any screen with any parameters. `lazyInitWal
 - Mobile: `wipeAllRgbData()` removes the engine's files. It runs on "Clear All Data" and on "Clear & Import".
 - Both: `clearWalletCache()` forgets the seed held in memory and closes an RGB wallet that is still opening, so a poll that was under way cannot make the cleared wallet again.
 - Extension: "Clear storage" drops the cached wallets of the popup and the background, `chrome.storage.local`, `localStorage` and the engine's IndexedDB data (`wipeAllRgbData()` in `ext/src/modules/rgb-adapter.ts`), then reloads the page.
+- Desktop: "Clear storage" (`resetAppState()`) drops the cached wallets, the app's storage and the engine's IndexedDB data. If RGB was opened in that session it then reloads the page (otherwise it goes to onboarding in place, as before RGB). WebKit does not delete a database the page still holds open, so the reloaded page deletes once more before any wallet opens (`finishWipe` in the desktop adapter). The reload is of the address without its hash: with one, `views://` answers nothing.
 
-The cloud copy is not deleted by either.
+The cloud copy is not deleted by any of them.
 
 ## Tests
 
@@ -133,6 +138,7 @@ The cloud copy is not deleted by either.
 - Amounts go through the SDK as JS numbers. A send above 2^53 base units is refused.
 - The Tether icon is loaded from tether.to.
 - Nothing shows the extension's child phrase to the user.
+- Desktop lacks: the backup file (export and import), the RGB step at seed import (the wallet takes the cloud copy at its first open instead, without the notice), the USDT layer, a history screen, a QR scanner on Send, the buttons on an asset row. Its Send asks for no password before the confirm, like the other desktop sends.
 
 ## Before mainnet
 

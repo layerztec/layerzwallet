@@ -194,7 +194,7 @@ export const AllNetworkInfos: Record<Networks, NetworkInfo> = {
     explorerUrl: 'https://layerz.mempool.space',
     rpcUrl: '',
     knowMoreUrl: 'https://rgb.tech',
-    // Mainnet. Hidden by RGB_MAINNET_ENABLED, not by posing as a testnet.
+    // Mainnet. Hidden by RGB_MAINNET_ENABLED (types/networks.ts), not by posing as a testnet.
     isTestnet: false,
     isEVM: false,
     sortIndex: 25,

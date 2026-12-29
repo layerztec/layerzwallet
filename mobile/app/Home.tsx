@@ -37,7 +37,7 @@ import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 import { useTransactionHistory } from '@shared/hooks/useTransactionHistory';
 import { getIsTestnet, getTickerByNetwork } from '@shared/models/network-getters';
-import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-extension-phrase';
+import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
 import { sleep } from '@shared/modules/sleep';
 import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { CommonTransaction } from '@shared/types/common-transaction';

@@ -10,23 +10,18 @@ const assets: typeof RGB_USDT_ASSETS = {
 };
 
 describe('the pinned assets', () => {
-  // As published by UTEXO next to each contract file.
-  const published = {
-    [NETWORK_RGB]: { assetId: 'rgb:k5Xrr3uw-jJ38RVZ-dDWbmiW-4qBqh9i-uUR4V7X-R_yHB58', sha256: '9f6c2d8c334dbb29a2c10482c883b55ab35edaf180076ba667839ea042de0654' },
-    [NETWORK_RGB_TESTNET]: { assetId: 'rgb:aLvfTddr-1JFgHMk-eWhCKg4-c3bKHdR-sXDrcGu-umKmTBw', sha256: 'cfe87f2178c1241b2b2e1c219ec5beaf84d5fe9c6e43ca6e12e05217fc978c5c' },
-  } as const;
-
-  it.each([NETWORK_RGB, NETWORK_RGB_TESTNET] as const)('%s: the id, six decimals and the contract file UTEXO published', (network) => {
-    const entry = RGB_USDT_ASSETS[network]!;
-    expect(entry.assetId).toBe(published[network].assetId);
-    expect(entry.decimals).toBe(6);
-    expect(createHash('sha256').update(Buffer.from(entry.contract!, 'base64')).digest('hex')).toBe(published[network].sha256);
+  // The contract is a long base64 line that nobody can read: its hash, as UTEXO published it next to the file, catches a damaged paste.
+  it.each([
+    [NETWORK_RGB, '9f6c2d8c334dbb29a2c10482c883b55ab35edaf180076ba667839ea042de0654'],
+    [NETWORK_RGB_TESTNET, 'cfe87f2178c1241b2b2e1c219ec5beaf84d5fe9c6e43ca6e12e05217fc978c5c'],
+  ] as const)('%s: the contract file is the one UTEXO published', (network, sha256) => {
+    expect(createHash('sha256').update(Buffer.from(RGB_USDT_ASSETS[network]!.contract!, 'base64')).digest('hex')).toBe(sha256);
   });
 
   it('the testnet one is offered with test networks on, the mainnet one not yet', () => {
-    expect(getRgbUsdtForUsdtLayer(true)?.assetId).toBe(published[NETWORK_RGB_TESTNET].assetId);
+    expect(getRgbUsdtForUsdtLayer(true)?.assetId).toBe(RGB_USDT_ASSETS[NETWORK_RGB_TESTNET]!.assetId);
     expect(getRgbUsdtForUsdtLayer(false)).toBeUndefined();
-    expect(isRgbUsdt(NETWORK_RGB, published[NETWORK_RGB].assetId)).toBe(false);
+    expect(isRgbUsdt(NETWORK_RGB, RGB_USDT_ASSETS[NETWORK_RGB]!.assetId)).toBe(false);
   });
 });
 

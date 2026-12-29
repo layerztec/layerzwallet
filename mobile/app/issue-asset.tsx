@@ -52,16 +52,14 @@ export default function IssueAssetScreen() {
   const trimmedTicker = ticker.trim();
   const trimmedName = name.trim();
 
-  const validation =
-    !trimmedTicker || trimmedTicker.length > 8
-      ? 'Ticker must be 1-8 characters.'
-      : !trimmedName
-        ? 'Name is required.'
-        : !Number.isInteger(precision) || precision < 0 || precision > 18
-          ? 'Precision must be an integer between 0 and 18.'
-          : !Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(amount)
-            ? 'Amount must be a positive integer (in base units).'
-            : null;
+  const validate = (): string | null => {
+    if (!trimmedTicker || trimmedTicker.length > 8) return 'Ticker must be 1-8 characters.';
+    if (!trimmedName) return 'Name is required.';
+    if (!Number.isInteger(precision) || precision < 0 || precision > 18) return 'Precision must be an integer between 0 and 18.';
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(amount)) return 'Amount must be a positive integer (in base units).';
+    return null;
+  };
+  const validation = validate();
 
   // `makeOutput`: the "Create UTXO" button. The wallet tries the issue first and makes an output only if there is still
   // none for it: the button can outlive its reason (the wallet tops up its outputs by itself after a start).

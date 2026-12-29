@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { rgbBackupPassword } from '@shared/modules/rgb-backup-password';
+import { rgbBackupPassword } from '@shared/modules/rgb-keys';
 import type { IRgbWallet } from '@shared/types/rgb-adapter';
 
 const sdk = vi.hoisted(() => ({

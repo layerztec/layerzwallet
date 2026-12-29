@@ -2,6 +2,7 @@ import React, { forwardRef, memo, useCallback, useContext, useImperativeHandle, 
 
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
 import { CachedTokenInfo } from '@shared/types/token-info';
 
@@ -24,6 +25,7 @@ export const TokensView = memo(
     const { network } = useContext(NetworkContext);
     const { accountNumber } = useContext(AccountNumberContext);
     const { tokenList, error, mutate } = useTokenDiscovery(network, accountNumber, BackgroundCaller, LayerzStorage);
+    const { openError: rgbWalletClosed } = useRgbBackupStatus(network, accountNumber, BackgroundCaller);
     const [hasVisibleTokens, setHasVisibleTokens] = useState(false);
     const prevContextRef = useRef({ network, accountNumber });
 
@@ -49,7 +51,8 @@ export const TokensView = memo(
       },
     }));
 
-    if (tokenList.length === 0) {
+    // An RGB wallet that did not open: the notice on Home says why, and there is nothing to list.
+    if (tokenList.length === 0 || rgbWalletClosed) {
       return null;
     }
 

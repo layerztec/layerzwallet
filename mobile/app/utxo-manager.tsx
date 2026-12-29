@@ -12,7 +12,7 @@ import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { RgbWallet, type RgbUnspent } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
-import { rgbAllocationText } from '@shared/modules/rgb-allocation-text';
+import { rgbAllocationText } from '@shared/modules/rgb-screens';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
 const DEFAULT_NUM = '5';

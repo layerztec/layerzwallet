@@ -20,6 +20,7 @@ import {
   NETWORK_USDT,
 } from '@shared/types/networks';
 import { getIsEVM } from '@shared/models/network-getters';
+import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
 import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { getNetworkPrimaryColor } from '@shared/constants/Colors';
 
@@ -33,6 +34,7 @@ import { TokensView } from '../components/home/TokensView';
 import { McpAgentActivateModal } from '../components/mcp/McpAgentActivateModal';
 import { McpAgentDashboard } from '../components/mcp/McpAgentDashboard';
 import { McpTunnelStatusRow } from '../components/mcp/McpTunnelStatusRow';
+import RgbBackupBanner from '../components/rgb/RgbBackupBanner';
 import { RadialGradientScreen } from '../components/home/RadialGradientScreen';
 import { getNetworkImageUrl } from '../utils/network-assets';
 import './Home.css';
@@ -41,8 +43,8 @@ const Home: React.FC = () => {
   const navigate = useNavigate();
   const { network, setNetwork } = useContext(NetworkContext);
   const { accountNumber, setAccountNumber } = useContext(AccountNumberContext);
-  // Lightning, USDT and RGB are not supported on desktop, so hide them from the network selector.
-  const availableNetworks = useAvailableNetworks().filter((n) => n !== NETWORK_LIGHTNING && n !== NETWORK_USDT && !isRgbNetwork(n));
+  // Lightning and USDT are not supported on desktop, so hide them from the network selector.
+  const availableNetworks = useAvailableNetworks().filter((n) => n !== NETWORK_LIGHTNING && n !== NETWORK_USDT);
   const networkIconUrl = getNetworkImageUrl(network);
   const accountItem = getAccountItem(accountNumber);
   const accountLabel = accountItem.name.length > 10 ? `${accountItem.name.substring(0, 10)}…` : accountItem.name;
@@ -50,12 +52,13 @@ const Home: React.FC = () => {
   const networkAccentColor = getNetworkPrimaryColor(network);
 
   // Send is implemented for single-address (account-based) wallets via SendAccountBased, EVM wallets via SendEvm,
-  // Bitcoin via SendBtc, and Liquid via SendLiquid.
+  // Bitcoin via SendBtc, Liquid via SendLiquid, and RGB via SendRgb.
   const isAccountBasedNetwork = network === NETWORK_ARK || network === NETWORK_ARK_MUTINYNET || network === NETWORK_SPARK || network === NETWORK_STACKS;
   const isEvmNetwork = getIsEVM(network);
   const isBitcoinNetwork = network === NETWORK_BITCOIN;
   const isLiquidNetwork = network === NETWORK_LIQUID || network === NETWORK_LIQUID_TESTNET;
-  const isSendSupported = isAccountBasedNetwork || isEvmNetwork || isBitcoinNetwork || isLiquidNetwork;
+  const isRgb = isRgbNetwork(network);
+  const isSendSupported = isAccountBasedNetwork || isEvmNetwork || isBitcoinNetwork || isLiquidNetwork || isRgb;
 
   const [showActivateModal, setShowActivateModal] = useState(false);
   const activateDismissedRef = useRef(false);
@@ -87,11 +90,13 @@ const Home: React.FC = () => {
   };
 
   const handleReceive = () => {
-    navigate('/receive');
+    navigate(isRgb ? '/receive-rgb' : '/receive');
   };
 
   const handleSend = () => {
-    if (isBitcoinNetwork) {
+    if (isRgb) {
+      navigate('/send-rgb');
+    } else if (isBitcoinNetwork) {
       navigate('/send-btc');
     } else if (isEvmNetwork) {
       navigate('/send-evm');
@@ -159,6 +164,15 @@ const Home: React.FC = () => {
         />
 
         <HomeBalance />
+
+        {isRgb ? (
+          <>
+            <RgbBackupBanner />
+            <p className="home-rgb-note" data-testid="RgbSeparateWalletsNote">
+              {RGB_SEPARATE_WALLETS_NOTE}
+            </p>
+          </>
+        ) : null}
 
         {accountNumber === MCP_BALANCE_ACCOUNT_NUMBER ? <McpTunnelStatusRow /> : null}
         {accountNumber === MCP_BALANCE_ACCOUNT_NUMBER ? <McpAgentDashboard /> : null}

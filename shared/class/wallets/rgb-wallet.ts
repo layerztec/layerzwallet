@@ -4,7 +4,7 @@ import * as bitcoin from 'bitcoinjs-lib';
 
 import { AllNetworkInfos } from '../../models/all-network-infos';
 import { getRgbUsdtAsset, rgbAssetLabels } from '../../models/rgb-usdt';
-import { canonicalRgbRequest, isRgbRequest } from '../../modules/rgb-send-request';
+import { canonicalRgbRequest, isRgbRequest } from '../../modules/rgb-screens';
 import { CommonTokenTransfer, CommonTransaction } from '../../types/common-transaction';
 import { Networks, NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import { CachedTokenInfo } from '../../types/token-info';
@@ -309,6 +309,8 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     const params = { mnemonic: this.secret, network: this._sdkNetwork };
     const firstOpenHere = !(await this.hasInitializedBefore());
     let createdFresh = false;
+    // Closed while it was still starting (the app's data was cleared): the engine must not open for it any more.
+    this.assertNotClosed();
     try {
       this._sdkWallet = await this.adapter.restoreFromVss(params);
     } catch (e) {

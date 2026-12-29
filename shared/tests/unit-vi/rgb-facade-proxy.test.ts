@@ -1,7 +1,7 @@
 import { UTEXOWallet } from '@utexo/rgb-sdk';
 import { describe, expect, it } from 'vitest';
 
-import { proxyRgbFacade } from '../../modules/rgb-facade-proxy';
+import { proxyRgbFacade } from '../../modules/rgb-engine';
 
 // A minimal engine the real facade accepts: every shared method plus two
 // optional extensions. Each method reports whether `this` was the engine.

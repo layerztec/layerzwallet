@@ -2,7 +2,7 @@ import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 
 import { RGB_USDT_ASSETS } from '@shared/models/rgb-usdt';
-import { RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-testnet-endpoints';
+import { RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
 import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
 import { expect, test } from './fixtures';

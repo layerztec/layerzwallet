@@ -216,7 +216,7 @@ export default defineConfig(({ mode }) => {
     },
     optimizeDeps: {
       // Pre-bundling breaks `new URL('*.wasm', import.meta.url)` in the web entry.
-      exclude: ['@breeztech/breez-sdk-liquid'],
+      exclude: ['@breeztech/breez-sdk-liquid', '@utexo/rgb-sdk-web', '@utexo/rgb-lib-wasm'],
       include: [
         'buffer',
         'process',

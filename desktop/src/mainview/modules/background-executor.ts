@@ -3,6 +3,7 @@ import assert from 'assert';
 import * as BlueElectrum from '@shared/blue_modules/BlueElectrum';
 import { EvmWallet } from '@shared/class/evm-wallet';
 import { BreezWallet } from '@shared/class/wallets/breez-wallet';
+import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { WatchOnlyWallet } from '@shared/class/wallets/watch-only-wallet';
 import { getDeviceID } from '@shared/modules/device-id';
@@ -19,7 +20,7 @@ import {
 } from '@shared/modules/wallet-utils';
 import { IBackgroundCaller, OpenPopupRequest } from '@shared/types/IBackgroundCaller';
 import { ENCRYPTED_PREFIX, STORAGE_KEY_ACCEPTED_TOS, STORAGE_KEY_EVM_XPUB, STORAGE_KEY_MNEMONIC, STORAGE_KEY_SEED_VERIFIED } from '@shared/types/IStorage';
-import { Networks, NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_BITCOIN, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
+import { isRgbNetwork, Networks, NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_BITCOIN, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
 import { LayerzStorage } from '../class/layerz-storage';
 import { Csprng } from '../class/rng';
 import { SecureStorage } from '../class/secure-storage';
@@ -95,6 +96,10 @@ export const BackgroundExecutor: IBackgroundCaller = {
       assert(wallet instanceof BreezWallet);
       const address = await wallet.getAddressLiquid();
       return address;
+    } else if (isRgbNetwork(network)) {
+      const rw = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
+      assert(rw instanceof RgbWallet);
+      return await rw.getOffchainReceiveAddress();
     } else {
       const xpub = await LayerzStorage.getItem(STORAGE_KEY_EVM_XPUB);
       return EvmWallet.xpubToAddress(xpub, accountNumber);
@@ -249,6 +254,10 @@ export const BackgroundExecutor: IBackgroundCaller = {
       const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
       assert(wallet instanceof BreezWallet);
       return await wallet.getCommonTransactions();
+    } else if (isRgbNetwork(network)) {
+      const rw = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
+      assert(rw instanceof RgbWallet);
+      return await rw.getCommonTransactions();
     }
     return [];
   },

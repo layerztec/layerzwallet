@@ -311,6 +311,20 @@ describe('RgbWallet', () => {
       expect(closed).toHaveBeenCalledTimes(enginesClosed);
       expect(storage._data).toEqual({});
     });
+
+    it('before the engine was asked: it is not asked any more', async () => {
+      const restoreFromVss = vi.fn();
+      (globalThis as any).rgbAdapter = { restoreFromVss };
+      const w = newWallet();
+      const storage = makeMemoryStorage();
+      const getItem = storage.getItem.bind(storage);
+      storage.getItem = async (key) => {
+        w.dispose();
+        return getItem(key);
+      };
+      await expect(w.init(storage)).rejects.toThrow('The RGB wallet was closed.');
+      expect(restoreFromVss).not.toHaveBeenCalled();
+    });
   });
 
   describe('balance + send', () => {

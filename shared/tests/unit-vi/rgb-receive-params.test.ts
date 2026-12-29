@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildRgbReceiveParams, rgbReceiveParamsFromForm } from '../../modules/rgb-receive-params';
+import { buildRgbReceiveParams, rgbReceiveParamsFromForm } from '../../modules/rgb-screens';
 import { getAvailableNetworks, NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import { RgbWallet } from '../../class/wallets/rgb-wallet';
 import { getIsTestnet } from '../../models/network-getters';

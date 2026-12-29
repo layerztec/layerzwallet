@@ -255,6 +255,21 @@
   box-sizing: border-box;
 }
 
+.home-rgb-note {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.6);
+  text-align: left;
+}
+
+/* A page longer than the window (a request with its form): the part under the header scrolls. */
+.home-subpage-shell--scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .home-subpage-shell .home-pill {
   margin-bottom: 16px;
 }

@@ -8,6 +8,8 @@ import {
   NETWORK_LIGHTNING,
   NETWORK_LIQUID,
   NETWORK_LIQUID_TESTNET,
+  NETWORK_RGB,
+  NETWORK_RGB_TESTNET,
   NETWORK_ROOTSTOCK,
   NETWORK_SPARK,
   NETWORK_STACKS,
@@ -25,6 +27,7 @@ import rootstockIcon from '../../../../mobile/assets/images/ui/network/rootstock
 import sparkIcon from '../../../../mobile/assets/images/ui/network/spark.png';
 import stacksIcon from '../../../../mobile/assets/images/ui/network/stacks.png';
 import tetherIcon from '../../../../mobile/assets/images/ui/network/tether.png';
+import utexoIcon from '../../../../mobile/assets/images/ui/network/utexo.png';
 
 const networkImages: Partial<Record<Networks, string>> = {
   [NETWORK_BITCOIN]: bitcoinIcon,
@@ -40,6 +43,9 @@ const networkImages: Partial<Record<Networks, string>> = {
   [NETWORK_CITREA_TESTNET]: citreaIcon,
   [NETWORK_USDT]: tetherIcon,
   [NETWORK_STACKS]: stacksIcon,
+  // The mark of UTEXO, whose SDK and USDT the RGB layer is built on.
+  [NETWORK_RGB]: utexoIcon,
+  [NETWORK_RGB_TESTNET]: utexoIcon,
 };
 
 export function getNetworkImageUrl(network: Networks): string | null {

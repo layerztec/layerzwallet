@@ -36,7 +36,9 @@ export const TokenRow = memo(({ token, onPress, selected, onVisible }: TokenRowP
     decimalPlaces = 2;
   }
   const formattedBalance = formatBalance(effectiveBalance, token.decimals, Math.min(decimalPlaces, 8));
-  const hasBalance = +formattedBalance > 0;
+  // Accepted but not confirmed yet (RGB): shown apart from what can be spent.
+  const pendingBalance = token.pendingBalance && token.pendingBalance !== '0' ? formatBalance(token.pendingBalance, token.decimals, token.decimals) : undefined;
+  const hasBalance = +formattedBalance > 0 || !!pendingBalance;
 
   useEffect(() => {
     onVisible?.(hasBalance);
@@ -68,7 +70,9 @@ export const TokenRow = memo(({ token, onPress, selected, onVisible }: TokenRowP
           <span className="home-token-balance">{formattedBalance}</span>
           <span className="home-token-symbol">{token?.symbol}</span>
         </span>
-        <span className="home-token-price">{fiatLabel}</span>
+        <span className="home-token-price" data-testid={pendingBalance ? `token-pending-${token.id}` : undefined}>
+          {pendingBalance ? `+${pendingBalance} pending` : fiatLabel}
+        </span>
       </div>
     </RowTag>
   );
