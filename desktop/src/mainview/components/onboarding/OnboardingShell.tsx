@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import React from 'react';
 import './Onboarding.css';
 
@@ -44,7 +45,7 @@ export const OnboardingPrimaryButton: React.FC<{
   <button type={type} className="onboarding-btn onboarding-btn--primary" onClick={onClick} disabled={disabled}>
     {showArrow ? (
       <span className="onboarding-btn__icon-circle" aria-hidden>
-        <span className="onboarding-btn__icon-arrow">→</span>
+        <ArrowRight size={13} strokeWidth={2.5} />
       </span>
     ) : null}
     {children}
