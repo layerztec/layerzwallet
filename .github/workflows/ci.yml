@@ -287,9 +287,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-26.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      # Seeds are drawn in transparent ink and no trace or report is kept, so a test may type a seed with funds.
+      LAYERZ_E2E_HIDE_SECRETS: 1
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -336,11 +339,12 @@ jobs:
         working-directory: desktop
         run: bun run e2e
 
-      - name: Upload Playwright report
+      # Only these: error-context.md in the same folders holds the page as text, seeds included.
+      - name: Upload screenshots and app logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: desktop-e2e-${{ runner.os }}
           path: |
-            desktop/playwright-report
-            desktop/test-results
+            desktop/test-results/**/*.png
+            desktop/test-results/**/app.log
