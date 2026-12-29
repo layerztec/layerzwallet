@@ -5,7 +5,7 @@
  * Mirror of mobile's AutoClaimMonitor, adapted to the desktop (Electrobun/CEF) renderer:
  * foreground detection uses the DOM `visibilitychange` event instead of RN `AppState`.
  *
- * Startup is deferred: waits 5s after READY + requestIdleCallback to avoid impacting
+ * Startup is deferred: waits 5s after READY, then for an idle moment, to avoid impacting
  * initial load. Auto-claims are triggered on app start (deferred), on window foreground,
  * and every 60s via the shared periodic monitor.
  *
@@ -24,6 +24,16 @@ import { BackgroundCaller } from '../modules/background-caller';
 
 const STARTUP_DELAY_MS = 5_000;
 
+/** Runs `callback` when the page is idle and returns its cancel. WKWebView (macOS) has no requestIdleCallback: a timer stands in. */
+function whenIdle(callback: () => void): () => void {
+  if (typeof requestIdleCallback === 'function') {
+    const handle = requestIdleCallback(callback);
+    return () => cancelIdleCallback(handle);
+  }
+  const handle = setTimeout(callback, 0);
+  return () => clearTimeout(handle);
+}
+
 export default function AutoClaimMonitor(): null {
   const { step } = useContext(InitializationContext);
   const started = useRef(false);
@@ -33,10 +43,10 @@ export default function AutoClaimMonitor(): null {
   useEffect(() => {
     if (step !== EStep.READY) return;
 
-    const idleHandle: { current: ReturnType<typeof requestIdleCallback> | null } = { current: null };
+    const cancelIdle: { current: (() => void) | null } = { current: null };
 
     const timeout = setTimeout(() => {
-      idleHandle.current = requestIdleCallback(() => {
+      cancelIdle.current = whenIdle(() => {
         if (started.current) return;
         started.current = true;
 
@@ -68,7 +78,7 @@ export default function AutoClaimMonitor(): null {
 
     return () => {
       clearTimeout(timeout);
-      if (idleHandle.current) cancelIdleCallback(idleHandle.current);
+      cancelIdle.current?.();
       stopAutoClaimMonitor();
       started.current = false;
     };
