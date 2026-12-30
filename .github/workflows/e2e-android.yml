@@ -2,6 +2,15 @@ name: Tests e2e Android
 
 on:
   pull_request:
+  # A run on master only builds: it saves the caches (Gradle is 2.3 GB) that pull requests restore. A cache saved
+  # by a pull request is visible to that pull request alone, so every pull request used to save a copy of its own.
+  push:
+    branches: [master]
+    paths:
+      - 'mobile/package-lock.json'
+      - 'mobile/app.json'
+      - 'mobile/scripts/ensure-breez-artifacts.js'
+      - '.github/workflows/e2e-android.yml'
   workflow_dispatch:
 
 permissions:
@@ -96,6 +105,7 @@ jobs:
           if-no-files-found: error
 
   test:
+    if: github.event_name != 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -173,7 +183,7 @@ jobs:
   appetize:
     # Off by default. To turn it on, add the APPETIZE_API_KEY and EXPO_EAS_BUILD_UPLOADED_ENDPOINT secrets
     # and set the repository variable E2E_APPETIZE_UPLOAD to `true`.
-    if: vars.E2E_APPETIZE_UPLOAD == 'true'
+    if: vars.E2E_APPETIZE_UPLOAD == 'true' && github.event_name != 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
