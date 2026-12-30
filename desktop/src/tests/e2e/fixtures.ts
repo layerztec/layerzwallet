@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { test as base, chromium, expect, type Page } from '@playwright/test';
@@ -22,12 +22,12 @@ const LAUNCHER = {
 const CDP_URL = `http://127.0.0.1:${E2E_CDP_PORT}`;
 const VIEW_URL = 'views://mainview/';
 
-/** Every place the app keeps state: wallet storage (userData) and the webview profile. */
+/** Every place the app keeps state: wallet storage (userData), the webview profile and its caches. */
 function profileDirs(): string[] {
   const home = homedir();
   const appData = {
-    macos: [path.join(home, 'Library/Application Support')],
-    linux: [process.env.XDG_DATA_HOME || path.join(home, '.local/share'), path.join(home, '.cache')],
+    macos: [path.join(home, 'Library/Application Support'), path.join(home, 'Library/Caches')],
+    linux: [process.env.XDG_DATA_HOME || path.join(home, '.local/share'), process.env.XDG_CACHE_HOME || path.join(home, '.cache')],
     win: [process.env.LOCALAPPDATA || path.join(home, 'AppData/Local')],
   }[OS];
   return appData.map((dir) => path.join(dir, E2E_IDENTIFIER));
@@ -57,18 +57,38 @@ async function viewIsLoaded(): Promise<boolean> {
   }
 }
 
-async function waitFor(condition: () => Promise<boolean>, timeoutMs: number, what: string) {
+/** Polls until the condition holds. False when it did not within the time given. */
+async function settles(condition: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (!(await condition())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    if (Date.now() > deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return true;
+}
+
+async function waitFor(condition: () => Promise<boolean>, timeoutMs: number, what: string) {
+  if (!(await settles(condition, timeoutMs))) throw new Error(`Timed out waiting for ${what}`);
+}
+
+/**
+ * A plain dev build (`bun run start`, `bun run dev`) lands in the same folder, with the identifier of the
+ * real app. Starting that one would run the tests in a developer's own profile.
+ */
+function assertE2EBuild() {
+  if (!existsSync(LAUNCHER)) {
+    throw new Error(`No e2e build at ${LAUNCHER}. Run "bun run e2e:build" first.`);
+  }
+  // Where the app itself reads its identifier from, on every OS.
+  const versionFile = path.join(path.dirname(LAUNCHER), '../Resources/version.json');
+  const { identifier } = JSON.parse(readFileSync(versionFile, 'utf8'));
+  if (identifier !== E2E_IDENTIFIER) {
+    throw new Error(`The build at ${BUILD_DIR} is "${identifier}", not an e2e build. Run "bun run e2e:build" first.`);
   }
 }
 
 function startApp(logPath: string): ChildProcess {
-  if (!existsSync(LAUNCHER)) {
-    throw new Error(`No e2e build at ${LAUNCHER}. Run "bun run e2e:build" first.`);
-  }
+  assertE2EBuild();
   const log = openSync(logPath, 'w');
   const app = spawn(LAUNCHER, [], {
     // Own process group, so the whole tree (launcher, Bun, webview helpers) can be stopped at once.
@@ -85,18 +105,37 @@ function startApp(logPath: string): ChildProcess {
   return app;
 }
 
+/** Whether any process the app started is still there. On Windows only the launcher can be asked. */
+function appIsRunning(app: ChildProcess): boolean {
+  if (OS === 'win') return app.exitCode === null && app.signalCode === null;
+  try {
+    process.kill(-app.pid!, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function signalApp(app: ChildProcess, signal: NodeJS.Signals) {
+  try {
+    process.kill(-app.pid!, signal);
+  } catch {
+    // already gone
+  }
+}
+
+/** Returns only once the processes are gone and the port is free: the next test wipes the profile and starts the app again. */
 async function stopApp(app: ChildProcess) {
   if (app.pid === undefined) return;
+  const stopped = async () => !appIsRunning(app) && !(await cdpIsUp());
   if (OS === 'win') {
     spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F']);
   } else {
-    try {
-      process.kill(-app.pid, 'SIGTERM');
-    } catch {
-      // already gone
-    }
+    signalApp(app, 'SIGTERM');
+    // The app quits by itself within a few seconds. One that hangs is killed.
+    if (!(await settles(stopped, 10_000))) signalApp(app, 'SIGKILL');
   }
-  await waitFor(async () => !(await cdpIsUp()), 20_000, 'the app to stop');
+  await waitFor(stopped, 20_000, 'the app to stop');
 }
 
 export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
@@ -112,14 +151,19 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
     let loaded = false;
     try {
       // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
-      await waitFor(viewIsLoaded, 60_000, 'the app to load its view');
+      await waitFor(async () => !appIsRunning(app) || (await viewIsLoaded()), 60_000, 'the app to load its view');
+      if (!appIsRunning(app)) throw new Error('The app exited before it loaded its view: see app.log.');
       loaded = true;
       await use({ cdpUrl: CDP_URL });
     } finally {
-      await stopApp(app);
-      wipeProfile();
-      if (!loaded || testInfo.status !== testInfo.expectedStatus) {
-        await testInfo.attach('app.log', { path: appLog });
+      try {
+        await stopApp(app);
+      } finally {
+        // Whatever happened to the stop: the profile may hold a seed.
+        wipeProfile();
+        if (!loaded || testInfo.status !== testInfo.expectedStatus) {
+          await testInfo.attach('app.log', { path: appLog });
+        }
       }
     }
   },
