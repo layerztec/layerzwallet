@@ -55,16 +55,15 @@ jobs:
   # lands in desktop/artifacts/ (flat, {channel}-{os}-{arch}- prefixed). The mac config enables
   # codesign/notarize only when the ELECTROBUN_* Apple credentials are present in the env.
   # Electrobun builds for the host arch only, so each macOS arch needs its own runner.
-  # Both pin macOS 15 (avoids macos-latest drift): macos-15 = arm64, macos-15-intel = x64
-  # (the last Intel image GitHub offers, supported until ~Aug 2027).
+  # Both pin macOS 26 (avoids macos-latest drift): macos-26 = arm64, macos-26-intel = x64.
   desktop-build-macos:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             arch: arm64
-          - runner: macos-15-intel # Intel
+          - runner: macos-26-intel # Intel
             arch: x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
