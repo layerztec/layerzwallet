@@ -7,10 +7,10 @@ on:
       - master
 
 # A new push to a pull request stops the runs of its earlier commits: they hold macOS runners, which are scarce.
-# Runs on master are never stopped, so every commit there keeps its result.
+# A run on master is in a group of its own, so it is neither stopped nor made to wait for another.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   ext-build:
