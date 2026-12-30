@@ -12,110 +12,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # One job on purpose: GitHub often has no macOS runner to give, and a second job is a second chance to lose one.
+  test:
     # Fork PRs get no secrets, so neither the build keys nor the test wallet are available.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # Xcode 26 is required: app.json uses an Icon Composer icon (assets/appicon.icon)
     runs-on: macos-26
-    timeout-minutes: 120
-    env:
-      EXPO_PUBLIC_BREEZ_API_KEY: ${{ secrets.EXPO_PUBLIC_BREEZ_API_KEY }}
-      EXPO_PUBLIC_GARDEN_APP_ID: ${{ secrets.EXPO_PUBLIC_GARDEN_APP_ID }}
-      EXPO_PUBLIC_APTABASE_KEY: ${{ secrets.EXPO_PUBLIC_APTABASE_KEY }}
-      EXPO_PUBLIC_BUGSNAG_API_KEY: ${{ secrets.EXPO_PUBLIC_BUGSNAG_API_KEY }}
-      # mobile postinstall writes this into git_commit_hash.json (shown in Settings)
-      EAS_BUILD_GIT_COMMIT_HASH: ${{ github.event.pull_request.head.sha || github.sha }}
-      # on macOS the postinstall would also fetch the android zip, which this job never uses
-      BREEZ_ARTIFACTS: ios-artifacts.zip
-    steps:
-      - name: Checkout project
-        uses: actions/checkout@v4
-
-      - name: Specify node version
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-          cache-dependency-path: mobile/package-lock.json
-
-      - name: Use npm 11 (lockfile tooling matches developers / EAS)
-        run: npm install -g npm@11.6.2
-
-      - name: Cache breez native artifacts
-        uses: actions/cache@v4
-        with:
-          path: mobile/.cache/breez-artifacts
-          key: ${{ runner.os }}-breez-${{ hashFiles('mobile/scripts/ensure-breez-artifacts.js') }}
-
-      - name: Install node_modules
-        working-directory: mobile
-        run: npm ci || npm ci
-
-      - name: Generate ios project
-        working-directory: mobile
-        run: npx expo prebuild --platform ios --no-install
-
-      - name: Cache CocoaPods
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Caches/CocoaPods
-            ~/.cocoapods/repos
-          key: ${{ runner.os }}-pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json') }}
-          restore-keys: |
-            ${{ runner.os }}-pods-
-
-      - name: Install CocoaPods dependencies
-        working-directory: mobile/ios
-        run: pod install || pod install
-
-      - name: Build iOS simulator app
-        working-directory: mobile/ios
-        env:
-          RCT_NO_LAUNCH_PACKAGER: '1'
-        run: |
-          set -eo pipefail
-          WORKSPACE=$(find . -maxdepth 1 -name '*.xcworkspace' | head -1)
-          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
-          echo "workspace: $WORKSPACE, scheme: $SCHEME"
-          build() {
-            xcodebuild \
-              -workspace "$WORKSPACE" \
-              -scheme "$SCHEME" \
-              -configuration Release \
-              -sdk iphonesimulator \
-              -destination 'generic/platform=iOS Simulator' \
-              -derivedDataPath build \
-              build | xcbeautify --renderer github-actions
-          }
-          build || build
-
-      - name: Package simulator app
-        working-directory: mobile/ios
-        run: |
-          set -euo pipefail
-          APP_DIR=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
-          if [ -z "$APP_DIR" ]; then
-            echo "Simulator app not found"
-            find build -maxdepth 5 -name '*.app' || true
-            exit 1
-          fi
-          echo "packaging $APP_DIR"
-          tar -czf "$GITHUB_WORKSPACE/layerz-ios-app.tar.gz" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
-
-      - name: Upload simulator app
-        uses: actions/upload-artifact@v4
-        with:
-          name: layerz-ios-app
-          path: layerz-ios-app.tar.gz
-          retention-days: 3
-          compression-level: 0
-          if-no-files-found: error
-
-  test:
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 240
+    outputs:
+      app: ${{ steps.reuse.outcome == 'success' || steps.upload.outcome == 'success' }}
     env:
       MAESTRO_VERSION: 2.6.0
       MAESTRO_CLI_NO_ANALYTICS: 1
@@ -124,6 +29,41 @@ jobs:
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
+
+      # "Re-run failed jobs" keeps the artifacts of the earlier attempts, so a re-run after a failed flow skips the build.
+      # "Re-run all jobs" deletes them: the download fails and the app is built again.
+      - name: Reuse the simulator app of an earlier attempt
+        id: reuse
+        if: github.run_attempt > 1
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: layerz-ios-app
+
+      - name: Build simulator app
+        if: steps.reuse.outcome != 'success'
+        uses: ./.github/actions/build-ios-simulator-app
+        env:
+          EXPO_PUBLIC_BREEZ_API_KEY: ${{ secrets.EXPO_PUBLIC_BREEZ_API_KEY }}
+          EXPO_PUBLIC_GARDEN_APP_ID: ${{ secrets.EXPO_PUBLIC_GARDEN_APP_ID }}
+          EXPO_PUBLIC_APTABASE_KEY: ${{ secrets.EXPO_PUBLIC_APTABASE_KEY }}
+          EXPO_PUBLIC_BUGSNAG_API_KEY: ${{ secrets.EXPO_PUBLIC_BUGSNAG_API_KEY }}
+          # mobile postinstall writes this into git_commit_hash.json (shown in Settings)
+          EAS_BUILD_GIT_COMMIT_HASH: ${{ github.event.pull_request.head.sha || github.sha }}
+          # on macOS the postinstall would also fetch the android zip, which this job never uses
+          BREEZ_ARTIFACTS: ios-artifacts.zip
+
+      - name: Upload simulator app
+        id: upload
+        if: steps.reuse.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: layerz-ios-app
+          path: layerz-ios-app.tar.gz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
 
       - name: Specify Java version
         uses: actions/setup-java@v4
@@ -135,11 +75,6 @@ jobs:
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
-
-      - name: Download simulator app
-        uses: actions/download-artifact@v4
-        with:
-          name: layerz-ios-app
 
       - name: Boot simulator and install the app
         run: |
@@ -175,14 +110,15 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-ios-artifacts
+          name: e2e-ios-artifacts-attempt-${{ github.run_attempt }}
           path: mobile/e2e-artifacts
 
   appetize:
     # Off by default. To turn it on, add the APPETIZE_API_KEY and EXPO_EAS_BUILD_UPLOADED_ENDPOINT secrets
     # and set the repository variable E2E_APPETIZE_UPLOAD to `true`.
-    if: vars.E2E_APPETIZE_UPLOAD == 'true'
-    needs: build
+    # Runs after the flows, whatever their result, as long as the app exists.
+    if: ${{ !cancelled() && needs.test.outputs.app == 'true' && vars.E2E_APPETIZE_UPLOAD == 'true' }}
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
