@@ -89,7 +89,7 @@ From `desktop/`:
 | ------- | ------------------ | ------------------------------------------------------------- | ------------------------- |
 | Linux   | CEF                | yes                                                           | yes (`desktop-e2e`, xvfb) |
 | Windows | WebView2           | yes                                                           | yes (`desktop-e2e`)       |
-| macOS   | CEF                | no: the shipped app uses WKWebView, which cannot be automated | no, local only            |
+| macOS   | CEF                | no: the shipped app uses WKWebView, which cannot be automated | yes (`desktop-e2e`)       |
 
 Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. The app then draws every seed in transparent ink (the typed one and the generated one), so screenshots never show it, and Playwright keeps no trace and no HTML report, which would quote every typed value. Two rules are left to the test author:
 

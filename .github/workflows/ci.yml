@@ -282,12 +282,12 @@ jobs:
         run: cd desktop && bun run lint
 
   # Playwright drives the real desktop app over CDP (desktop/src/tests/e2e/fixtures.ts).
-  # No macOS job: its runners are scarce, and there the test build swaps WKWebView for CEF anyway.
+  # On macOS the test build renders with CEF: the WKWebView of the shipped app has no remote automation.
   desktop-e2e:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, windows-2025]
+        os: [ubuntu-26.04, windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
