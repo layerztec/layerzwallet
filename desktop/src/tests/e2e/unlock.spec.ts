@@ -1,8 +1,10 @@
 import { test, expect } from './fixtures';
-import { importWallet, receiveAddress, TEST_PASSWORD } from './helpers';
+import { importWallet, receiveAddress, selectNetwork, TEST_PASSWORD } from './helpers';
 
 test('a wallet survives a restart and opens with its password', async ({ page, relaunch }) => {
   await importWallet(page);
+  // Rootstock: an account has one address. A Bitcoin wallet moves on to the next one as payments come in.
+  await selectNetwork(page, 'rootstock');
   const address = await receiveAddress(page);
 
   const reopened = await relaunch();
@@ -21,5 +23,6 @@ test('a wallet survives a restart and opens with its password', async ({ page, r
   await expect(reopened.getByTestId('ReceiveButton')).toBeVisible();
 
   // The same wallet, read back from the disk and decrypted: not a new one.
+  await selectNetwork(reopened, 'rootstock');
   expect(await receiveAddress(reopened)).toBe(address);
 });
