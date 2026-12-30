@@ -11,8 +11,18 @@ test('a typed seed is drawn in transparent ink', async ({ page }) => {
   const seed = page.getByPlaceholder(/recovery phrase/i);
   await typeSecret(seed, PUBLIC_TEST_MNEMONIC);
 
-  await expect(seed).toHaveValue(/^abandon /);
+  // Not the words themselves: a failed assertion prints what it was given.
+  await expect(seed).not.toHaveValue('');
   await expect(seed).toHaveCSS('color', TRANSPARENT);
+});
+
+test('a seed is not typed when its field did not take the focus', async ({ page }) => {
+  await page.getByRole('button', { name: 'Import Wallet' }).click();
+  const seed = page.getByPlaceholder(/recovery phrase/i);
+  await seed.evaluate((element) => element.setAttribute('disabled', ''));
+
+  await expect(typeSecret(seed, PUBLIC_TEST_MNEMONIC)).rejects.toThrow(/a field that did not take the focus/);
+  await expect(seed).toHaveValue('');
 });
 
 test('a seed is not typed into a field that would show it', async ({ page }) => {

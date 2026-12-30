@@ -25,12 +25,13 @@ const VIEW_URL = 'views://mainview/';
 /** Every place the app keeps state: wallet storage (userData), the webview profile and its caches. */
 function profileDirs(): string[] {
   const home = homedir();
-  const appData = {
+  const appData: (string | undefined)[] = {
     macos: [path.join(home, 'Library/Application Support'), path.join(home, 'Library/Caches')],
-    linux: [process.env.XDG_DATA_HOME || path.join(home, '.local/share'), process.env.XDG_CACHE_HOME || path.join(home, '.cache')],
+    // The webview profile is under ~/.cache whatever XDG_CACHE_HOME says: Electrobun's native side does not read it.
+    linux: [process.env.XDG_DATA_HOME || path.join(home, '.local/share'), path.join(home, '.cache'), process.env.XDG_CACHE_HOME],
     win: [process.env.LOCALAPPDATA || path.join(home, 'AppData/Local')],
   }[OS];
-  return appData.map((dir) => path.join(dir, E2E_IDENTIFIER));
+  return appData.filter((dir): dir is string => !!dir).map((dir) => path.join(dir, E2E_IDENTIFIER));
 }
 
 function wipeProfile() {
@@ -39,18 +40,24 @@ function wipeProfile() {
   }
 }
 
+// A port that takes the connection and never answers must not hold a wait past its deadline.
+const CDP_REPLY_MS = 2_000;
+
+/** Whether anything holds the debugging port. Something that does not answer in time holds it too. */
 async function cdpIsUp(): Promise<boolean> {
   try {
-    return (await fetch(`${CDP_URL}/json/version`)).ok;
-  } catch {
-    return false;
+    await fetch(`${CDP_URL}/json/version`, { signal: AbortSignal.timeout(CDP_REPLY_MS) });
+    return true;
+  } catch (error) {
+    return (error as Error).name === 'TimeoutError';
   }
 }
 
 /** True once the app's view shows a route. Asked over plain HTTP, so nothing is attached to the app yet. */
 async function viewIsLoaded(): Promise<boolean> {
   try {
-    const targets: { type: string; url: string }[] = await (await fetch(`${CDP_URL}/json/list`)).json();
+    const reply = await fetch(`${CDP_URL}/json/list`, { signal: AbortSignal.timeout(CDP_REPLY_MS) });
+    const targets: { type: string; url: string }[] = await reply.json();
     return targets.some((target) => target.type === 'page' && target.url.startsWith(VIEW_URL) && target.url.includes('#/'));
   } catch {
     return false;
@@ -127,15 +134,15 @@ function signalApp(app: ChildProcess, signal: NodeJS.Signals) {
 /** Returns only once the processes are gone and the port is free: the next test wipes the profile and starts the app again. */
 async function stopApp(app: ChildProcess) {
   if (app.pid === undefined) return;
-  const stopped = async () => !appIsRunning(app) && !(await cdpIsUp());
+  // Asked each time before a signal: once the app is gone, its ids may belong to another program.
   if (OS === 'win') {
-    spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F']);
+    if (appIsRunning(app)) spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'], { timeout: 15_000 });
   } else {
-    signalApp(app, 'SIGTERM');
+    if (appIsRunning(app)) signalApp(app, 'SIGTERM');
     // The app quits by itself within a few seconds. One that hangs is killed.
-    if (!(await settles(stopped, 10_000))) signalApp(app, 'SIGKILL');
+    if (!(await settles(async () => !appIsRunning(app), 10_000))) signalApp(app, 'SIGKILL');
   }
-  await waitFor(stopped, 20_000, 'the app to stop');
+  await waitFor(async () => !appIsRunning(app) && !(await cdpIsUp()), 20_000, 'the app to stop');
 }
 
 export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
@@ -148,10 +155,13 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
     wipeProfile();
     const appLog = testInfo.outputPath('app.log');
     const app = startApp(appLog);
+    let startError: Error | undefined;
+    app.once('error', (error) => (startError = error));
     let loaded = false;
     try {
       // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
-      await waitFor(async () => !appIsRunning(app) || (await viewIsLoaded()), 60_000, 'the app to load its view');
+      await waitFor(async () => !!startError || !appIsRunning(app) || (await viewIsLoaded()), 60_000, 'the app to load its view');
+      if (startError) throw new Error(`The app did not start: ${startError.message}`);
       if (!appIsRunning(app)) throw new Error('The app exited before it loaded its view: see app.log.');
       loaded = true;
       await use({ cdpUrl: CDP_URL });
@@ -159,11 +169,12 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
       try {
         await stopApp(app);
       } finally {
-        // Whatever happened to the stop: the profile may hold a seed.
-        wipeProfile();
+        // The log first: a wipe that fails must not cost the one file that says why.
         if (!loaded || testInfo.status !== testInfo.expectedStatus) {
           await testInfo.attach('app.log', { path: appLog });
         }
+        // Whatever happened to the stop: the profile may hold a seed.
+        wipeProfile();
       }
     }
   },
