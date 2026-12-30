@@ -6,6 +6,12 @@ on:
     branches:
       - master
 
+# A new push to a pull request stops the runs of its earlier commits: they hold macOS runners, which are scarce.
+# Runs on master are never stopped, so every commit there keeps its result.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ext-unit:
     env:
