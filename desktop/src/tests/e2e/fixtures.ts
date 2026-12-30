@@ -41,7 +41,7 @@ function wipeProfile() {
 }
 
 // A port that takes the connection and never answers must not hold a wait past its deadline.
-const CDP_REPLY_MS = 2_000;
+const CDP_REPLY_MS = 5_000;
 
 /** Whether anything holds the debugging port. Something that does not answer in time holds it too. */
 async function cdpIsUp(): Promise<boolean> {
@@ -106,6 +106,8 @@ function startApp(logPath: string): ChildProcess {
       LAYERZ_E2E: '1',
       // Windows renders with WebView2, which takes Chromium switches from the environment.
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${E2E_CDP_PORT}`,
+      // Not inherited: it would move the webview profile to a folder the tests do not wipe.
+      WEBVIEW2_USER_DATA_FOLDER: undefined,
     },
   });
   closeSync(log);
@@ -155,13 +157,15 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
     wipeProfile();
     const appLog = testInfo.outputPath('app.log');
     const app = startApp(appLog);
-    let startError: Error | undefined;
-    app.once('error', (error) => (startError = error));
+    if (app.pid === undefined) {
+      // The launcher could not be run at all. Node says why in an event that comes later.
+      const error = await new Promise<Error>((resolve) => app.once('error', resolve));
+      throw new Error(`The app did not start: ${error.message}`);
+    }
     let loaded = false;
     try {
       // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
-      await waitFor(async () => !!startError || !appIsRunning(app) || (await viewIsLoaded()), 60_000, 'the app to load its view');
-      if (startError) throw new Error(`The app did not start: ${startError.message}`);
+      await waitFor(async () => !appIsRunning(app) || (await viewIsLoaded()), 60_000, 'the app to load its view');
       if (!appIsRunning(app)) throw new Error('The app exited before it loaded its view: see app.log.');
       loaded = true;
       await use({ cdpUrl: CDP_URL });
@@ -169,12 +173,15 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
       try {
         await stopApp(app);
       } finally {
-        // The log first: a wipe that fails must not cost the one file that says why.
-        if (!loaded || testInfo.status !== testInfo.expectedStatus) {
-          await testInfo.attach('app.log', { path: appLog });
+        try {
+          // The log first: a wipe that fails must not cost the one file that says why.
+          if (!loaded || testInfo.status !== testInfo.expectedStatus) {
+            await testInfo.attach('app.log', { path: appLog });
+          }
+        } finally {
+          // Whatever happened before: the profile may hold a seed.
+          wipeProfile();
         }
-        // Whatever happened to the stop: the profile may hold a seed.
-        wipeProfile();
       }
     }
   },

@@ -11,9 +11,10 @@ test('a typed seed is drawn in transparent ink', async ({ page }) => {
   const seed = page.getByPlaceholder(/recovery phrase/i);
   await typeSecret(seed, PUBLIC_TEST_MNEMONIC);
 
-  // Not the words themselves: a failed assertion prints what it was given.
-  await expect(seed).not.toHaveValue('');
-  await expect(seed).toHaveCSS('color', TRANSPARENT);
+  // Read out of the page, not asserted on the field: a failed assertion on an element prints the start of its text.
+  const field = await seed.evaluate((element: HTMLTextAreaElement) => ({ typed: element.value.length, color: getComputedStyle(element).color }));
+  expect(field.typed).toBe(PUBLIC_TEST_MNEMONIC.length);
+  expect(field.color).toBe(TRANSPARENT);
 });
 
 test('a seed is not typed when its field did not take the focus', async ({ page }) => {
@@ -41,8 +42,8 @@ test('a generated seed is drawn in transparent ink', async ({ page }) => {
 
   const words = page.locator('.onboarding-word__text');
   await expect(words).toHaveCount(12);
-  await expect(words.first()).not.toBeEmpty();
-  for (const word of await words.all()) {
-    await expect(word).toHaveCSS('color', TRANSPARENT);
-  }
+  // The grid shows empty cells until the seed is made.
+  await expect.poll(() => words.evaluateAll((elements) => elements.every((element) => element.textContent !== ''))).toBe(true);
+  const colors = await words.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
+  expect(colors).toEqual(Array(12).fill(TRANSPARENT));
 });

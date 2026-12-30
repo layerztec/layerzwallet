@@ -8,7 +8,8 @@ export const PUBLIC_TEST_MNEMONIC = 'abandon abandon abandon abandon abandon aba
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 /**
- * The only way a test may enter a seed. It adds to what the field holds.
+ * The only way a test may enter a seed. It adds to what the field holds, so call it once, on an empty field:
+ * a check that fails on a field with text in it prints the start of that text.
  * - Not `fill()`: Playwright quotes the value in the log of a failed action, and that log is printed.
  * - The text goes to whatever has the focus, so the field must have taken it.
  * - In a run that hides secrets, the field must draw its text in transparent ink, or nothing is typed:
