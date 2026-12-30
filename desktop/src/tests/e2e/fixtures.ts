@@ -2,9 +2,10 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { test as base, chromium, expect, type Page } from '@playwright/test';
+import { test as base, chromium, expect, type Browser, type Page } from '@playwright/test';
 
 import { E2E_CDP_PORT, E2E_HIDE_SECRETS, E2E_IDENTIFIER } from './e2e-config';
+import { redactFile } from './secrets';
 
 /**
  * Desktop e2e drives the real app (Bun process + native window), not a web page:
@@ -94,9 +95,10 @@ function assertE2EBuild() {
   }
 }
 
-function startApp(logPath: string): ChildProcess {
+/** `again`: a second start in the same test, which keeps the profile and adds to the same log. */
+async function startApp(logPath: string, again = false): Promise<ChildProcess> {
   assertE2EBuild();
-  const log = openSync(logPath, 'w');
+  const log = openSync(logPath, again ? 'a' : 'w');
   const app = spawn(LAUNCHER, [], {
     // Own process group, so the whole tree (launcher, Bun, webview helpers) can be stopped at once.
     detached: OS !== 'win',
@@ -111,6 +113,11 @@ function startApp(logPath: string): ChildProcess {
     },
   });
   closeSync(log);
+  if (app.pid === undefined) {
+    // The launcher could not be run at all. Node says why in an event that comes later.
+    const error = await new Promise<Error>((resolve) => app.once('error', resolve));
+    throw new Error(`The app did not start: ${error.message}`);
+  }
   return app;
 }
 
@@ -147,7 +154,37 @@ async function stopApp(app: ChildProcess) {
   await waitFor(async () => !appIsRunning(app) && !(await cdpIsUp()), 20_000, 'the app to stop');
 }
 
-export const test = base.extend<{ app: { process: ChildProcess; cdpUrl: string }; page: Page }>({
+/** Waits for the app's view and attaches to it. The caller closes the browser, which only detaches. */
+async function attach(app: RunningApp): Promise<{ browser: Browser; page: Page }> {
+  // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
+  await waitFor(async () => !appIsRunning(app.process) || (await viewIsLoaded()), 60_000, 'the app to load its view');
+  if (!appIsRunning(app.process)) throw new Error('The app exited before it loaded its view: see app.log.');
+  const browser = await chromium.connectOverCDP(CDP_URL);
+  try {
+    const page = browser
+      .contexts()[0]
+      ?.pages()
+      .find((candidate) => candidate.url().startsWith(VIEW_URL));
+    if (!page) throw new Error('Attached to the app, but its view is not among the pages.');
+    // An app that ignored the parameter must fail here, before a test opens a seed screen.
+    if (E2E_HIDE_SECRETS) await expect(page.locator('html.hide-secrets')).toBeAttached();
+    return { browser, page };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
+type RunningApp = { process: ChildProcess };
+
+type Fixtures = {
+  app: RunningApp;
+  page: Page;
+  /** Stops the app and starts it again on the same profile, as a user who quits and comes back. Gives the new page. */
+  relaunch: () => Promise<Page>;
+};
+
+export const test = base.extend<Fixtures>({
   // The app, started but not yet up. It is handed on at once: Playwright stops only what a fixture has handed on,
   // so an interrupt or a timeout while the app comes up would otherwise leave it running.
   // eslint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from this pattern
@@ -157,20 +194,17 @@ export const test = base.extend<{ app: { process: ChildProcess; cdpUrl: string }
     }
     wipeProfile();
     const appLog = testInfo.outputPath('app.log');
-    const app = startApp(appLog);
-    if (app.pid === undefined) {
-      // The launcher could not be run at all. Node says why in an event that comes later.
-      const error = await new Promise<Error>((resolve) => app.once('error', resolve));
-      throw new Error(`The app did not start: ${error.message}`);
-    }
+    const app: RunningApp = { process: await startApp(appLog) };
     try {
-      await use({ process: app, cdpUrl: CDP_URL });
+      await use(app);
     } finally {
       try {
-        await stopApp(app);
+        await stopApp(app.process);
       } finally {
         try {
           // The log first: a wipe that fails must not cost the one file that says why.
+          // Cleaned whether or not the test failed: CI uploads the file from the disk.
+          redactFile(appLog);
           if (testInfo.status !== testInfo.expectedStatus) {
             await testInfo.attach('app.log', { path: appLog });
           }
@@ -183,21 +217,27 @@ export const test = base.extend<{ app: { process: ChildProcess; cdpUrl: string }
   },
 
   page: async ({ app }, use) => {
-    // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
-    await waitFor(async () => !appIsRunning(app.process) || (await viewIsLoaded()), 60_000, 'the app to load its view');
-    if (!appIsRunning(app.process)) throw new Error('The app exited before it loaded its view: see app.log.');
-    const browser = await chromium.connectOverCDP(app.cdpUrl);
+    const { browser, page } = await attach(app);
     try {
-      const page = browser
-        .contexts()[0]
-        ?.pages()
-        .find((candidate) => candidate.url().startsWith(VIEW_URL));
-      if (!page) throw new Error('Attached to the app, but its view is not among the pages.');
-      // An app that ignored the parameter must fail here, before a test opens a seed screen.
-      if (E2E_HIDE_SECRETS) await expect(page.locator('html.hide-secrets')).toBeAttached();
       await use(page);
     } finally {
       await browser.close();
+    }
+  },
+
+  relaunch: async ({ app }, use, testInfo) => {
+    const browsers: Browser[] = [];
+    try {
+      await use(async () => {
+        await stopApp(app.process);
+        // The app fixture stops whatever is in here, so the new process goes in before anything can fail.
+        app.process = await startApp(testInfo.outputPath('app.log'), true);
+        const { browser, page } = await attach(app);
+        browsers.push(browser);
+        return page;
+      });
+    } finally {
+      for (const browser of browsers) await browser.close();
     }
   },
 });

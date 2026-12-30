@@ -83,7 +83,7 @@ Playwright drives the real app (Bun process and native window), not a web page: 
 From `desktop/`:
 
 - `bun run e2e:build` builds the app with `LAYERZ_E2E=1`: an open debugging port and its own app identifier, `com.layerzwallet.desktop.e2e`, so the profile of a real wallet is never touched. The build gets no analytics key, so test runs are not reported.
-- `bun run e2e` runs the tests. Each one starts the app with an empty profile.
+- `bun run e2e` runs the tests. Each one starts the app with an empty profile. A test that asks for `relaunch` can stop the app and start it again on the profile it has filled.
 
 | OS      | Webview under test | Same as shipped                                               | Runs in CI                |
 | ------- | ------------------ | ------------------------------------------------------------- | ------------------------- |
@@ -96,6 +96,8 @@ Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. 
 - Enter a seed with `typeSecret()` from `helpers.ts`, never with `fill()`: Playwright quotes the value in the log of a failed `fill()`, and the job log is public to everyone who can read the repository. In a run that hides seeds, `typeSecret()` also refuses to type into a field that would show the seed.
 - Never assert on a seed or locate an element by it, and never assert on or act on an element once it holds a seed: a failed assertion prints the value it was given and the start of the element's text. Read what you need out of the page with `evaluate()` and assert on that.
 - A new screen that shows a seed or a private key hides it only if its element has the class `secret-text`.
+- Take a seed with funds from `fundedMnemonic()`: it reads `TEST_MNEMONIC` and skips the test when the variable is missing or the run does not hide seeds. A test on that seed must not broadcast: the three systems run at once, and the extension's tests use the same seed.
+- What `typeSecret()` typed is taken out of the app's log when the test ends.
 - Never publish `error-context.md` of such a run. Playwright writes the page into it as text, seeds included, and has no switch that covers every case. The `desktop-e2e` job uploads only screenshots and the app's log.
 
 Notes:
