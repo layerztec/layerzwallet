@@ -1,0 +1,83 @@
+name: Build iOS simulator app
+description: Builds the Release simulator app and packs it into layerz-ios-app.tar.gz in the workspace root. Reads the EXPO_PUBLIC_* build keys, EAS_BUILD_GIT_COMMIT_HASH and BREEZ_ARTIFACTS from the caller's environment.
+
+runs:
+  using: composite
+  steps:
+    - name: Specify node version
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: 'npm'
+        cache-dependency-path: mobile/package-lock.json
+
+    - name: Use npm 11 (lockfile tooling matches developers / EAS)
+      shell: bash
+      run: npm install -g npm@11.6.2
+
+    - name: Cache breez native artifacts
+      uses: actions/cache@v4
+      with:
+        path: mobile/.cache/breez-artifacts
+        key: ${{ runner.os }}-breez-${{ hashFiles('mobile/scripts/ensure-breez-artifacts.js') }}
+
+    - name: Install node_modules
+      working-directory: mobile
+      shell: bash
+      run: npm ci || npm ci
+
+    - name: Generate ios project
+      working-directory: mobile
+      shell: bash
+      run: npx expo prebuild --platform ios --no-install
+
+    - name: Cache CocoaPods
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/Library/Caches/CocoaPods
+          ~/.cocoapods/repos
+        key: ${{ runner.os }}-pods-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json') }}
+        restore-keys: |
+          ${{ runner.os }}-pods-
+
+    - name: Install CocoaPods dependencies
+      working-directory: mobile/ios
+      shell: bash
+      run: pod install || pod install
+
+    - name: Build iOS simulator app
+      working-directory: mobile/ios
+      env:
+        RCT_NO_LAUNCH_PACKAGER: '1'
+      shell: bash
+      run: |
+        set -eo pipefail
+        WORKSPACE=$(find . -maxdepth 1 -name '*.xcworkspace' | head -1)
+        SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+        echo "workspace: $WORKSPACE, scheme: $SCHEME"
+        build() {
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            build | xcbeautify --renderer github-actions
+        }
+        build || build
+
+    - name: Package simulator app
+      working-directory: mobile/ios
+      shell: bash
+      run: |
+        set -euo pipefail
+        APP_DIR=$(find build/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
+        if [ -z "$APP_DIR" ]; then
+          echo "Simulator app not found"
+          find build -maxdepth 5 -name '*.app' || true
+          exit 1
+        fi
+        echo "packaging $APP_DIR"
+        tar -czf "$GITHUB_WORKSPACE/layerz-ios-app.tar.gz" -C "$(dirname "$APP_DIR")" "$(basename "$APP_DIR")"
