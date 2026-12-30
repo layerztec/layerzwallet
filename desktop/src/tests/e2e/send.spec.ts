@@ -1,24 +1,48 @@
+import { E2E_HIDE_SECRETS } from './e2e-config';
 import { test, expect } from './fixtures';
-import { fundedMnemonic, importWallet, selectNetwork } from './helpers';
+import { bitcoinAddresses, fundedMnemonic, importWallet, selectNetwork } from './helpers';
 
-// Not ours, and nothing is sent to it: the test stops at the confirmation.
-const RECIPIENT = 'bc1qxdckp0adp8r8dka9mj03yf8xe0euss0ry3mq7a';
-const AMOUNT = '0.0001';
+// Small, so that it fits beside the fee when fees are high: the wallet holds little.
+const AMOUNT = '0.00002';
+
+// Here and not only in fundedMnemonic(): a test that is skipped at this point does not start the app.
+test.skip(!process.env.TEST_MNEMONIC || !E2E_HIDE_SECRETS, 'needs TEST_MNEMONIC and LAYERZ_E2E_HIDE_SECRETS=1');
 
 // Builds and signs a real payment from real coins, and never broadcasts it. So the runs of the three systems,
 // and the extension's test on the same seed, cannot spend each other's coins.
 test('a bitcoin payment is built, signed and shown for confirmation', async ({ page }) => {
-  await importWallet(page, fundedMnemonic());
+  const mnemonic = fundedMnemonic();
+  // To the wallet itself: if the payment were ever sent, it would cost its fee and nothing else.
+  const [recipient] = bitcoinAddresses(mnemonic, 1);
+
+  await importWallet(page, mnemonic);
   await selectNetwork(page, 'bitcoin');
 
+  // The button that would broadcast takes the place of the one this test clicks. So the page is also made unable
+  // to broadcast: the app sends a transaction to Electrum over a WebSocket, by this method.
+  const blocked = await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (String(data).includes('blockchain.transaction.broadcast')) throw new Error('e2e: this test must not broadcast');
+      return send.call(this, data);
+    };
+    try {
+      WebSocket.prototype.send.call({}, '{"method":"blockchain.transaction.broadcast"}');
+      return false;
+    } catch (error) {
+      return String(error).includes('must not broadcast');
+    }
+  });
+  expect(blocked, 'the page can still broadcast').toBe(true);
+
   // The balance first, as a user would read it before sending. It also means the connection to Electrum is up:
-  // Send opened while the app still connects starts a second connection, and the two close each other's sockets.
+  // Send opened while the app still connects used to break that connection.
   await expect(page.getByTestId('LayerActualBalance').locator('.home-balance-value')).toHaveText(/^0\.\d*[1-9]/, { timeout: 60_000 });
 
   await page.getByTestId('SendButton').click();
   await expect(page).toHaveURL(/#\/send-btc$/);
 
-  await page.getByTestId('send-address-input').fill(RECIPIENT);
+  await page.getByTestId('send-address-input').fill(recipient);
   await page.getByTestId('send-address-next-button').click();
 
   await page.getByTestId('send-amount-btc-input-field').fill(AMOUNT);
@@ -26,9 +50,11 @@ test('a bitcoin payment is built, signed and shown for confirmation', async ({ p
   await page.getByTestId('send-amount-btc-next-button').click({ timeout: 60_000 });
 
   // The confirmation: the button that would broadcast. It is not clicked.
-  const confirm = page.getByTestId('send-confirm-button');
-  await expect(confirm).toBeEnabled({ timeout: 30_000 });
-  await expect(page.getByText('Network Fee')).toBeVisible();
-  await expect(page.getByText(`${AMOUNT} BTC`, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('send-confirm-button')).toBeEnabled({ timeout: 30_000 });
   await expect(page.getByTestId('send-success-text')).toHaveCount(0);
+
+  // The amount, and a total that is more than it: the transaction pays a fee.
+  const amounts = (await page.getByText(/^[\d.]+ BTC$/).allTextContents()).map(parseFloat);
+  expect(amounts).toContain(Number(AMOUNT));
+  expect(Math.max(...amounts)).toBeGreaterThan(Number(AMOUNT));
 });

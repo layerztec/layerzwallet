@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { test as base, chromium, expect, type Browser, type Page } from '@playwright/test';
@@ -96,9 +96,11 @@ function assertE2EBuild() {
 }
 
 /** `again`: a second start in the same test, which keeps the profile and adds to the same log. */
-async function startApp(logPath: string, again = false): Promise<ChildProcess> {
+function startApp(logPath: string, again = false): ChildProcess {
   assertE2EBuild();
-  const log = openSync(logPath, again ? 'a' : 'w');
+  // Always appended to: an app that outlives its stop must not write over what was cleaned of secrets.
+  if (!again) writeFileSync(logPath, '');
+  const log = openSync(logPath, 'a');
   const app = spawn(LAUNCHER, [], {
     // Own process group, so the whole tree (launcher, Bun, webview helpers) can be stopped at once.
     detached: OS !== 'win',
@@ -110,15 +112,19 @@ async function startApp(logPath: string, again = false): Promise<ChildProcess> {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${E2E_CDP_PORT}`,
       // Not inherited: it would move the webview profile to a folder the tests do not wipe.
       WEBVIEW2_USER_DATA_FOLDER: undefined,
+      // Not inherited: the app has no use for the seed with funds, a test types it in.
+      TEST_MNEMONIC: undefined,
     },
   });
   closeSync(log);
-  if (app.pid === undefined) {
-    // The launcher could not be run at all. Node says why in an event that comes later.
-    const error = await new Promise<Error>((resolve) => app.once('error', resolve));
-    throw new Error(`The app did not start: ${error.message}`);
-  }
   return app;
+}
+
+/** Throws if the launcher could not be run at all. Node says why in an event that comes later. */
+async function assertStarted(app: ChildProcess) {
+  if (app.pid !== undefined) return;
+  const error = await new Promise<Error>((resolve) => app.once('error', resolve));
+  throw new Error(`The app did not start: ${error.message}`);
 }
 
 /** Whether any process the app started is still there. On Windows only the launcher can be asked. */
@@ -194,12 +200,18 @@ export const test = base.extend<Fixtures>({
     }
     wipeProfile();
     const appLog = testInfo.outputPath('app.log');
-    const app: RunningApp = { process: await startApp(appLog) };
+    const app: RunningApp = { process: startApp(appLog) };
     try {
+      await assertStarted(app.process);
       await use(app);
     } finally {
       try {
-        await stopApp(app.process);
+        // Again if a relaunch put a new process in while the old one was being stopped.
+        let stopped: ChildProcess;
+        do {
+          stopped = app.process;
+          await stopApp(stopped);
+        } while (app.process !== stopped);
       } finally {
         try {
           // The log first: a wipe that fails must not cost the one file that says why.
@@ -227,16 +239,23 @@ export const test = base.extend<Fixtures>({
 
   relaunch: async ({ app }, use, testInfo) => {
     const browsers: Browser[] = [];
+    let over = false;
     try {
       await use(async () => {
         await stopApp(app.process);
-        // The app fixture stops whatever is in here, so the new process goes in before anything can fail.
-        app.process = await startApp(testInfo.outputPath('app.log'), true);
+        // A test that ran out of time is not stopped: it goes on while its fixtures are torn down.
+        // An app started now would be started after the app fixture had stopped the old one, and nobody would stop it.
+        if (over) throw new Error('The test ended while the app was being restarted.');
+        // The app fixture stops whatever is in here, so the new process goes in before anything can wait or fail.
+        app.process = startApp(testInfo.outputPath('app.log'), true);
+        await assertStarted(app.process);
         const { browser, page } = await attach(app);
         browsers.push(browser);
         return page;
       });
     } finally {
+      // First: this runs before the app fixture stops the app.
+      over = true;
       for (const browser of browsers) await browser.close();
     }
   },

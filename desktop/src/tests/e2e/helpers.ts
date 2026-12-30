@@ -1,4 +1,8 @@
+import ecc from '@bitcoinerlab/secp256k1';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import BIP32Factory from 'bip32';
+import { mnemonicToSeedSync } from 'bip39';
+import { payments } from 'bitcoinjs-lib';
 
 import { E2E_HIDE_SECRETS } from './e2e-config';
 import { rememberSecret } from './secrets';
@@ -67,7 +71,16 @@ export async function selectNetwork(page: Page, network: string) {
   await page.getByTestId(`selectedNetwork-${network}`).waitFor();
 }
 
-/** From the home screen: opens Receive and gives the address it shows. */
+/** The first receive addresses of a seed (BIP84), worked out here and not by the app. */
+export function bitcoinAddresses(mnemonic: string, count: number): string[] {
+  const receive = BIP32Factory(ecc).fromSeed(mnemonicToSeedSync(mnemonic)).derivePath("m/84'/0'/0'/0");
+  return Array.from({ length: count }, (_, index) => payments.p2wpkh({ pubkey: receive.derive(index).publicKey }).address as string);
+}
+
+/**
+ * From the home screen: opens Receive and gives the address it shows.
+ * Only for an address of up to 42 characters (Bitcoin segwit, EVM): the screen cuts the middle out of a longer one.
+ */
 export async function receiveAddress(page: Page): Promise<string> {
   await page.getByTestId('ReceiveButton').click();
   const bubble = page.locator('.wallet-address-bubble');

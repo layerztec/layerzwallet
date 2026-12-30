@@ -96,8 +96,8 @@ Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. 
 - Enter a seed with `typeSecret()` from `helpers.ts`, never with `fill()`: Playwright quotes the value in the log of a failed `fill()`, and the job log is public to everyone who can read the repository. In a run that hides seeds, `typeSecret()` also refuses to type into a field that would show the seed.
 - Never assert on a seed or locate an element by it, and never assert on or act on an element once it holds a seed: a failed assertion prints the value it was given and the start of the element's text. Read what you need out of the page with `evaluate()` and assert on that.
 - A new screen that shows a seed or a private key hides it only if its element has the class `secret-text`.
-- Take a seed with funds from `fundedMnemonic()`: it reads `TEST_MNEMONIC` and skips the test when the variable is missing or the run does not hide seeds. A test on that seed must not broadcast: the three systems run at once, and the extension's tests use the same seed.
-- What `typeSecret()` typed is taken out of the app's log when the test ends.
+- Take a seed with funds from `fundedMnemonic()`: it reads `TEST_MNEMONIC` and skips the test when the variable is missing or the run does not hide seeds. A test on that seed must not broadcast: the three systems run at once, and the extension's tests use the same seed. `send.spec.ts` shows how to make the page unable to.
+- What `typeSecret()` typed, and `TEST_MNEMONIC`, is taken out of the app's log when a test ends: a seed as its words in a row, in any letter case. Not a seed printed word by word or encoded, and not what is derived from it.
 - Never publish `error-context.md` of such a run. Playwright writes the page into it as text, seeds included, and has no switch that covers every case. The `desktop-e2e` job uploads only screenshots and the app's log.
 
 Notes:
