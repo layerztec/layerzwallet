@@ -1,5 +1,6 @@
 import { E2E_HIDE_SECRETS } from './e2e-config';
 import { expect, test } from './fixtures';
+import { PUBLIC_TEST_MNEMONIC } from './helpers';
 
 test.skip(!E2E_HIDE_SECRETS, 'needs LAYERZ_E2E_HIDE_SECRETS=1');
 
@@ -8,7 +9,7 @@ const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 test('a typed seed is drawn in transparent ink', async ({ page }) => {
   await page.getByRole('button', { name: 'Import Wallet' }).click();
   const seed = page.getByPlaceholder(/recovery phrase/i);
-  await seed.fill('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+  await seed.fill(PUBLIC_TEST_MNEMONIC);
 
   await expect(seed).toHaveCSS('color', TRANSPARENT);
 });
