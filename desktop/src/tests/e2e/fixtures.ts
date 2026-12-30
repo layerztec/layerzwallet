@@ -147,8 +147,9 @@ async function stopApp(app: ChildProcess) {
   await waitFor(async () => !appIsRunning(app) && !(await cdpIsUp()), 20_000, 'the app to stop');
 }
 
-export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
-  // The running app. A fixture of its own, so the app is stopped even when attaching to it fails.
+export const test = base.extend<{ app: { process: ChildProcess; cdpUrl: string }; page: Page }>({
+  // The app, started but not yet up. It is handed on at once: Playwright stops only what a fixture has handed on,
+  // so an interrupt or a timeout while the app comes up would otherwise leave it running.
   // eslint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from this pattern
   app: async ({}, use, testInfo) => {
     if (await cdpIsUp()) {
@@ -162,20 +163,15 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
       const error = await new Promise<Error>((resolve) => app.once('error', resolve));
       throw new Error(`The app did not start: ${error.message}`);
     }
-    let loaded = false;
     try {
-      // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
-      await waitFor(async () => !appIsRunning(app) || (await viewIsLoaded()), 60_000, 'the app to load its view');
-      if (!appIsRunning(app)) throw new Error('The app exited before it loaded its view: see app.log.');
-      loaded = true;
-      await use({ cdpUrl: CDP_URL });
+      await use({ process: app, cdpUrl: CDP_URL });
     } finally {
       try {
         await stopApp(app);
       } finally {
         try {
           // The log first: a wipe that fails must not cost the one file that says why.
-          if (!loaded || testInfo.status !== testInfo.expectedStatus) {
+          if (testInfo.status !== testInfo.expectedStatus) {
             await testInfo.attach('app.log', { path: appLog });
           }
         } finally {
@@ -187,6 +183,9 @@ export const test = base.extend<{ app: { cdpUrl: string }; page: Page }>({
   },
 
   page: async ({ app }, use) => {
+    // Not just the port: a debugger that attaches before the view has loaded leaves it on about:blank for good.
+    await waitFor(async () => !appIsRunning(app.process) || (await viewIsLoaded()), 60_000, 'the app to load its view');
+    if (!appIsRunning(app.process)) throw new Error('The app exited before it loaded its view: see app.log.');
     const browser = await chromium.connectOverCDP(app.cdpUrl);
     try {
       const page = browser
