@@ -24,7 +24,9 @@ import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { StacksWallet } from '@shared/class/wallets/stacks-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { useRgbFeeRate } from '@shared/hooks/useRgbFeeRate';
 import { RGB_SEND_STATE_TEXT, rgbSentNotBackedUpText, useRgbSendState } from '@shared/hooks/useRgbSendState';
+import { rgbFeeChoices } from '@shared/modules/rgb-screens';
 import { useCachedExchangeRate } from '@shared/hooks/useCachedExchangeRate';
 import { getDecimalsByNetwork, getIsAccountBased, getIsEVM, getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
@@ -64,6 +66,9 @@ const SuccessRiveAnimation = () => {
   );
 };
 
+// The names the Bitcoin send gives the three rates.
+const RGB_FEE_NAMES = { slow: 'Slow', medium: 'Medium', fast: 'Fast' };
+
 const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   const router = useRouter();
   const { network: contextNetwork } = useContext(NetworkContext);
@@ -76,19 +81,23 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   // A bitcoin send from the RGB wallet: its fee depends on the outputs the amount needs, and "max" pays whatever is
   // left. The wallet tells it once, for the wallet as it is when this screen opens; until then the typical fee.
   const rgbBtcSendSats = isRgbNetwork(network) && !token ? new BigNumber(amount || 0).shiftedBy(getDecimalsByNetwork(network)).integerValue().toNumber() : null;
-  const [rgbBtcFeeSats, setRgbBtcFeeSats] = useState<number | null>(null);
+  const [rgbBtcFee, setRgbBtcFee] = useState<{ feeRate: number; sats: number | null }>();
+  const { rates: rgbFeeRates, feeRate: rgbFeeRate, setFeeRate: setRgbFeeRate } = useRgbFeeRate(network, accountNumber, BackgroundExecutor);
+  const rgbFees = rgbFeeRates ? rgbFeeChoices(rgbFeeRates) : [];
   useEffect(() => {
     if (!isRgbNetwork(network) || rgbBtcSendSats === null) return;
     let isCurrent = true;
     (async () => {
       const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
-      const feeSats = wallet instanceof RgbWallet ? await wallet.btcSendFeeSats(rgbBtcSendSats) : null;
-      if (isCurrent) setRgbBtcFeeSats(feeSats);
+      const feeSats = wallet instanceof RgbWallet ? await wallet.btcSendFeeSats(rgbBtcSendSats, rgbFeeRate) : null;
+      if (isCurrent) setRgbBtcFee({ feeRate: rgbFeeRate, sats: feeSats });
     })().catch((e) => console.warn('btcSendFeeSats failed:', e));
     return () => {
       isCurrent = false;
     };
-  }, [network, accountNumber, rgbBtcSendSats]);
+  }, [network, accountNumber, rgbBtcSendSats, rgbFeeRate]);
+  // A fee counted at another rate is not this one's: until it is counted again, the typical one shows.
+  const rgbBtcFeeSats = rgbBtcFee?.feeRate === rgbFeeRate ? rgbBtcFee.sats : null;
 
   const [error, setError] = useState<string>('');
   const [isSuccess, setIsSuccess] = useState(false);
@@ -126,7 +135,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   // RGB only: before enabling Send, run a REAL backup as a liveness probe of the VSS server (a plain ping lies: the
   // server can answer while putObjects 500s). A fresh backup right before the send also shrinks the worst-case loss
   // to this send's change. 'checking' keeps Send disabled; a failure or timeout re-enables it behind a warning.
-  const [vssProbe, setVssProbe] = useState<'checking' | 'ok' | 'failed' | 'unavailable' | 'elsewhere' | null>(network === NETWORK_RGB || network === NETWORK_RGB_TESTNET ? 'checking' : null);
+  const [vssProbe, setVssProbe] = useState<'checking' | 'ok' | 'failed' | 'elsewhere' | null>(network === NETWORK_RGB || network === NETWORK_RGB_TESTNET ? 'checking' : null);
 
   useEffect(() => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;
@@ -138,11 +147,9 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
         // The probe is a real backup (≈2MB upload) and a slow VSS legitimately takes 20s+: 15s produced false "unreachable" warnings.
         const probe = wallet.retryBackup();
         const ok = await Promise.race([probe, new Promise<false>((r) => setTimeout(() => r(false), 30_000))]);
-        // No cloud backup on this build at all: not an outage, show a plain reminder instead.
-        const unavailable = !ok && wallet.getBackupStatus().lastBackupError?.kind === 'unavailable';
         // The cloud copy is another install's: this wallet sends nothing until it is restored (see RgbUsedElsewhereError).
         const elsewhere = !ok && wallet.isUsedElsewhere();
-        if (!cancelled) setVssProbe(ok ? 'ok' : elsewhere ? 'elsewhere' : unavailable ? 'unavailable' : 'failed');
+        if (!cancelled) setVssProbe(ok ? 'ok' : elsewhere ? 'elsewhere' : 'failed');
         // A probe that finishes after the deadline still counts: clear the warning.
         if (!ok) probe.then((late) => !cancelled && late && setVssProbe('ok')).catch(() => {});
       } catch {
@@ -233,7 +240,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   const liquidFee = liquidPrepareResult?.feesSat ?? 0;
   // RGB has no prepared transaction to read a fee from: the engine builds and signs in one call. Show an estimate, marked as one.
   const isRgb = network === NETWORK_RGB || network === NETWORK_RGB_TESTNET;
-  const feeToUse = isRgb ? (rgbBtcFeeSats ?? RgbWallet.estimateSendCost(network, address).totalSats) : isLiquid ? liquidFee : actualFee;
+  const feeToUse = isRgb ? (rgbBtcFeeSats ?? RgbWallet.estimateSendCost(network, address, rgbFeeRate).totalSats) : isLiquid ? liquidFee : actualFee;
 
   const feeInNative = formatBalance(String(feeToUse), networkDecimals, 8);
   const feeInNativeUnits = BigNumber(feeToUse).dividedBy(new BigNumber(10).pow(networkDecimals));
@@ -261,6 +268,8 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
   }
 
   const broadcast = async () => {
+    // The rate of this press is the rate shown from here on: an estimate that comes later does not move it.
+    setRgbFeeRate(rgbFeeRate);
     setIsBroadcasting(true);
     setError('');
 
@@ -273,7 +282,10 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
         if (token && walletCanHaveTokens(wallet)) {
           const tokenDecimals = token.decimals;
           const amountInBase = BigInt(new BigNumber(amount).multipliedBy(new BigNumber(10).pow(tokenDecimals)).toString(10));
-          const transactionId = await wallet.transferToken(token.id, amountInBase, address, memo || undefined);
+          const transactionId =
+            wallet instanceof RgbWallet
+              ? await wallet.transferToken(token.id, amountInBase, address, undefined, rgbFeeRate)
+              : await wallet.transferToken(token.id, amountInBase, address, memo || undefined);
           if (!transactionId) {
             throw new Error('Transaction failed');
           }
@@ -282,7 +294,7 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
           // Native coin transfer
           const networkDecimals = getDecimalsByNetwork(network);
           const amountInBase = new BigNumber(amount).multipliedBy(new BigNumber(10).pow(networkDecimals)).toString(10);
-          const transactionId = await wallet.pay(address, Number(amountInBase));
+          const transactionId = wallet instanceof RgbWallet ? await wallet.pay(address, Number(amountInBase), rgbFeeRate) : await wallet.pay(address, Number(amountInBase));
           if (!transactionId) {
             throw new Error('Transaction failed');
           }
@@ -502,6 +514,24 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
                           {usdFee && <ThemedText style={styles.detailUsd}>{usdFee}</ThemedText>}
                         </View>
                       </View>
+
+                      {/* The Bitcoin send picks its rate on the amount screen; an RGB send has no screen before this one that every send passes. */}
+                      {isRgb && rgbFees.length > 1 && (
+                        <View style={styles.feeChoices}>
+                          {rgbFees.map(({ speed, rate }) => (
+                            <Pressable
+                              key={speed}
+                              testID={`send-confirm-fee-${speed}`}
+                              disabled={isBroadcasting || isSuccess}
+                              style={[styles.feeChoice, rate === rgbFeeRate && styles.feeChoiceSelected]}
+                              onPress={() => setRgbFeeRate(rate)}
+                            >
+                              <ThemedText style={styles.feeChoiceName}>{RGB_FEE_NAMES[speed]}</ThemedText>
+                              <ThemedText style={styles.feeChoiceRate}>{rate} sat/vB</ThemedText>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
                     </View>
                   </Animated.View>
 
@@ -513,13 +543,6 @@ const SendConfirm: React.FC<SendAssetProps> = ({ ticker, token }) => {
                     <View style={styles.addressCard}>{formatAddressWithOpacity(address)}</View>
                   </Animated.View>
 
-                  {vssProbe === 'unavailable' && !isSuccess && !sentNotBackedUp && (
-                    <View style={styles.vssWarning} testID="vss-unavailable-note">
-                      <ThemedText style={styles.vssWarningText}>
-                        No cloud backup yet. After this transfer, export a new RGB backup file in Settings → Tools — the previous file will be out of date.
-                      </ThemedText>
-                    </View>
-                  )}
                   {vssProbe === 'elsewhere' && !isSuccess && !sentNotBackedUp && (
                     <View style={styles.vssWarning} testID="vss-elsewhere-warning">
                       <ThemedText style={styles.vssWarningText}>{RGB_USED_ELSEWHERE_MESSAGE}</ThemedText>
@@ -753,6 +776,33 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
     marginVertical: 8,
+  },
+  feeChoices: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  feeChoice: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  feeChoiceSelected: {
+    borderColor: 'rgba(255, 255, 255, 0.6)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  feeChoiceName: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  feeChoiceRate: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 12,
   },
   riveContainer: {
     width: '100%',

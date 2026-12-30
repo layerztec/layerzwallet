@@ -16,9 +16,6 @@ import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
 /** The SDK chain name for our RGB testnet (public signet). */
 export const WC_NETWORK = RGB_TESTNET_ENGINE_NETWORK;
 
-/** dApp accounts are pinned to account 0 — same policy as the rest of RGB. */
-const WC_ACCOUNT_NUMBER = 0;
-
 /**
  * Method surface (WebRGB names). `witnessReceive`: the Mint console creates the receiving invoice with it and offers only
  * manual paste without. `getReceivedMint` (a read): lets the console check the mint before the user pays the EVM lock.
@@ -50,7 +47,7 @@ const REFRESHING_METHODS: readonly string[] = ['getTransferStatus', 'getReceived
 export const WC_RPC_METHODS = WC_METHODS.map((m) => `rgb_${m}`);
 
 async function getRgbWallet(): Promise<RgbWallet> {
-  const wallet = await BackgroundExecutor.lazyInitWallet(NETWORK_RGB_TESTNET, WC_ACCOUNT_NUMBER);
+  const wallet = await BackgroundExecutor.lazyInitWallet(NETWORK_RGB_TESTNET, 0); // account 0, like the rest of RGB
   if (!(wallet instanceof RgbWallet)) throw new Error('RGB wallet is unavailable');
   return wallet;
 }
@@ -59,7 +56,7 @@ async function getRgbWallet(): Promise<RgbWallet> {
 export async function resolveAccount(): Promise<string> {
   const wallet = await getRgbWallet();
   // Provided by the mobile adapter's proxy (hash of the RGB account xpub); the shared IRgbWallet type doesn't declare it.
-  const sdk = wallet.getSdk() as unknown as { getAccountId?: () => string };
+  const sdk = wallet.sdk() as unknown as { getAccountId?: () => string };
   if (typeof sdk.getAccountId !== 'function') throw new Error('RGB wallet does not expose an account id');
   return `rgb:${WC_NETWORK}:${sdk.getAccountId()}`;
 }
@@ -77,7 +74,7 @@ type Host = {
 export async function buildBackend(context: WalletConnectWalletContext, host: Host): Promise<WalletConnectBackend> {
   const rgbWallet = await getRgbWallet();
   // Looked up at each call: "Restore from cloud backup" closes the engine and opens another one in the same wallet.
-  const rawSdk = new Proxy({} as ReturnType<RgbWallet['getSdk']>, { get: (_, prop) => Reflect.get(rgbWallet.getSdk(), prop) });
+  const rawSdk = new Proxy({} as ReturnType<RgbWallet['sdk']>, { get: (_, prop) => Reflect.get(rgbWallet.sdk(), prop) });
   // The provider turns any engine failure into a bare INTERNAL_ERROR for the dApp; report the real one here or it is lost.
   const reported =
     <A extends unknown[], R>(name: string, call: (...args: A) => Promise<R>) =>

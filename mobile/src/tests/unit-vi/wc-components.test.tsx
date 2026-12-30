@@ -60,7 +60,6 @@ vi.mock('@/src/class/layerz-storage', () => ({
 }));
 vi.mock('../../features/walletconnect/modules/wc-provider', () => ({ resolveAccount: mocks.resolveAccount, WC_NETWORK: 'signet', WC_METHODS: [], WC_RPC_METHODS: [] }));
 vi.mock('@/src/features/walletconnect/modules/wc-service', () => import('../../features/walletconnect/modules/wc-service'));
-vi.mock('@/src/features/walletconnect/modules/wc-gate', () => import('../../features/walletconnect/modules/wc-gate'));
 vi.mock('@/src/hooks/AuthStateContext', () => ({ AuthStateContext: createContext({ isAuthenticated: true }) }));
 
 const { FocusContext } = expoRouter as unknown as { FocusContext: React.Context<boolean> };
@@ -128,6 +127,19 @@ describe('the approval sheet', () => {
 
     expect(await answer).toBe(approved);
     expect(routes()).toEqual(['/(tabs)', '/WalletConnectSessions']);
+  });
+
+  it('asked for under the lock, opens only after it', async () => {
+    await start();
+    push(LOCK as never);
+    await settle();
+    void ask('one');
+    await settle();
+    expect(routes()).toEqual(['/(tabs)', '/WalletConnectSessions', LOCK]);
+
+    back(); // unlocked
+    await settle();
+    expect(routes()).toEqual(['/(tabs)', '/WalletConnectSessions', SHEET]);
   });
 
   it('whose request ends under the lock leaves the lock alone, and is gone after it', async () => {

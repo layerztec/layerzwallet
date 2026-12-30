@@ -15,8 +15,8 @@ import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useBalance } from '@shared/hooks/useBalance';
-import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
-import { capitalizeFirstLetter, formatBalance } from '@shared/modules/string-utils';
+import { getDecimalsByNetwork, getNetworkLabel, getTickerByNetwork } from '@shared/models/network-getters';
+import { formatBalance } from '@shared/modules/string-utils';
 import { StringNumber } from '@shared/types/string-number';
 import { useNetworkFromLink } from '@shared/hooks/useAvailableNetworks';
 import { NETWORK_SPARK, NETWORK_STACKS, Networks } from '@shared/types/networks';
@@ -154,7 +154,7 @@ export default function ReceiveScreen() {
     setIsSharing(true);
     try {
       await Share.share({
-        message: `My ${capitalizeFirstLetter(network)} address: ${address}`,
+        message: `My ${getNetworkLabel(network)} address: ${address}`,
       });
     } finally {
       setIsSharing(false);
@@ -253,7 +253,7 @@ export default function ReceiveScreen() {
       <RadialGradientScreen network={network}>
         <Stack.Screen options={{ headerShown: false }} />
 
-        <ScreenHeader title={`Receive on ${capitalizeFirstLetter(network)}`} />
+        <ScreenHeader title={`Receive on ${getNetworkLabel(network)}`} />
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.contentContainer}>
@@ -275,7 +275,7 @@ export default function ReceiveScreen() {
       <RadialGradientScreen network={network}>
         <Stack.Screen options={{ headerShown: false }} />
 
-        <ScreenHeader title={`Receive on ${capitalizeFirstLetter(network)}`} />
+        <ScreenHeader title={`Receive on ${getNetworkLabel(network)}`} />
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.contentContainer}>
@@ -292,7 +292,7 @@ export default function ReceiveScreen() {
     <RadialGradientScreen network={network}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      <ScreenHeader title={`Receive on ${capitalizeFirstLetter(network)}`} />
+      <ScreenHeader title={`Receive on ${getNetworkLabel(network)}`} />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.contentContainer}>

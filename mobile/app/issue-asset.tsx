@@ -77,7 +77,7 @@ export default function IssueAssetScreen() {
       console.warn('issueAssetNia failed:', e);
       if (isInsufficientAllocationSlots(e)) {
         setNeedsUtxos(true);
-        setError('You need a colorable UTXO before issuing an asset. Tap "Create UTXO" to make one (uses a small amount of testnet sats).');
+        setError('You need a colorable UTXO before issuing an asset. Tap "Create UTXO" to make one (uses a small amount of bitcoin).');
       } else {
         setError(e?.message ?? 'Failed to issue asset');
       }

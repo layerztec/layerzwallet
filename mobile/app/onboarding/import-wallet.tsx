@@ -32,7 +32,6 @@ import { EStep, InitializationContext } from '@shared/hooks/InitializationContex
 import { LayerzStorage } from '@/src/class/layerz-storage';
 import { SecureStorage } from '@/src/class/secure-storage';
 import { STORAGE_KEY_MNEMONIC } from '@shared/types/IStorage';
-import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 
 export default function ImportWalletScreen() {
@@ -40,7 +39,6 @@ export default function ImportWalletScreen() {
   const { setStep } = useContext(InitializationContext);
   const { updateSetting } = useSettings();
   const forgetWalletInMemory = useForgetWalletInMemory();
-  const rgbNetwork = useReachableRgbNetwork();
   const router = useRouter();
   const navigation = useNavigation();
   const [mnemonic, setMnemonic] = useState('');
@@ -152,9 +150,8 @@ export default function ImportWalletScreen() {
         await updateSetting('seedBackedUp', 'ON');
 
         setStep(EStep.TOS);
-        // Restore-from-seed gate, for a user who can reach RGB: the verifying screen redirects to TOS on success or
-        // skip. With no RGB network there is nothing to check, and the check would open an RGB wallet nobody asked for.
-        router.replace(rgbNetwork ? '/onboarding/verifying-rgb-backup' : '/onboarding/tos');
+        // Restore-from-seed gate: the verifying screen redirects to TOS on success or skip.
+        router.replace('/onboarding/verifying-rgb-backup');
       }
     } catch (err) {
       setError('An error occurred while importing the wallet');

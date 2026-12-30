@@ -163,7 +163,7 @@ export default function RootLayout() {
               <SettingsContextProvider storage={LayerzStorage}>
                 <AuthStateContextProvider>
                   {/* Must live under AuthStateContextProvider: the WalletConnect consent sheet is gated on the real
-                      unlock state (see wc-gate.ts). */}
+                      unlock state, and with the context defaults it never opens. */}
                   <WcBootstrap />
                   <AccountNumberContextProvider storage={LayerzStorage} backgroundCaller={BackgroundExecutor} messenger={Messenger}>
                     <NetworkContextProvider storage={LayerzStorage} backgroundCaller={BackgroundExecutor} messenger={Messenger}>

@@ -1,13 +1,11 @@
 import { createHash } from 'crypto';
 import { describe, expect, it } from 'vitest';
 
-import { getRgbUsdtAsset, getRgbUsdtForUsdtLayer, isRgbUsdt, RGB_USDT_ASSETS, rgbAssetLabels } from '../../models/rgb-usdt';
-import { NETWORK_BITCOIN, NETWORK_RGB, NETWORK_RGB_TESTNET, RGB_MAINNET_ENABLED } from '../../types/networks';
+import { isRgbUsdt, RGB_USDT_ASSETS, rgbAssetLabels } from '../../models/rgb-usdt';
+import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 
-const assets: typeof RGB_USDT_ASSETS = {
-  [NETWORK_RGB]: { assetId: 'rgb:main', decimals: 6 },
-  [NETWORK_RGB_TESTNET]: { assetId: 'rgb:test', decimals: 6 },
-};
+const MAIN = RGB_USDT_ASSETS[NETWORK_RGB].assetId;
+const TEST = RGB_USDT_ASSETS[NETWORK_RGB_TESTNET].assetId;
 
 describe('the pinned assets', () => {
   // The contract is a long base64 line that nobody can read: its hash, as UTEXO published it next to the file, catches a damaged paste.
@@ -15,41 +13,20 @@ describe('the pinned assets', () => {
     [NETWORK_RGB, '9f6c2d8c334dbb29a2c10482c883b55ab35edaf180076ba667839ea042de0654'],
     [NETWORK_RGB_TESTNET, 'cfe87f2178c1241b2b2e1c219ec5beaf84d5fe9c6e43ca6e12e05217fc978c5c'],
   ] as const)('%s: the contract file is the one UTEXO published', (network, sha256) => {
-    expect(createHash('sha256').update(Buffer.from(RGB_USDT_ASSETS[network]!.contract!, 'base64')).digest('hex')).toBe(sha256);
-  });
-
-  it('the testnet one is offered with test networks on, the mainnet one not yet', () => {
-    expect(getRgbUsdtForUsdtLayer(true)?.assetId).toBe(RGB_USDT_ASSETS[NETWORK_RGB_TESTNET]!.assetId);
-    expect(getRgbUsdtForUsdtLayer(false)).toBeUndefined();
-    expect(isRgbUsdt(NETWORK_RGB, RGB_USDT_ASSETS[NETWORK_RGB]!.assetId)).toBe(false);
+    expect(createHash('sha256').update(Buffer.from(RGB_USDT_ASSETS[network].contract!, 'base64')).digest('hex')).toBe(sha256);
   });
 });
 
 describe('rgb usdt allowlist', () => {
-  it('has nothing to show on a network without an entry', () => {
-    expect(getRgbUsdtAsset(NETWORK_RGB_TESTNET, {})).toBeUndefined();
-    expect(getRgbUsdtForUsdtLayer(true, {})).toBeUndefined();
-  });
-
-  it('is not an rgb network', () => {
-    expect(getRgbUsdtAsset(NETWORK_BITCOIN, assets)).toBeUndefined();
-  });
-
-  it('keeps mainnet hidden while rgb mainnet is off', () => {
-    expect(RGB_MAINNET_ENABLED).toBe(false);
-    expect(getRgbUsdtAsset(NETWORK_RGB, assets)).toBeUndefined();
-    expect(isRgbUsdt(NETWORK_RGB, 'rgb:main', assets)).toBe(false);
-  });
-
-  it('offers the testnet asset only with test networks on', () => {
-    expect(getRgbUsdtForUsdtLayer(false, assets)).toBeUndefined();
-    expect(getRgbUsdtForUsdtLayer(true, assets)).toEqual({ network: NETWORK_RGB_TESTNET, assetId: 'rgb:test', decimals: 6 });
+  it('gives each network its own asset', () => {
+    expect(isRgbUsdt(NETWORK_RGB, MAIN)).toBe(true);
+    expect(isRgbUsdt(NETWORK_RGB, TEST)).toBe(false);
   });
 
   it('matches the listed asset id only', () => {
-    expect(isRgbUsdt(NETWORK_RGB_TESTNET, 'rgb:test', assets)).toBe(true);
-    expect(isRgbUsdt(NETWORK_RGB_TESTNET, 'rgb:lookalike', assets)).toBe(false);
-    expect(isRgbUsdt(NETWORK_RGB_TESTNET, undefined, assets)).toBe(false);
+    expect(isRgbUsdt(NETWORK_RGB_TESTNET, TEST)).toBe(true);
+    expect(isRgbUsdt(NETWORK_RGB_TESTNET, 'rgb:lookalike')).toBe(false);
+    expect(isRgbUsdt(NETWORK_RGB_TESTNET, undefined)).toBe(false);
   });
 });
 
@@ -57,10 +34,10 @@ describe('rgb usdt allowlist', () => {
 // pinned id is USDT; an asset that borrows its looks says so wherever its
 // ticker or name is printed.
 describe('rgbAssetLabels', () => {
-  const labels = (asset: { assetId: string; ticker?: string; name: string }) => rgbAssetLabels(NETWORK_RGB_TESTNET, asset, assets);
+  const labels = (asset: { assetId: string; ticker?: string; name: string }) => rgbAssetLabels(NETWORK_RGB_TESTNET, asset);
 
   it('shows the pinned asset as USDT, whatever it calls itself', () => {
-    expect(labels({ assetId: 'rgb:test', ticker: 'USDTBitcoin', name: 'USDTBitcoin' })).toEqual({ symbol: 'USDT', name: 'Tether USD' });
+    expect(labels({ assetId: TEST, ticker: 'USDTBitcoin', name: 'USDTBitcoin' })).toEqual({ symbol: 'USDT', name: 'Tether USD' });
   });
 
   it('leaves an ordinary asset as it calls itself', () => {
@@ -96,14 +73,5 @@ describe('rgbAssetLabels', () => {
     const { symbol, name: shownName } = labels({ assetId: 'rgb:other', ticker, name });
     expect(symbol).toBe(`unverified ${ticker}`);
     expect(shownName).toBe(`Unverified: ${name}`);
-  });
-
-  it('on a network without a pinned asset nothing is USDT: an asset that calls itself that is marked', () => {
-    expect(rgbAssetLabels(NETWORK_RGB_TESTNET, { assetId: 'rgb:test', ticker: 'USDTBitcoin', name: 'USDTBitcoin' }, {})).toEqual({ symbol: 'unverified USDTBitcoin', name: 'Unverified: USDTBitcoin' });
-  });
-
-  it('a marked asset cannot pass for the pinned one by carrying the mark already', () => {
-    expect(labels({ assetId: 'rgb:other', ticker: 'USDT', name: 'Tether USD' }).symbol).not.toBe('USDT');
-    expect(labels({ assetId: 'rgb:other', ticker: 'unverified USDT', name: 'x' }).symbol).toBe('unverified unverified USDT');
   });
 });

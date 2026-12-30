@@ -25,12 +25,9 @@ describe('what a send whose backup failed is called', () => {
     expect(text).toContain('The backup of the wallet did not go through.');
   });
 
-  it.each(['broadcast', 'confirmed'] as const)('an asset transfer that is on the network (%s) is called sent', (state) => {
+  // A bitcoin payment has no state: it is on the network at once.
+  it.each(['broadcast', 'confirmed', undefined] as const)('what is on the network (%s) is called sent', (state) => {
     expect(rgbSentNotBackedUpText({ paused: false }, state)).toEqual({ title: 'Sent. Backup pending', text: 'The payment was sent. The backup of the wallet did not go through.' });
-  });
-
-  it('a bitcoin payment is on the network at once: sent', () => {
-    expect(rgbSentNotBackedUpText({ paused: false })).toEqual({ title: 'Sent. Backup pending', text: 'The payment was sent. The backup of the wallet did not go through.' });
   });
 
   it('a payment whose upload was refused says that the wallet is paused', () => {
@@ -48,14 +45,8 @@ describe('what a send whose backup failed is called', () => {
     expect(text).not.toContain('The payment was sent');
     expect(text).toContain('is not on the network');
     expect(text).toContain(RGB_USED_ELSEWHERE_MESSAGE);
-  });
-
-  // The upload that had no answer may have reached the server: the install
-  // that restored it has the transfer and can finish it. "Not sent" invited
-  // a second payment from there.
-  it('and does not call it "not sent" either: the cloud copy may hold it', () => {
-    const { title, text } = rgbSentNotBackedUpText({ paused: true }, 'waiting_receiver');
-
+    // The upload that had no answer may have reached the server: the install that restored it has the transfer and
+    // can finish it. "Not sent" invited a second payment from there.
     expect(`${title} ${text}`).not.toMatch(/not sent/i);
     expect(text).toContain('look at the balance of the asset before you pay again');
   });

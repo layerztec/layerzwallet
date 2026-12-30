@@ -145,7 +145,17 @@ export const ActionPopupButton: React.FC<{
 };
 
 // Switch Component
-export const Switch = <T extends string>({ items, activeItem, onItemClick }: { items: T[]; activeItem: T; onItemClick: (item: T) => void }) => {
+export const Switch = <T extends string>({
+  items,
+  activeItem,
+  onItemClick,
+  label = capitalizeFirstLetter,
+}: {
+  items: T[];
+  activeItem: T;
+  onItemClick: (item: T) => void;
+  label?: (item: T) => string;
+}) => {
   return (
     <div
       style={{
@@ -173,7 +183,7 @@ export const Switch = <T extends string>({ items, activeItem, onItemClick }: { i
             outline: 'none',
           }}
         >
-          {capitalizeFirstLetter(item)}
+          {label(item)}
         </button>
       ))}
     </div>

@@ -1,7 +1,7 @@
 import { useSWRConfig } from 'swr';
 import { NETWORK_ARK, NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_RGB, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT, Networks } from '../types/networks';
 import { StringNumber } from '../types/string-number';
-import { getRgbUsdtAsset } from '@shared/models/rgb-usdt';
+import { RGB_USDT_MAINNET as rgbUsdt } from '@shared/models/rgb-usdt';
 import { USDT_TOKENS, getTokenInfo } from '@shared/models/token-list';
 
 /**
@@ -89,9 +89,7 @@ export function useCachedBalance(network: Networks, accountNumber: number): { ba
       }
 
       // Mainnet only: a testnet asset has no value and stays out of the total.
-      const rgbUsdt = getRgbUsdtAsset(NETWORK_RGB);
       if (
-        rgbUsdt &&
         !checked.has(rgbUsdt.assetId) &&
         key.includes(`tokenBalanceFetcher`) &&
         key.includes(`accountNumber:${accountNumber}`) &&

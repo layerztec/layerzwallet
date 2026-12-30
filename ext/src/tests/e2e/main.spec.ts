@@ -10,6 +10,7 @@ import {
   fillOnboardingImport,
   getPopupPage,
   helperImportWallet,
+  helperPassRgbCheck,
   sleep,
 } from './helpers';
 import BigNumber from 'bignumber.js';
@@ -244,6 +245,7 @@ test('onboarding: has encrypted mnemonic but has not accepted terms of service',
   await assertOnboardingChoosePassword(page);
   await fillOnboardingChoosePassword(page);
   await page.getByRole('button', { name: 'Set password' }).click();
+  await helperPassRgbCheck(page);
 
   await assertOnboardingAcceptTermsOfService(page);
   // Don't click Agree & continue
@@ -266,6 +268,7 @@ test('onboarding: has encrypted mnemonic and has accepted terms of service', asy
   await assertOnboardingChoosePassword(page);
   await fillOnboardingChoosePassword(page);
   await page.getByRole('button', { name: 'Set password' }).click();
+  await helperPassRgbCheck(page);
 
   await assertOnboardingAcceptTermsOfService(page);
   await page.getByRole('button', { name: 'Accept Terms' }).click();

@@ -10,9 +10,9 @@ import { useExchangeRate } from '@shared/hooks/useExchangeRate';
 import { useTokenBalance } from '@shared/hooks/useTokenBalance';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
 import { fiatOnRamp } from '@shared/models/fiat-on-ramp';
-import { getDecimalsByNetwork, getIsTestnet, getTickerByNetwork } from '@shared/models/network-getters';
+import { getDecimalsByNetwork, getIsTestnet, getNetworkLabel, getTickerByNetwork } from '@shared/models/network-getters';
 import { USDT_TOKENS } from '@shared/models/token-list';
-import { capitalizeFirstLetter, formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
+import { formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { IBackgroundCaller } from '@shared/types/IBackgroundCaller';
 import { NETWORK_BITCOIN, NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT, Networks } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
@@ -129,7 +129,7 @@ const BalanceLightning = forwardRef<{ refresh: () => void }, BalanceProps>(({ ne
       const formattedBalance = balance !== undefined ? formatBalance(balance, Number(getDecimalsByNetwork(net)), 8) : '—';
       const formattedFiatBalance = exchangeRate !== undefined && balance !== undefined ? '$' + formatFiatBalance(balance, Number(getDecimalsByNetwork(net)), Number(exchangeRate)) : '$—';
       const networkTicker = getTickerByNetwork(net);
-      const networkName = capitalizeFirstLetter(net);
+      const networkName = getNetworkLabel(net);
 
       return (
         <tr

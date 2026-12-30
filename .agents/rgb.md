@@ -5,9 +5,9 @@ RGB assets on Bitcoin L1 through UTEXO's SDKs (rgb-lib). The asset that matters 
 ## What ships, what is off
 
 - Two networks in `shared/types/networks.ts`: `rgb` (mainnet) and `rgb_testnet`. RGB testnet is the public Bitcoin **signet**, the chain UTEXO's Mint sandbox mints to.
-- `RGB_MAINNET_ENABLED = false`: mainnet is not in the network list. It waits for a production cloud-backup server from UTEXO (see "Before mainnet").
+- Mainnet (`rgb`, shown as "RGB") is a network like any other. Everyone has it in the network list, its USDT is the "via Bitcoin" USDT of the USDT layer, and a seed import checks the backup of its wallet. Its servers are in `shared/modules/rgb-engine.ts` (`RGB_MAINNET_VSS_URL`, `RGB_MAINNET_PROXY`, `RGB_MAINNET_ESPLORA`).
 - RGB testnet is a test network: it shows only with "Show testnets" on.
-- `getReachableRgbNetwork()` / `useReachableRgbNetwork()` answer "can this user reach an RGB network at all". While the answer is no, nothing RGB-only runs or shows: no RGB step at seed import, no RGB entries in Tools and Settings, no WalletConnect client. Opening an RGB wallet creates it and uploads its backup to a UTEXO server, and that must not happen for a user who never saw RGB.
+- The RGB-only parts outside an RGB network work on mainnet: the step at seed import, the backup entries in Tools and Settings (these act on the test network while it is the selected one). The test wallet is never made for a user with test networks hidden: opening an RGB wallet creates it and uploads its backup to a UTEXO server (`lazyInitWallet` refuses, see "WalletConnect"). The Issue and UTXOs buttons of the mobile RGB home show on both RGB networks once "Show RGB Tools" is on (Tools, off by default). The WalletConnect client is for the test network only.
 - Mobile (iOS, Android), the browser extension and the desktop app have RGB. The desktop app has the core of it: balance, assets, receive, send, the backup notice (see "Known limits" for what it lacks).
 - Lightning over RGB is not part of this.
 
@@ -77,7 +77,7 @@ Because the engines cannot see each other, a phone and an extension on one seed 
 - `rgbExtensionPhrase()` is applied in one place per app, `ext/src/modules/rgb-adapter.ts` and `desktop/src/mainview/modules/rgb-adapter.ts`. Keys, cloud identity, local data and the backup-file password all follow from it.
 - To derive it outside the app, use any BIP-85 tool: BIP-39 application, English, 12 words, index 827166. `shared/tests/unit-vi/bip85.test.ts` has the vectors.
 
-The RGB wallet of the extension is a different wallet from the one in the mobile app: other addresses, other balances. Every RGB home screen says so (`RGB_SEPARATE_WALLETS_NOTE`). Assets move between them by a normal send.
+The RGB wallet of the extension is a different wallet from the one in the mobile app: other addresses, other balances. The RGB home of the extension and of the desktop app says so (`RGB_SEPARATE_WALLETS_NOTE`); the mobile one does not. Assets move between them by a normal send.
 
 The desktop app runs the same engine on the same child phrase, so the extension and the desktop app are one RGB wallet with one cloud copy. They are two installs of it: the stop keeps it to one of them at a time. Seen on 2026-12-29: the desktop app opened the extension's wallet from the cloud copy, and the extension then showed "RGB is paused in this browser".
 
@@ -102,7 +102,7 @@ The desktop app runs the same engine on the same child phrase, so the extension 
 
 ## WalletConnect (mobile)
 
-A link into the mobile app can open any screen with any parameters. `lazyInitWallet`, where every wallet is made, refuses RGB mainnet while it is switched off and does not make the RGB test wallet while test networks are hidden (it reads the setting from storage; a wallet that is already open stays in use). `networkFromLink()` keeps an RGB network the user cannot reach out of the screens that show or select the network a link names (Receive, RGB Receive, Send, LNURL withdraw). The RGB and WalletConnect screens and the whole send flow (`send/*`, every network's) are in the list of screens that lock again with the app (`MAIN_APP_SCREENS`).
+A link into the mobile app can open any screen with any parameters. `lazyInitWallet`, where every wallet is made, does not make the RGB test wallet while test networks are hidden (it reads the setting from storage; a wallet that is already open stays in use). `networkFromLink()` keeps the RGB test network, for a user with test networks hidden, out of the screens that show or select the network a link names (Receive, RGB Receive, Send, LNURL withdraw). The RGB and WalletConnect screens and the whole send flow (`send/*`, every network's) are in the list of screens that lock again with the app (`MAIN_APP_SCREENS`).
 
 `mobile/src/features/walletconnect/` lets a dApp (UTEXO's Mint console) talk to the wallet over WalletConnect with the WebRGB methods. It serves RGB testnet only: read calls and receive requests. Connecting a dApp asks the user first, and so does every call that creates a receive request. A receive request is handed to the dApp only when its upload went through (`runChange(…, 'required')`): the dApp pays it at once and shows nothing of the wallet's backup notice, so with the backup server down the call fails and is made again later. It needs `EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID` at build time and does not start while test networks are hidden. Hidden while it runs, it answers no request and accepts no new connection until they are shown again.
 
@@ -117,14 +117,14 @@ The cloud copy is not deleted by any of them.
 
 ## Tests
 
-- Unit: `shared/tests/unit-vi/rgb-*.test.ts`, `bip85.test.ts`, `lazy-init-rgb-pinning.test.ts`; `ext/src/tests/unit-vi/rgb-adapter.test.ts`, `token-row-routes.test.ts`; `mobile/src/tests/unit-vi/rgb-adapter.test.ts`, `token-icon.test.ts`, `wc-*.test.ts`.
-- Extension e2e: `ext/src/tests/e2e/rgb-*.spec.ts`. They talk to UTEXO's testnet servers and share cloud state per seed, so run them with `--workers=1`. The seeds in `rgb-e2e-seeds.ts` are throwaway and hold nothing. Changing them gives the specs a clean cloud state.
+- Unit: `shared/tests/unit-vi/rgb-*.test.ts`, `bip85.test.ts`, `lazy-init-rgb-pinning.test.ts`; `ext/src/tests/unit-vi/rgb-adapter.test.ts`; `mobile/src/tests/unit-vi/rgb-adapter.test.ts`, `token-icon.test.ts`, `wc-*.test.ts`.
+- Extension e2e: `ext/src/tests/e2e/rgb-*.spec.ts`. They talk to UTEXO's servers (every import checks the mainnet backup on the production one, the rest runs on the test network) and share cloud state per seed, so run them with `--workers=1`. The seeds in `rgb-e2e-seeds.ts` are throwaway and hold nothing. Changing them gives the specs a clean cloud state.
 
 ## Known limits
 
 - Extension: closing the popup stops the engine mid-operation. The queue and the ledger make this safe for funds, and the user may have to retry.
 - Extension: the engine holds its storage for one page. A second extension page (the popup and a tab) shows the wallet as not open, with the reason from `rgbOpenErrorText()`, and opens it by itself once the first page is closed.
-- No history of RGB transfers in the extension. The USDT layer shows the testnet asset to users with test networks on, but its history lists RGB transfers of mainnet only (`useTransactions`).
+- No history of RGB transfers in the extension. On mobile the USDT layer lists the RGB transfers of mainnet (`useTransactions`).
 - A wallet that holds nothing yet (no asset, transfer, request or bitcoin) takes the cloud copy at every open, so it opens only while the backup server answers. Once it holds anything it opens from the local state. The notice says why and retries.
 - One RGB wallet for every pocket (account number): the engines have no account to pass, so `lazyInitWallet` pins RGB to account 0, as it does for Liquid. Switching the pocket shows the same RGB wallet.
 - With the indexer or the whole network out of reach, a wallet that holds something still opens and shows its last known balances and open requests. Nothing marks them as unchecked (the other networks of the app behave the same). Seen on Android with the network off and in the extension with the indexer blocked; a send in that state was not tried.
@@ -140,15 +140,15 @@ The cloud copy is not deleted by any of them.
 - Nothing shows the extension's child phrase to the user.
 - Desktop lacks: the backup file (export and import), the RGB step at seed import (the wallet takes the cloud copy at its first open instead, without the notice), the USDT layer, a history screen, a QR scanner on Send, the buttons on an asset row. Its Send asks for no password before the confirm, like the other desktop sends.
 
-## Before mainnet
+## Still open
 
-1. A production VSS server from UTEXO. The only one today is their dev server, which must not hold the only copy of real funds, so both adapters give mainnet no VSS at all and `RGB_MAINNET_ENABLED` stays off. With a server: set its URL in both adapters, then run the import step and the stop against it.
-2. Mainnet endpoints: the proxy (`rpcs://rgb-proxy.utexo.com/json-rpc`), a bitcoin indexer of our own, an Arbitrum RPC that is not the public one. A local extension build with the flag on (2026-12-26, an empty seed, nothing sent or received) opened the mainnet wallet with the SDK's defaults: it listed USDT by the pinned id, made a request that names that id, and talked to `rgb-proxy.utexo.com`, `esplora-01.mint.utexo.com` and `arb1.arbitrum.io`. With no VSS it said "No cloud backup yet" on Home and on Receive. The testnet and the mainnet wallet of one seed opened side by side. The network was listed as "Rgb": it needs a display name.
+1. The production VSS server (`RGB_MAINNET_VSS_URL`, named by UTEXO on 2026-12-30) has run only under the extension e2e suite. Still to run against it: the import step and the stop on a phone and on desktop, and the Maestro restore flows.
+2. Mainnet endpoints. The proxy (`rpcs://rgb-proxy.utexo.com/json-rpc`) and the indexer (`https://esplora-01.mint.utexo.com`) are UTEXO's and pinned in `rgb-engine.ts`, for the native engine too (its own default is an Electrum server of a third party). Open: a bitcoin indexer of our own, and an Arbitrum RPC that is not the public one (`RGB_EVM_RPC_URLS`).
 3. A way to see the extension's child phrase, so its wallet can be recovered without the extension.
 4. The extension's engine out of the popup, so an operation survives the popup closing.
 5. Accept incoming transfers without an RGB screen open, and tell the user about them.
 6. UTEXO's Wallet UX Guide asks for USDT as a plain asset without the word "RGB" and without a network of its own in the default flows, for its seven transfer states by name, and for a "USDT · Bitcoin" tag with a "send only USDT" warning on Receive. None of this is done.
-7. Fees: the rate is fixed (`RgbWallet.feeRateFor`: 1 sat/vB on testnet, 5 on mainnet) and the size is a typical one. Mainnet needs a real fee estimate, and the sizes checked against real transactions. Amounts as `bigint` once the SDK takes them.
+7. Fees: a send pays the rate the user picks from the indexer's estimates (`feeRates()`, `useRgbFeeRate`: slow, medium, fast for 144, 18 and 1 blocks; medium unless changed; the extension also takes a typed rate), but the size is a typical one, to be checked against real transactions. What the wallet does on its own (outputs for assets) and a send while no estimate has come still pay the fixed `RgbWallet.feeRateFor` (1 sat/vB on testnet, 5 on mainnet). There is no way to raise the fee of a transaction that is already out. Amounts as `bigint` once the SDK takes them.
 8. One full pass with real USDT: mint, receive, send back.
 9. Decide whether an empty wallet that this install has opened before may open without the backup server (see "Known limits"): on mainnet a user's first receive would otherwise depend on that server.
 10. Decide whether a send may reach the network while its backup is failing (see "Known limits"). Holding it back means no refresh until an upload succeeds, so the wallet also stops seeing incoming transfers for that time.

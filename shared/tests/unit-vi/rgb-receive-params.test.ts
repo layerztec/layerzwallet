@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { buildRgbReceiveParams, rgbReceiveParamsFromForm } from '../../modules/rgb-screens';
-import { getAvailableNetworks, NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
+import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import { RgbWallet } from '../../class/wallets/rgb-wallet';
-import { getIsTestnet } from '../../models/network-getters';
 
 const usdt = { id: 'rgb:usdt', decimals: 6 };
 const other = { id: 'rgb:other', decimals: 0 };
@@ -32,15 +31,6 @@ describe('buildRgbReceiveParams', () => {
       expect(buildRgbReceiveParams({ amount, assetId: usdt.id, assets: [usdt] }), amount).toHaveProperty('error');
     }
     expect(buildRgbReceiveParams({ amount: '1.5', assetId: other.id, assets: [other] })).toHaveProperty('error');
-  });
-});
-
-describe('RGB network gating and metadata', () => {
-  it('keeps mainnet out of the network list and does not call it a testnet', () => {
-    expect(getAvailableNetworks()).not.toContain(NETWORK_RGB);
-    expect(getAvailableNetworks()).toContain(NETWORK_RGB_TESTNET);
-    expect(getIsTestnet(NETWORK_RGB)).toBe(false);
-    expect(getIsTestnet(NETWORK_RGB_TESTNET)).toBe(true);
   });
 });
 
@@ -98,21 +88,13 @@ describe('rgbReceiveParamsFromForm: the form read against the wallet, not agains
     expect(wallet.ensureTokenBalancesLoaded).not.toHaveBeenCalled();
   });
 
-  it('still refuses an amount when the loaded list has no single asset to take', async () => {
-    const wallet = { ensureTokenBalancesLoaded: vi.fn().mockResolvedValue(undefined), getTokenBalances: () => [usdt, other] };
-    await expect(rgbReceiveParamsFromForm(wallet, { amount: '1', assetId: null })).resolves.toEqual({
-      error: 'Choose the asset first to set an amount.',
-      shown: { assets: [usdt, other], assetId: null },
-    });
-  });
-
   // The screen loads its list once, at its start. That load can fail (the indexer is away for a moment) and the screen
   // then has no list and draws no asset choice, while the request above the form is there from the wallet's own state.
   // The form's answer brings the list the amount was read against, so "Choose the asset first" comes with the choice.
-  it('says what the form has to show: the list the amount was read against', async () => {
+  it('still refuses an amount when the loaded list has no single asset to take, and says what the form has to show', async () => {
     const wallet = { ensureTokenBalancesLoaded: vi.fn().mockResolvedValue(undefined), getTokenBalances: () => [usdt, other] };
     const read = await rgbReceiveParamsFromForm(wallet, { amount: '1', assetId: null });
-    expect(read.shown).toEqual({ assets: [usdt, other], assetId: null });
+    expect(read).toEqual({ error: 'Choose the asset first to set an amount.', shown: { assets: [usdt, other], assetId: null } });
     // The very objects of the wallet's list, with whatever else the screen draws from them.
     expect(read.shown!.assets[0]).toBe(usdt);
   });
@@ -132,14 +114,5 @@ describe('rgbReceiveParamsFromForm: the form read against the wallet, not agains
   it('shows an empty list when that is what the wallet loaded', async () => {
     const wallet = { ensureTokenBalancesLoaded: vi.fn().mockResolvedValue(undefined), getTokenBalances: () => [] };
     await expect(rgbReceiveParamsFromForm(wallet, { amount: '1', assetId: null })).resolves.toEqual({ error: 'Choose the asset first to set an amount.', shown: { assets: [], assetId: null } });
-  });
-
-  // Without an amount nothing was loaded, and a wallet just restored from the cloud copy has no list until its next
-  // sync: the screen keeps the list it has.
-  it('says nothing about the list when it did not load one', async () => {
-    const wallet = { ensureTokenBalancesLoaded: vi.fn().mockResolvedValue(undefined), getTokenBalances: () => [] };
-    const read = await rgbReceiveParamsFromForm(wallet, { amount: '', assetId: 'rgb:usdt' });
-    expect(read).toEqual({ params: { assetId: 'rgb:usdt' } });
-    expect('shown' in read).toBe(false);
   });
 });

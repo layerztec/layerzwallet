@@ -17,9 +17,6 @@ import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
 const DEFAULT_NUM = '5';
 const DEFAULT_SIZE = '1000';
-// Mirrors RgbWallet.defaultFeeRate(): 1 sat/vB on testnet, 5 on mainnet. Kept
-// here so the debug screen doesn't need to widen the public wallet API.
-const defaultFeeRateFor = (n: string) => (n === NETWORK_RGB_TESTNET ? '1' : '5');
 
 function truncMid(s: string, head = 8, tail = 8): string {
   if (s.length <= head + tail + 1) return s;
@@ -39,7 +36,7 @@ export default function UtxoManagerScreen() {
 
   const [numStr, setNumStr] = useState(DEFAULT_NUM);
   const [sizeStr, setSizeStr] = useState(DEFAULT_SIZE);
-  const [feeRateStr, setFeeRateStr] = useState(defaultFeeRateFor(network));
+  const [feeRateStr, setFeeRateStr] = useState(String(RgbWallet.feeRateFor(network)));
 
   const load = useCallback(async () => {
     if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return;

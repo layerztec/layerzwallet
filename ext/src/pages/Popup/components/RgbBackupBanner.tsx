@@ -22,23 +22,19 @@ const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }
   if (status === 'synced' && !isClosed) return null;
 
   const isFailed = status === 'failed';
-  // No VSS server is configured for this build: retrying cannot help, so say what that means instead of offering a retry.
-  const isUnavailable = isFailed && lastError?.kind === 'unavailable';
   // The cloud copy is another install's (same seed in another browser): the wallet refuses to change state until this one takes that copy.
   const isConflict = isFailed && lastError?.kind === 'conflict';
-  const title = isClosed ? 'The RGB wallet is not open' : isConflict ? 'RGB is paused in this browser' : isUnavailable ? 'No cloud backup yet' : isFailed ? 'Backup failed' : 'Backup pending';
+  const title = isClosed ? 'The RGB wallet is not open' : isConflict ? 'RGB is paused in this browser' : isFailed ? 'Backup failed' : 'Backup pending';
   const detail = isClosed
     ? `${openError} Click to try again.`
     : isConflict
       ? 'The cloud backup of this RGB wallet no longer matches this browser, usually because the wallet was used in another one. RGB is paused here to protect your assets. Click to restore from the cloud backup.'
-      : isUnavailable
-        ? 'RGB assets cannot be restored from the recovery phrase alone, and this build has no cloud backup. Removing the extension or clearing browser data loses the RGB assets held here.'
-        : isFailed
-          ? `${pendingCount} change${pendingCount === 1 ? '' : 's'} not yet saved to backup. Tap to retry — until then, recovery on a new device may be missing recent activity.`
-          : `${pendingCount} change${pendingCount === 1 ? ' is' : 's are'} syncing to backup. Usually clears within seconds.`;
+      : isFailed
+        ? `${pendingCount} change${pendingCount === 1 ? '' : 's'} not yet saved to backup. Tap to retry — until then, recovery on a new device may be missing recent activity.`
+        : `${pendingCount} change${pendingCount === 1 ? ' is' : 's are'} syncing to backup. Usually clears within seconds.`;
 
   const handlePress = async () => {
-    if (isRetrying || isUnavailable) return;
+    if (isRetrying) return;
     if (isClosed) {
       setIsRetrying(true);
       try {

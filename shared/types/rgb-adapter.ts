@@ -5,7 +5,7 @@ export type RgbNetwork = 'mainnet' | 'testnet';
  * types: when the two platforms ship different core versions, Pick-ing from either package's types breaks the
  * other build. Signatures mirror the calls shared code actually makes; loosely-typed members are pass-throughs.
  */
-export interface IRgbWalletBase {
+export interface IRgbWallet {
   dispose(): Promise<void>;
   getAddress(): Promise<string>;
   getBtcBalance(): Promise<any>;
@@ -45,13 +45,9 @@ export interface IRgbWalletBase {
   restoredFromCloud?: boolean;
 }
 
-export type IRgbWallet = IRgbWalletBase;
-
 export interface IRgbAdapterCreateParams {
   mnemonic: string;
   network: RgbNetwork;
-  /** Cloud-backup server override. Without it the adapter decides (its `vssUrlFor`). */
-  vssServerUrl?: string;
 }
 
 /**

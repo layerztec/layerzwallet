@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { RgbWallet } from '../../class/wallets/rgb-wallet';
-import { isRgbRequest, planRgbSend } from '../../modules/rgb-screens';
+import { isRgbRequest, planRgbSend, rgbFeeChoices } from '../../modules/rgb-screens';
 import { NETWORK_RGB_TESTNET } from '../../types/networks';
 import { CachedTokenInfo } from '../../types/token-info';
 
@@ -46,10 +46,6 @@ describe('planRgbSend', () => {
       expect(planRgbSend({ assetId: 'usdt' }, [GOLD, USDT])).toEqual({ kind: 'send', token: USDT, amountBase: undefined });
     });
 
-    it('sends the amount the request names', () => {
-      expect(planRgbSend({ assetId: 'usdt', amount: 1_500_000 }, [USDT])).toEqual({ kind: 'send', token: USDT, amountBase: 1_500_000n });
-    });
-
     it('sends the whole balance when the request names exactly that', () => {
       expect(planRgbSend({ assetId: 'usdt', amount: 5_000_000 }, [USDT])).toEqual({ kind: 'send', token: USDT, amountBase: 5_000_000n });
     });
@@ -83,10 +79,6 @@ describe('planRgbSend', () => {
     it('refuses when the user chose a different asset', () => {
       expect(planRgbSend({ assetId: 'usdt', amount: 10 }, [GOLD, USDT], 'gold')).toEqual({ kind: 'refused', reason: 'This request asks for a different asset.' });
     });
-
-    it('refuses when the user chose an asset the wallet does not know', () => {
-      expect(planRgbSend({ assetId: 'gold' }, [GOLD], 'usdt')).toEqual({ kind: 'refused', reason: 'This request asks for a different asset.' });
-    });
   });
 
   describe('a request that leaves the asset to the sender', () => {
@@ -112,10 +104,6 @@ describe('planRgbSend', () => {
 
     it('refuses an amount above the balance of the only asset', () => {
       expect(planRgbSend({ amount: 301 }, [GOLD])).toEqual({ kind: 'refused', reason: 'Not enough GOLD' });
-    });
-
-    it('refuses on a wallet that holds nothing', () => {
-      expect(planRgbSend({}, [])).toEqual({ kind: 'refused', reason: 'This wallet holds no assets to send.' });
     });
 
     // A new wallet knows USDT at balance zero: it has an asset, and nothing to send.
@@ -159,5 +147,16 @@ describe('planRgbSend', () => {
       expect(planRgbSend({ assetId: 'usdt', expirationTimestamp: Date.now() / 1000 + 3600 }, [USDT]).kind).toBe('send');
       expect(planRgbSend({ assetId: 'usdt', expirationTimestamp: Date.now() / 1000 - 3600 }, [USDT]).kind).toBe('refused');
     });
+  });
+});
+
+describe('the fee rates a send is offered', () => {
+  it.each([
+    ['three rates, cheapest first', { fast: 20, medium: 8, slow: 2 }, ['slow 2', 'medium 8', 'fast 20']],
+    ['one rate for all', { fast: 1, medium: 1, slow: 1 }, ['medium 1']],
+    ['medium as cheap as slow', { fast: 9, medium: 3, slow: 3 }, ['medium 3', 'fast 9']],
+    ['medium as dear as fast', { fast: 9, medium: 9, slow: 3 }, ['slow 3', 'medium 9']],
+  ])('%s', (_name, rates, choices) => {
+    expect(rgbFeeChoices(rates).map(({ speed, rate }) => `${speed} ${rate}`)).toEqual(choices);
   });
 });

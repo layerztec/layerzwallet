@@ -14,6 +14,11 @@ export const SETTINGS_CONFIG = {
     options: ['ON', 'OFF'] as const,
     default: 'OFF' as const,
   },
+  // Mobile: the Issue and UTXOs buttons of the RGB home.
+  showRgbTools: {
+    options: ['ON', 'OFF'] as const,
+    default: 'OFF' as const,
+  },
   seedEncrypted: {
     options: ['ON', 'OFF'] as const,
     default: 'OFF' as const,

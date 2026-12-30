@@ -36,6 +36,7 @@ import { AssetId } from '../../../types/asset';
 import type { SendQuote } from '../../../types/send-quote';
 import {
   getAvailableNetworks,
+  isRgbNetwork,
   NETWORK_ARK,
   NETWORK_ARK_MUTINYNET,
   NETWORK_BITCOIN,
@@ -90,9 +91,12 @@ const MCP_LIGHTNING_PAY_NETWORKS = [NETWORK_SPARK, NETWORK_ARK] as const;
 
 const mcpLightningPayNetworkSchema = z.enum(MCP_LIGHTNING_PAY_NETWORKS);
 
-/** Mainnet-style networks exposed to MCP (no testnets, Lightning, or USDT). Ark mainnet is listable; ark_mutinynet is filtered as a testnet. */
+/**
+ * Mainnet-style networks exposed to MCP (no testnets, Lightning, or USDT). Ark mainnet is listable; ark_mutinynet is filtered as a testnet.
+ * No RGB: its wallet is one for every pocket (`lazyInitWallet` pins it to account 0), so the agent's pocket would read and hand out the user's own.
+ */
 function mcpListableNetworks(): Networks[] {
-  return getAvailableNetworks().filter((n) => !getIsTestnet(n) && n !== NETWORK_LIGHTNING && n !== NETWORK_USDT);
+  return getAvailableNetworks().filter((n) => !getIsTestnet(n) && n !== NETWORK_LIGHTNING && n !== NETWORK_USDT && !isRgbNetwork(n));
 }
 
 /** Positive integer string for token amounts in smallest units (no precision loss). */

@@ -1,4 +1,4 @@
-import { capitalizeFirstLetter } from '@shared/modules/string-utils';
+import { getNetworkLabel } from '@shared/models/network-getters';
 import { Networks } from '@shared/types/networks';
 
 import { getNetworkImageUrl } from '../utils/network-assets';
@@ -17,7 +17,7 @@ export function NetworkDropdownLabel({ network }: NetworkDropdownLabelProps) {
           <img src={iconUrl} alt="" />
         </span>
       ) : null}
-      <span className="dropdown-network-option-label">{capitalizeFirstLetter(network)}</span>
+      <span className="dropdown-network-option-label">{getNetworkLabel(network)}</span>
     </span>
   );
 }

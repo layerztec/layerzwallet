@@ -30,21 +30,16 @@ const RgbBackupBanner: React.FC<{ network?: Networks; onRecovered?: () => void }
   if (status === 'synced' && !isClosed) return null;
 
   const isFailed = status === 'failed';
-  // No cloud backup on this network (mainnet has no VSS server yet). Retrying is pointless, so the banner points at
-  // the one real safety net: the manually exported backup file.
-  const isUnavailable = isFailed && lastError?.kind === 'unavailable';
   // The cloud copy is another install's (same seed on another device): the wallet refuses to change state until this one takes that copy.
   const isConflict = isFailed && lastError?.kind === 'conflict';
-  const title = isClosed ? 'The RGB wallet is not open' : isConflict ? 'RGB is paused on this device' : isUnavailable ? 'No cloud backup yet' : isFailed ? 'Backup failed' : 'Backup pending';
+  const title = isClosed ? 'The RGB wallet is not open' : isConflict ? 'RGB is paused on this device' : isFailed ? 'Backup failed' : 'Backup pending';
   const detail = isClosed
     ? `${openError} Tap to try again.`
     : isConflict
       ? 'The cloud backup of this RGB wallet no longer matches this device, usually because the wallet was used on another one. RGB is paused here to protect your assets. Tap to restore from the cloud backup.'
-      : isUnavailable
-        ? 'RGB assets cannot be restored from the recovery phrase alone. Export an RGB backup file in Settings → Tools after every receive or send, and keep it with your recovery phrase.'
-        : isFailed
-          ? `${pendingCount} change${pendingCount === 1 ? '' : 's'} not yet saved to backup. Tap to retry — until then, recovery on a new device may be missing recent activity.`
-          : `${pendingCount} change${pendingCount === 1 ? ' is' : 's are'} syncing to backup. Usually clears within seconds.`;
+      : isFailed
+        ? `${pendingCount} change${pendingCount === 1 ? '' : 's'} not yet saved to backup. Tap to retry — until then, recovery on a new device may be missing recent activity.`
+        : `${pendingCount} change${pendingCount === 1 ? ' is' : 's are'} syncing to backup. Usually clears within seconds.`;
 
   const restore = async () => {
     setIsRetrying(true);
@@ -78,13 +73,6 @@ const RgbBackupBanner: React.FC<{ network?: Networks; onRecovered?: () => void }
           { text: 'Cancel', style: 'cancel' },
           { text: 'Restore', style: 'destructive', onPress: () => void restore() },
         ]
-      );
-      return;
-    }
-    if (isUnavailable) {
-      Alert.alert(
-        'No cloud backup yet',
-        'This build has no cloud backup service. To restore RGB assets on another device you need both your recovery phrase and an RGB backup file (Settings → Tools → Export RGB Backup File). Export a new file after every receive or send.'
       );
       return;
     }

@@ -8,11 +8,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Pressable from './Pressable';
 import { getAvailableNetworks, NETWORK_BITCOIN, NETWORK_USDT, Networks } from '@shared/types/networks';
 import { getNetworkGradient, gradients as sharedGradients } from '@shared/constants/Colors';
-import { getIsTestnet, getTickerByNetwork, getDecimalsByNetwork } from '@shared/models/network-getters';
+import { getDecimalsByNetwork, getIsTestnet, getNetworkLabel, getTickerByNetwork } from '@shared/models/network-getters';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { useCachedBalance } from '@shared/hooks/useCachedBalance';
 import { useCachedExchangeRate } from '@shared/hooks/useCachedExchangeRate';
-import { capitalizeFirstLetter, formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
+import { formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { ThemedText } from '@/components/ThemedText';
 
 const logo = require('@/assets/images/ui/logo-main-screen.svg');
@@ -206,7 +206,7 @@ const useNetworkCards = (accountNumber: number): LayerCard[] => {
       const ticker = getTickerByNetwork(network);
 
       return {
-        name: capitalizeFirstLetter(network),
+        name: getNetworkLabel(network),
         ticker: ticker,
         balance: '0.00000',
         usdValue: isTestnet ? 'Testnet' : '$0.00',

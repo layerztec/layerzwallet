@@ -8,10 +8,11 @@ import HomeActionButton from './HomeActionButton';
 import { ThemedText } from './ThemedText';
 import { getNetworkImageAsset } from '@/utils/networkAssets';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { useSetting } from '@shared/hooks/useSettings';
 import { fiatOnRamp } from '@shared/models/fiat-on-ramp';
 import { useRgbUsdtActions } from '@/hooks/useRgbUsdtActions';
 import { USDT_TOKENS } from '@shared/models/token-list';
-import { NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_RGB, NETWORK_RGB_TESTNET, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT, Networks } from '@shared/types/networks';
+import { isRgbNetwork, NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT, Networks } from '@shared/types/networks';
 import { ReceiveTokenProps } from '@/app/Receive';
 import { SendTokenEvmProps } from '@/app/SendTokenEvm';
 import { SendParams } from '@/app/send';
@@ -38,6 +39,7 @@ interface ActionButtonsProps {
 export default function ActionButtons({ onFundPress, highlightReceive = false, onReceivePress }: ActionButtonsProps) {
   const router = useRouter();
   const { network } = useContext(NetworkContext);
+  const showsRgbTools = useSetting('showRgbTools') === 'ON' && isRgbNetwork(network);
 
   const canBuyWithFiat = fiatOnRamp?.[network]?.canBuyWithFiat;
   const { data: geoData } = useSWR('ifconfig-co-json', async () => {
@@ -95,7 +97,7 @@ export default function ActionButtons({ onFundPress, highlightReceive = false, o
     { children: <Action network={NETWORK_ROOTSTOCK} text="Send rUSDT via Rootstock" />, onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][2]) },
     { children: <Action network={NETWORK_LIQUID} text="Send USDT via Liquid" />, onClick: handleSendUSDTViaLiquid },
     { children: <Action network={NETWORK_SPARK} text="Send USDB via Spark" />, onClick: handleSendUSDBViaSpark },
-    ...(rgbUsdt ? [{ children: <Action network={rgbUsdt.network} text={rgbUsdt.sendText} />, onClick: rgbUsdt.send }] : []),
+    { children: <Action network={rgbUsdt.network} text={rgbUsdt.sendText} />, onClick: rgbUsdt.send },
     { children: <Action text="Cancel" />, onClick: () => {} },
   ];
 
@@ -118,7 +120,7 @@ export default function ActionButtons({ onFundPress, highlightReceive = false, o
     { children: <Action network={NETWORK_ROOTSTOCK} text="Receive via Rootstock" />, onClick: handleReceiveTokenViaRootstock },
     { children: <Action network={NETWORK_LIQUID} text="Receive via Liquid" />, onClick: handleReceiveTokenViaLiquid },
     { children: <Action network={NETWORK_SPARK} text="Receive via Spark" />, onClick: handleReceiveTokenViaSpark },
-    ...(rgbUsdt ? [{ children: <Action network={rgbUsdt.network} text={rgbUsdt.receiveText} />, onClick: rgbUsdt.receive }] : []),
+    { children: <Action network={rgbUsdt.network} text={rgbUsdt.receiveText} />, onClick: rgbUsdt.receive },
     { children: <Action text="Cancel" />, onClick: () => {} },
   ];
 
@@ -159,7 +161,7 @@ export default function ActionButtons({ onFundPress, highlightReceive = false, o
       );
     }
 
-    if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {
+    if (isRgbNetwork(network)) {
       return (
         <ActionPopupButton actions={rgbReceiveActions} title="What to receive">
           <HomeActionButton title="Receive" icon={{ name: 'call-received', type: 'material', size: 24 }} onPress={() => {}} glow={highlightReceive} testID="ReceiveButton" />
@@ -179,15 +181,15 @@ export default function ActionButtons({ onFundPress, highlightReceive = false, o
     return <HomeActionButton title="Fund" icon={{ name: 'add', type: 'ionicons', size: 24 }} onPress={handleFund} testID="FundButton" />;
   };
 
-  // RGB-only: lets the user mint a NIA asset directly from the wallet, to self-fund test assets.
+  // RGB, with "Show RGB Tools" on: mint a NIA asset directly from the wallet.
   const renderIssueButton = () => {
-    if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return null;
+    if (!showsRgbTools) return null;
     return <HomeActionButton title="Issue" icon={{ name: 'add-circle-outline', type: 'material', size: 24 }} onPress={() => router.push('/issue-asset')} testID="IssueButton" />;
   };
 
-  // RGB-only debug surface: list colorable UTXOs, allocations attached to each output, and create more on demand.
+  // RGB, with "Show RGB Tools" on: list colorable UTXOs, allocations attached to each output, and create more on demand.
   const renderUtxosButton = () => {
-    if (network !== NETWORK_RGB && network !== NETWORK_RGB_TESTNET) return null;
+    if (!showsRgbTools) return null;
     return <HomeActionButton title="UTXOs" icon={{ name: 'view-list', type: 'material', size: 24 }} onPress={() => router.push('/utxo-manager')} testID="UtxosButton" />;
   };
 

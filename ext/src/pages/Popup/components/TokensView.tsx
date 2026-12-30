@@ -7,11 +7,12 @@ import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 import { useTokenBalance } from '@shared/hooks/useTokenBalance';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
+import { isRgbNetwork, NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
-import { capitalizeFirstLetter, formatBalance } from '@shared/modules/string-utils';
+import { getNetworkLabel } from '@shared/models/network-getters';
+import { formatBalance } from '@shared/modules/string-utils';
 
 import { BackgroundCaller } from '../../../modules/background-caller';
-import { tokenRowRoutes } from '../../../modules/token-row-routes';
 import { LayerzStorage } from '../../../class/layerz-storage';
 
 const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => void }> = ({ token, setShow }) => {
@@ -33,7 +34,17 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
 
   const formattedBalance = formatBalance(balance ?? token.balance ?? '0', token.decimals, token.decimals);
 
-  const routes = tokenRowRoutes(network, token.id);
+  // An RGB asset moves by payment request: the EVM token screen cannot send it, and the bitcoin address of the plain
+  // receive screen cannot receive it.
+  const rgbState = isRgbNetwork(network) ? { assetId: token.id } : undefined;
+
+  const navigateToSendToken = () => {
+    if (rgbState) return navigate('/send-rgb', { state: rgbState });
+    if (network === NETWORK_LIQUID || network === NETWORK_LIQUID_TESTNET) return navigate(`/send-liquid?assetId=${token.id}`);
+    if (network === NETWORK_STACKS || network === NETWORK_SPARK || network === NETWORK_ARK || network === NETWORK_ARK_MUTINYNET)
+      return navigate('/send-token-stacks', { state: { tokenPublicKey: token.id } });
+    navigate('/send-token-evm', { state: { contractAddress: token.id } });
+  };
 
   // displaying token only if its balance is above the threshold. Threshold is arbitrary atm, probably
   // should be configurable per token
@@ -53,7 +64,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
     >
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <span style={{ fontWeight: 700, fontSize: 14 }}>{token.name}</span>
-        <span style={{ marginLeft: 5, color: '#888', fontSize: 14 }}>({capitalizeFirstLetter(network)})</span>
+        <span style={{ marginLeft: 5, color: '#888', fontSize: 14 }}>({getNetworkLabel(network)})</span>
       </div>
 
       <span style={{ fontSize: 14, marginLeft: 'auto', marginRight: 16 }}>
@@ -62,7 +73,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
       </span>
       <div style={{ display: 'flex', gap: 6 }}>
         <button
-          onClick={() => navigate(routes.send.path, { state: routes.send.state })}
+          onClick={navigateToSendToken}
           title="Send"
           style={{
             border: 'none',
@@ -78,7 +89,7 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
           <SendIcon size={16} />
         </button>
         <button
-          onClick={() => navigate(routes.receive.path, { state: routes.receive.state })}
+          onClick={() => navigate(rgbState ? '/receive-rgb-token' : '/receive', { state: rgbState })}
           title="Receive"
           style={{
             border: 'none',

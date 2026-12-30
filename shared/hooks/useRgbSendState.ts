@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 
 import { RGB_SENT_BUT_PAUSED_MESSAGE, RGB_USED_ELSEWHERE_MESSAGE, RgbSendState, RgbWallet } from '../class/wallets/rgb-wallet';
 
-const POLL_MS = 3_000;
-
 /** What the screen says for each state of a sent asset transfer. */
 export const RGB_SEND_STATE_TEXT: Record<Exclude<RgbSendState, 'unknown'>, { title: string; text: string }> = {
   waiting_receiver: {
@@ -65,7 +63,7 @@ export function useRgbSendState(getWallet: () => Promise<unknown> | unknown, ass
       if (cancelled) return;
       if (next !== 'unknown') setState(next);
       // Nothing changes after these two.
-      if (next !== 'confirmed' && next !== 'failed') timer = setTimeout(tick, POLL_MS);
+      if (next !== 'confirmed' && next !== 'failed') timer = setTimeout(tick, 3_000);
     };
     tick();
     return () => {

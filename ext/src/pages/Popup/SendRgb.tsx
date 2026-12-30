@@ -7,9 +7,10 @@ import { useLocation, useNavigate } from 'react-router';
 import { rgbErrorText, RgbWallet, sentButNotBackedUp } from '@shared/class/wallets/rgb-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { useRgbFeeRate } from '@shared/hooks/useRgbFeeRate';
 import { RGB_SEND_STATE_TEXT, rgbSentNotBackedUpText, useRgbSendState } from '@shared/hooks/useRgbSendState';
 import { getTickerByNetwork } from '@shared/models/network-getters';
-import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST } from '@shared/modules/rgb-screens';
+import { isRgbRequest, planRgbSend, RGB_ASSET_NEEDS_REQUEST, rgbFeeChoices } from '@shared/modules/rgb-screens';
 import { formatBalance, formatExactAmount } from '@shared/modules/string-utils';
 import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
@@ -45,6 +46,9 @@ type DecodedTaprootState = {
   amountSats: number;
 };
 
+// The names the Bitcoin send screen of the extension gives the three rates.
+const FEE_NAMES = { slow: 'Economy', medium: 'Standard', fast: 'Priority' };
+
 const SendRgb: React.FC = () => {
   const scanQr = useScanQR();
   const navigate = useNavigate();
@@ -69,6 +73,9 @@ const SendRgb: React.FC = () => {
   const decoded = useRef<DecodedInvoiceState | DecodedTaprootState | null>(null);
   const walletRef = useRef<RgbWallet | null>(null);
   const sendState = useRgbSendState(() => walletRef.current, sentAssetId, txid);
+  const { rates, feeRate, setFeeRate } = useRgbFeeRate(network, accountNumber, BackgroundCaller);
+  // Set while the user types a rate of their own: the text as typed, so that it can be empty on the way.
+  const [customFeeRate, setCustomFeeRate] = useState<string | null>(null);
 
   if (!isRgbNetwork(network)) {
     return (
@@ -88,6 +95,9 @@ const SendRgb: React.FC = () => {
       const trimmed = recipient.trim();
       assert(trimmed, 'Recipient is required');
       assert(RgbWallet.isAddressValid(trimmed, network), 'Invalid address or invoice');
+      assert(Number.isInteger(feeRate) && feeRate >= 1, 'Enter a fee rate in whole sat/vB, 1 or more');
+      // The rate of Continue is the rate paid: an estimate that comes later does not move it.
+      setFeeRate(feeRate);
 
       const wallet = await BackgroundCaller.lazyInitWallet(network, accountNumber);
       assert(wallet instanceof RgbWallet, 'Wallet is not an RgbWallet');
@@ -134,10 +144,10 @@ const SendRgb: React.FC = () => {
         assert(Number.isInteger(sats) && sats > 0, 'Amount must be a positive integer in sats');
 
         // What one send can carry: the balance less the fee. Above it the engine refuses, with "insufficient funds", after the confirm.
-        const max = await wallet.maxBtcSendSats();
+        const max = await wallet.maxBtcSendSats(feeRate);
         setVanillaSatBalance(max);
         assert(sats <= max, `Not enough ${nativeTicker}: ${formatBalance(String(max), 8, 8)} can be sent, the rest pays the network fee`);
-        setBtcFeeSats(await wallet.btcSendFeeSats(sats));
+        setBtcFeeSats(await wallet.btcSendFeeSats(sats, feeRate));
 
         decoded.current = { isInvoice: false, amountSats: sats };
       }
@@ -161,9 +171,9 @@ const SendRgb: React.FC = () => {
 
       let id: string;
       if (d.isInvoice) {
-        id = await wallet.transferToken(d.token.id, d.amountBase, recipient.trim());
+        id = await wallet.transferToken(d.token.id, d.amountBase, recipient.trim(), undefined, feeRate);
       } else {
-        id = await wallet.pay(recipient.trim(), d.amountSats);
+        id = await wallet.pay(recipient.trim(), d.amountSats, feeRate);
       }
       assert(id, 'Transaction failed');
       setTxid(id);
@@ -201,7 +211,8 @@ const SendRgb: React.FC = () => {
   }
 
   const isInvoiceMode = isRgbRequest(recipient);
-  const cost = RgbWallet.estimateSendCost(network, recipient.trim());
+  const cost = RgbWallet.estimateSendCost(network, recipient.trim(), feeRate);
+  const feeChoices = rates ? rgbFeeChoices(rates) : [];
   const gapAsset = gaps?.assets.length ? gaps.assets.find((t) => t.id === assetId) : gaps?.asset;
   const changeRecipient = (value: string) => {
     // An amount typed for a bitcoin address is bitcoin, one typed for a request is the asset: it does not go from one kind of recipient to the other.
@@ -292,6 +303,43 @@ const SendRgb: React.FC = () => {
               ) : null}
             </div>
           ) : null}
+
+          {recipient.trim() ? (
+            <div style={{ textAlign: 'left', marginBottom: 15 }}>
+              <b>Network fee</b>
+              <div style={{ marginBottom: 10 }}></div>
+              <Select
+                data-testid="SendRgb.FeeRate"
+                value={customFeeRate === null ? String(feeRate) : 'custom'}
+                onChange={(e) => {
+                  setCustomFeeRate(e.target.value === 'custom' ? String(feeRate) : null);
+                  setFeeRate(e.target.value === 'custom' ? feeRate : Number(e.target.value));
+                }}
+              >
+                {feeChoices.map(({ speed, rate }) => (
+                  <option key={speed} value={rate}>
+                    {FEE_NAMES[speed]} ({rate} sat/vB)
+                  </option>
+                ))}
+                {customFeeRate === null && !feeChoices.some(({ rate }) => rate === feeRate) ? <option value={feeRate}>{feeRate} sat/vB</option> : null}
+                <option value="custom">Custom</option>
+              </Select>
+              {customFeeRate !== null ? (
+                <Input
+                  data-testid="SendRgb.CustomFeeRate"
+                  type="number"
+                  min={1}
+                  step={1}
+                  placeholder="sat/vB"
+                  value={customFeeRate}
+                  onChange={(e) => {
+                    setCustomFeeRate(e.target.value);
+                    setFeeRate(Number(e.target.value));
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
         </fieldset>
       ) : null}
 
@@ -346,7 +394,7 @@ const SendRgb: React.FC = () => {
               </div>
             )}
             <div style={{ marginTop: 8 }} data-testid="SendRgb.Fee">
-              <b>Network fee:</b> ≈ {formatBalance(String(isInvoiceMode || btcFeeSats === null ? cost.totalSats : btcFeeSats), 8, 8)} {nativeTicker}
+              <b>Network fee:</b> ≈ {formatBalance(String(isInvoiceMode || btcFeeSats === null ? cost.totalSats : btcFeeSats), 8, 8)} {nativeTicker} ({feeRate} sat/vB)
             </div>
           </div>
 
