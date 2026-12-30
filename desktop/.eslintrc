@@ -1,6 +1,6 @@
 {
   "extends": ["react-app", "prettier", "plugin:prettier/recommended"],
-  "ignorePatterns": ["**/node_modules/", "build/", "dist/", "src/mainview/shared-link/"],
+  "ignorePatterns": ["**/node_modules/", "build/", "dist/", "playwright-report/", "test-results/", "src/mainview/shared-link/"],
   "globals": {
     "globalThis": "readonly",
     "Bun": "readonly"

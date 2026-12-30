@@ -79,7 +79,7 @@ export default function OnboardingImportWallet() {
       <h1 className="onboarding-title onboarding-title--sm">Import your wallet</h1>
       <p className="onboarding-subtitle">Enter your secret recovery phrase to import your wallet.</p>
       <textarea
-        className="onboarding-textarea"
+        className="onboarding-textarea secret-text"
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder="Enter your recovery phrase or paste your private key here"

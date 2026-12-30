@@ -359,7 +359,8 @@ To add a new Layer2 network:
 - `shared/tests/integration-vi/`
 
 **E2E tests**:
-- Extension: Playwright tests in `ext/tests/e2e/`
+- Extension: Playwright tests in `ext/src/tests/e2e/`
+- Desktop: Playwright tests in `desktop/src/tests/e2e/`, attached over CDP to a `LAYERZ_E2E=1` build of the real app (`bun run e2e:build && bun run e2e`)
 - Mobile: Maestro flows in `mobile/.maestro/`
 
 ## Important Notes

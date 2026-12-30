@@ -13,7 +13,7 @@ export const MnemonicWordGrid: React.FC<MnemonicWordGridProps> = ({ words, loadi
       {slots.map((word, index) => (
         <div key={index} className="onboarding-word">
           <span className="onboarding-word__num">{index + 1}</span>
-          {loading ? <span className="onboarding-word__spinner" /> : <span className="onboarding-word__text">{word}</span>}
+          {loading ? <span className="onboarding-word__spinner" /> : <span className="onboarding-word__text secret-text">{word}</span>}
         </div>
       ))}
     </div>
