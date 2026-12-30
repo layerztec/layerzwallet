@@ -153,7 +153,23 @@ async function getSavedPeer(): Promise<Peer | null> {
   return null;
 }
 
-export async function connectMain(): Promise<void> {
+let connecting: Promise<void> | undefined;
+
+/**
+ * Connects to the server. Callers that arrive while a connection is being made share that one: each call used to
+ * replace `mainClient` with a new socket, so two callers closed each other's sockets and both ended up without a
+ * connection (a screen that asks for fee rates while the wallet is still loading, for one).
+ */
+export function connectMain(): Promise<void> {
+  if (!connecting) {
+    connecting = connectMainOnce().finally(() => {
+      connecting = undefined;
+    });
+  }
+  return connecting;
+}
+
+async function connectMainOnce(): Promise<void> {
   let usingPeer = getNextPeer();
   const savedPeer = await getSavedPeer();
   if (savedPeer && savedPeer.host && savedPeer.port) {
@@ -239,7 +255,8 @@ export async function connectMain(): Promise<void> {
     } else {
       console.log('reconnection attempt #', connectionAttempt);
       await new Promise((resolve) => setTimeout(resolve, 500)); // sleep
-      return connectMain();
+      // not connectMain(): that would wait for the very attempt it is part of
+      return connectMainOnce();
     }
   }
 }
