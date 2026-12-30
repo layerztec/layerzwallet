@@ -26,7 +26,6 @@ import {
   NETWORK_SPARK,
   NETWORK_STACKS,
   Networks,
-  RGB_MAINNET_ENABLED,
 } from '../types/networks';
 import { WalletSerializer } from './wallet-serializer';
 
@@ -156,11 +155,6 @@ export async function lazyInitWallet(network: TSupportedLazyInitWalletNetworks, 
     // @see https://github.com/breez/breez-sdk-liquid/issues/1021
     // FIXME: remove once breez implements it ^^^
     accountNumber = 0;
-  }
-
-  if (network === NETWORK_RGB && !RGB_MAINNET_ENABLED) {
-    // No screen offers mainnet while it is switched off, but a link into the app can name any network. Refused here, where every wallet is made.
-    throw new Error('RGB on Bitcoin mainnet is not available yet.');
   }
 
   if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {

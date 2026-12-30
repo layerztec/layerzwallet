@@ -37,7 +37,7 @@ export default function ReceiveRgbTokenScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<ReceiveRgbTokenProps>();
   const { network: contextNetwork } = useContext(NetworkContext);
-  // Any screen can be opened by a link into the app: an RGB network the user cannot reach is not taken from one.
+  // Any screen can be opened by a link into the app: the RGB test network is not taken from one while test networks are hidden.
   const network = useNetworkFromLink(params.network) ?? contextNetwork;
   const presetAssetId = params.assetId;
   const { accountNumber } = useContext(AccountNumberContext);

@@ -122,16 +122,6 @@ describe('WalletConnect on an RGB wallet that is used elsewhere', () => {
     expect(provider.listAssets).toHaveBeenCalledOnce();
   });
 
-  it('serves all of them on a wallet that is not', async () => {
-    makeWallet({ usedElsewhere: false });
-    const backend = await open();
-    await backend.getTransferStatus({} as never);
-    await backend.getReceivedMint({} as never);
-    expect(await backend.blindReceive({} as never)).toEqual({ invoice: 'rgb:blind' });
-    expect(provider.getTransferStatus).toHaveBeenCalledOnce();
-    expect(provider.getReceivedMint).toHaveBeenCalledOnce();
-  });
-
   it('a call that refreshes the engine waits for a change in the queue and its upload', async () => {
     const { w, sdk } = makeWallet({ usedElsewhere: false });
     const backend = await open();

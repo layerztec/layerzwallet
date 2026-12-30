@@ -1,12 +1,11 @@
 /**
- * Restore-from-seed gate. Sits between import-wallet and TOS, for a user who can reach an RGB network (see
- * `getReachableRgbNetwork`). init() refuses to silently create a fresh RGB wallet when the backup server is
+ * Restore-from-seed gate. Sits between import-wallet and TOS. init() refuses to silently create a fresh RGB wallet when the backup server is
  * unreachable (it would overwrite the real backup with empty state). We surface that during onboarding, not on first
  * RGB tap. On Skip the user proceeds to TOS; subsequent RGB inits still fail with the same typed error.
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import Button from '@/components/Button';
@@ -14,8 +13,7 @@ import RadialGradientScreen from '@/components/RadialGradientScreen';
 import { ThemedText } from '@/components/ThemedText';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { isRgbBackupServerUnreachable, rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
-import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
-import { useSettings } from '@shared/hooks/useSettings';
+import { NETWORK_RGB } from '@shared/types/networks';
 
 // 'restored': the seed already had an RGB wallet somewhere, and it is here now.
 type ProbeStatus = 'probing' | 'failed' | 'restored';
@@ -24,21 +22,30 @@ const TARGET_NEXT = '/onboarding/tos' as const;
 
 export default function VerifyingRgbBackupScreen() {
   const router = useRouter();
-  const rgbNetwork = useReachableRgbNetwork();
-  const { isSettingsLoaded } = useSettings();
   const [status, setStatus] = useState<ProbeStatus>('probing');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'unreachable' | 'other'>('unreachable');
+  // The check waits for a server. An import is not held by it: after a while the way on is offered next to the spinner.
+  const [isSlow, setIsSlow] = useState(false);
+  const leftRef = useRef(false);
+
+  const skip = useCallback(() => {
+    // Once, and never after this screen is gone: a check that ends after the user went on must not bring them back.
+    if (leftRef.current) return;
+    leftRef.current = true;
+    router.replace(TARGET_NEXT);
+  }, [router]);
 
   const runProbe = useCallback(async () => {
-    // Nothing to check for a user with no RGB network: do not open a wallet.
-    if (!rgbNetwork) return router.replace(TARGET_NEXT);
+    const slow = setTimeout(() => setIsSlow(true), 15_000);
     try {
-      const wallet = await BackgroundExecutor.lazyInitWallet(rgbNetwork, 0);
+      const wallet = await BackgroundExecutor.lazyInitWallet(NETWORK_RGB, 0);
+      if (leftRef.current) return;
       // The one moment to say it: the same wallet may still be on the device it came from, and two installs working on it lose assets.
       if (wallet instanceof RgbWallet && wallet.wasMovedHere()) return setStatus('restored');
-      router.replace(TARGET_NEXT);
+      skip();
     } catch (e: any) {
+      if (leftRef.current) return;
       if (isRgbBackupServerUnreachable(e)) {
         setErrorKind('unreachable');
         setErrorMessage('Backup server is unreachable. We can’t verify your RGB backup right now.');
@@ -48,24 +55,27 @@ export default function VerifyingRgbBackupScreen() {
         setErrorMessage(rgbErrorText(e, 'Could not verify your RGB backup.'));
       }
       setStatus('failed');
+    } finally {
+      clearTimeout(slow);
+      setIsSlow(false);
     }
-  }, [router, rgbNetwork]);
+  }, [skip]);
 
-  // Which RGB network there is to check depends on the settings: wait for them.
   useEffect(() => {
-    if (!isSettingsLoaded) return;
+    leftRef.current = false;
     // Every setState in there runs after an await; the rule cannot see that.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void runProbe();
-  }, [runProbe, isSettingsLoaded]);
+    return () => {
+      leftRef.current = true;
+    };
+  }, [runProbe]);
 
   const retry = () => {
     setStatus('probing');
     setErrorMessage(null);
     void runProbe();
   };
-
-  const skip = () => router.replace(TARGET_NEXT);
 
   return (
     <RadialGradientScreen network="bitcoin">
@@ -97,9 +107,9 @@ export default function VerifyingRgbBackupScreen() {
           </View>
         )}
 
-        {status === 'failed' && (
+        {(status === 'failed' || isSlow) && (
           <View style={styles.buttons}>
-            <Button title="Retry" onPress={retry} testID="VerifyingRgbBackup.Retry" />
+            {status === 'failed' && <Button title="Retry" onPress={retry} testID="VerifyingRgbBackup.Retry" />}
             <Button title="Skip RGB for now" variant="lighter" onPress={skip} testID="VerifyingRgbBackup.Skip" />
           </View>
         )}

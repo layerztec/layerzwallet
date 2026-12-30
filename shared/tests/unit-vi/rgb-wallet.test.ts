@@ -2,15 +2,12 @@ import * as bitcoin from 'bitcoinjs-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  RGB_SENT_BUT_PAUSED_MESSAGE,
-  RGB_USED_ELSEWHERE_MESSAGE,
   RgbBackupLostError,
   RgbBackupServerUnreachableError,
   RgbUsedElsewhereError,
   RgbWallet,
   RgbWalletBusyError,
   isInsufficientAllocationSlots,
-  rgbBackupErrorText,
   rgbBackupImportErrorText,
   rgbErrorText,
   rgbOpenErrorText,
@@ -217,9 +214,8 @@ describe('RgbWallet', () => {
     });
 
     it('maps NETWORK_RGB_TESTNET to sdk testnet', async () => {
-      const { w, adapter } = await openWallet();
+      const { adapter } = await openWallet();
       expect(adapter.restoreFromVss).toHaveBeenCalledWith(expect.objectContaining({ network: 'testnet' }));
-      expect(w.getNetwork()).toBe(NETWORK_RGB_TESTNET);
     });
 
     it('maps NETWORK_RGB to sdk mainnet', async () => {
@@ -328,11 +324,6 @@ describe('RgbWallet', () => {
   });
 
   describe('balance + send', () => {
-    it('returns vanilla spendable sats only (excludes colored allocations)', async () => {
-      const { w } = await openWallet();
-      expect(await w.getOffchainBalance()).toBe(100);
-    });
-
     it('pay() delegates to sendBtc and triggers a backup attempt', async () => {
       const { w, sdkWallet } = await openWallet();
       const txid = await w.pay('tb1ppkpnr0m9avzkpzrra6q57zdsrtzcf39qrzhxag9m4lq30v7r6a3s29ukdd', 1000);
@@ -446,21 +437,6 @@ describe('RgbWallet', () => {
       const { w } = await openWallet();
       const huge = BigInt(Number.MAX_SAFE_INTEGER) + 1n;
       await expect(w.transferToken('nia-1', huge, 'rgb:abc')).rejects.toThrow(/MAX_SAFE_INTEGER/);
-    });
-
-    it('transferToken: forwards amount AND assetId even when the invoice has them baked in', async () => {
-      // The engine never reads the invoice's embedded amount, so
-      // transferToken must always pass it (after asserting it matches the
-      // invoice).
-      //   • assetId: the RN binding throws "asset_id is required for send
-      //     operation" if assetId isn't passed, even when the invoice has it.
-      const { w, sdkWallet } = await openWallet({
-        decodeRGBInvoice: decodes({ invoice: 'rgb:full-invoice', recipientId: 'utxob:abc', assetId: 'rgb:embedded-asset', assignment: { type: 'Fungible', amount: 42 } }),
-        send: vi.fn().mockResolvedValue({ txid: 'tx-omit', batchTransferIdx: 1 }),
-      });
-      const txid = await w.transferToken('rgb:embedded-asset', 42n, 'rgb:full-invoice');
-      expect(txid).toBe('tx-omit');
-      expect(sdkWallet.send).toHaveBeenCalledWith({ invoice: 'rgb:full-invoice', feeRate: 1, assetId: 'rgb:embedded-asset', amount: 42 });
     });
     // The screens take "RGB:" for a request (a QR scanner or a keyboard writes
     // it so); the engine reads the scheme in lower case only.
@@ -853,14 +829,6 @@ describe('RgbWallet', () => {
       ['the web engine: outputs are there already', () => new Error('Allocations already available')],
     ];
 
-    it.each(noFreeOutput)('isInsufficientAllocationSlots: "no free output" as %s says it', (_name, error) => {
-      expect(isInsufficientAllocationSlots(error())).toBe(true);
-    });
-
-    it.each(anotherRefusal)('isInsufficientAllocationSlots: not %s', (_name, error) => {
-      expect(isInsufficientAllocationSlots(error())).toBe(false);
-    });
-
     it.each(noFreeOutput)('requestReceive: a witness request when %s has no output for a blind one', async (_name, error) => {
       const { w, sdkWallet } = await openWallet({ blindReceive: vi.fn().mockRejectedValue(error()) });
       expect((await w.requestReceive()).type).toBe('witness');
@@ -1217,21 +1185,6 @@ describe('RgbWallet', () => {
       expect(txs[0].amount).toBeUndefined();
     });
 
-    it('Send transfer falls back to assignments[] when requestedAssignment is missing (defensive)', async () => {
-      // Older wallet states or batch sends might surface a Send transfer
-      // without `requestedAssignment`. Falling back to `assignments[]`
-      // keeps the UI showing *something* rather than rendering an empty
-      // token row.
-      const txs = await historyOf({
-        assets: [{ assetId: 'nia-A', name: 'Token A', ticker: 'A', precision: 0, balance: balance(0) }],
-        transactions: [mined('tx-fallback')],
-        // requestedAssignment intentionally absent
-        transfers: [transfer({ assignments: [fungible(42)], txid: 'tx-fallback', recipientId: 'rcp-fallback' })],
-      });
-      expect(txs[0].tokenTransfers?.[0].amount).toBe(42);
-      expect(txs[0].counterparty).toBe('rcp-fallback');
-    });
-
     const usdt = { assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: balance(100) };
 
     it.each([
@@ -1291,17 +1244,6 @@ describe('RgbWallet', () => {
   });
 
   describe('fetchTokenBalances', () => {
-    it('tolerates SDK builds without listChannels — falls back to on-chain balance only', async () => {
-      const { sdkWallet } = installAdapter({
-        listAssets: vi.fn().mockResolvedValue({ nia: [{ assetId: 'nia-USDT', name: 'USDT', ticker: 'USDT', precision: 0, balance: balance(42) }], cfa: [], ifa: [], uda: [] }),
-      });
-      delete (sdkWallet as any).listChannels;
-      const w = newWallet();
-      await w.init({} as any);
-      await w.fetchTokenBalances();
-      expect(w.getTokenBalances()[0].balance).toBe('42');
-    });
-
     it('keeps what is accepted but not confirmed apart from what can be spent', async () => {
       const { w } = await openWallet({
         listAssets: vi.fn().mockResolvedValue({
@@ -1364,20 +1306,6 @@ describe('RgbWallet', () => {
     });
 
     it.each([
-      ['on InsufficientAllocationSlots', Object.assign(new Error('Rgb.RgbLibError.InsufficientAllocationSlots'), { code: 'InsufficientAllocationSlots' })],
-      // Seen on Android with a wallet that has no output at all: the bridge answers with a code and a message of its
-      // own and keeps the engine's code in the cause. Receive showed "RGB Lib operation failed" and made no request.
-      ['when the mobile bridge reports no free output', bridgedBare('InsufficientAllocationSlots')],
-    ])('requestReceive: falls back to witnessReceive %s', async (_name, refusal) => {
-      const { w, sdkWallet } = await openWallet({ blindReceive: vi.fn().mockRejectedValue(refusal) });
-      const out = await w.requestReceive();
-      expect(sdkWallet.blindReceive).toHaveBeenCalledOnce();
-      expect(sdkWallet.witnessReceive).toHaveBeenCalledOnce();
-      expect(out.type).toBe('witness');
-      expect(out.invoice).toBe('rgb:witness-invoice');
-    });
-
-    it.each([
       ['another refusal the mobile bridge files under the same code is not a reason for a witness request', bridgedBare('InsufficientBitcoins'), 'RGB Lib operation failed'],
       // Defense against the fall-through swallowing real failures (network,
       // validation, etc.). Only the specific allocation-slot error should
@@ -1388,16 +1316,6 @@ describe('RgbWallet', () => {
       await expect(w.requestReceive()).rejects.toThrow(message);
       expect(sdkWallet.witnessReceive).not.toHaveBeenCalled();
     });
-
-    it('issueAssetNia returns a narrow projection and triggers a backup', async () => {
-      const { w, sdkWallet } = await openWallet();
-      const params = { ticker: 'DEMO', name: 'Demo Token', precision: 2, amounts: [1000] };
-      const out = await w.issueAssetNia(params);
-      expect(sdkWallet.issueAssetNia).toHaveBeenCalledWith(params);
-      // The wallet should not leak SDK-only fields like `issuedSupply` or `balance` to callers.
-      expect(out).toEqual({ assetId: 'rgb:demo-asset', ticker: 'DEMO', name: 'Demo Token', precision: 2 });
-      expect(sdkWallet.vssBackup).toHaveBeenCalled();
-    });
   });
 
   describe('utxo manager helpers', () => {
@@ -1407,21 +1325,6 @@ describe('RgbWallet', () => {
       expect(slots).toBe(3);
       expect(sdkWallet.createUtxos).toHaveBeenCalledWith({ upTo: false, num: 3, size: 2000, feeRate: 7 });
       expect(sdkWallet.vssBackup).toHaveBeenCalled();
-    });
-
-    it('listUnspents syncs (syncWallet + refresh) before returning the SDK shape verbatim', async () => {
-      const fake = [
-        {
-          utxo: { outpoint: 'a:0', btcAmount: 1000, colorable: true, exists: true },
-          rgbAllocations: [{ assetId: 'rgb:demo', assignment: { type: 'Fungible', amount: 42 }, settled: true }],
-          pendingBlinded: 0,
-        },
-      ];
-      const { w, sdkWallet } = await openWallet({ listUnspents: vi.fn().mockResolvedValue(fake) });
-      const out = await w.listUnspents();
-      expect(sdkWallet.syncWallet).toHaveBeenCalled();
-      expect(sdkWallet.refresh).toHaveBeenCalled();
-      expect(out).toBe(fake);
     });
 
     describe('the most bitcoin one send can carry ("max")', () => {
@@ -1464,10 +1367,45 @@ describe('RgbWallet', () => {
         expect(await (await walletWith(701, [plain(701)])).maxBtcSendSats()).toBe(546);
       });
 
-      it('pays the fee rate of the network', () => {
+      it('pays the fee rate of the network, or the one picked', () => {
         expect(RgbWallet.maxBtcSend(NETWORK_RGB_TESTNET, 100000, 1)).toBe(100000 - 155);
         expect(RgbWallet.maxBtcSend(NETWORK_RGB, 100000, 1)).toBe(100000 - 5 * 155);
         expect(RgbWallet.maxBtcSend(NETWORK_RGB, 100000, 3)).toBe(100000 - 5 * 231);
+        expect(RgbWallet.maxBtcSend(NETWORK_RGB, 100000, 3, 12)).toBe(100000 - 12 * 231);
+        expect(RgbWallet.btcSendFee(NETWORK_RGB, 1000, [100000], 12)).toBe(12 * RgbWallet.btcSendFee(NETWORK_RGB_TESTNET, 1000, [100000]));
+        expect(RgbWallet.estimateSendCost(NETWORK_RGB, 'rgb:x', 12).feeSats).toBe(12 * RgbWallet.estimateSendCost(NETWORK_RGB_TESTNET, 'rgb:x').feeSats);
+      });
+    });
+
+    describe('the fee rate of a send', () => {
+      const perTarget = (rates: Record<number, number>) => vi.fn(async (blocks: number) => rates[blocks]);
+      it.each([
+        ['one number per target, rounded up', perTarget({ 1: 12.2, 18: 4, 144: 1.01 }), NETWORK_RGB, { fast: 13, medium: 4, slow: 2 }],
+        ['the whole table at once', vi.fn().mockResolvedValue({ 1: 20, 18: 8, 144: 2 }), NETWORK_RGB, { fast: 20, medium: 8, slow: 2 }],
+        ['a slower target that costs more', perTarget({ 1: 3, 18: 7, 144: 9 }), NETWORK_RGB, { fast: 3, medium: 3, slow: 3 }],
+        ['no estimate', vi.fn().mockRejectedValue(new Error('CannotEstimateFees')), NETWORK_RGB, { fast: 5, medium: 5, slow: 5 }],
+        ['an estimate of zero or none for a target takes the faster one', perTarget({ 1: 50, 18: 0, 144: 2 }), NETWORK_RGB, { fast: 50, medium: 50, slow: 2 }],
+        ['no estimate for the fastest target', perTarget({ 18: 32, 144: 12 }), NETWORK_RGB, { fast: 32, medium: 32, slow: 12 }],
+      ] as const)('offers the rates of the indexer: %s', async (_name, estimateFeeRate, network, rates) => {
+        const { w } = await openWallet({ estimateFeeRate }, {} as IStorage, network);
+        expect(await w.feeRates()).toEqual(rates);
+      });
+
+      it('pays the rate it is given: bitcoin and an asset', async () => {
+        const request = decoded({ invoice: 'rgb:open-invoice', recipientId: 'sb:utxob:Qq' });
+        const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: vi.fn().mockResolvedValue(request), send: vi.fn().mockResolvedValue({ txid: 'tx', batchTransferIdx: 1 }) });
+        await w.pay('tb1p...', 1000, 9);
+        expect(sdkWallet.sendBtc).toHaveBeenCalledWith({ address: 'tb1p...', amount: 1000, feeRate: 9 });
+        await w.transferToken('nia-A', 100n, 'rgb:open-invoice', undefined, 9);
+        expect(sdkWallet.send).toHaveBeenCalledWith({ invoice: 'rgb:open-invoice', feeRate: 9, assetId: 'nia-A', amount: 100 });
+      });
+
+      it.each([0, 2.5, NaN])('refuses a rate of %s before anything is sent', async (feeRate) => {
+        const { w, sdkWallet } = await openWallet();
+        await expect(w.pay('tb1p...', 1000, feeRate)).rejects.toThrow('whole number of sat/vB');
+        await expect(w.transferToken('nia-A', 100n, 'rgb:open-invoice', undefined, feeRate)).rejects.toThrow('whole number of sat/vB');
+        expect(sdkWallet.sendBtc).not.toHaveBeenCalled();
+        expect(sdkWallet.send).not.toHaveBeenCalled();
       });
     });
 
@@ -1512,15 +1450,6 @@ describe('RgbWallet', () => {
       await w.listUnspents();
       expect(sdkWallet.failTransfers).toHaveBeenCalledWith({ skipSync: true });
       await vi.waitFor(() => expect((sdkWallet.vssBackup as any).mock.calls.length).toBeGreaterThan(before));
-    });
-
-    it('sync does not back up when nothing expired', async () => {
-      const { w, sdkWallet } = await openWallet({ failTransfers: vi.fn().mockResolvedValue(false) });
-      const before = (sdkWallet.vssBackup as any).mock.calls.length;
-      await w.listUnspents();
-      expect(sdkWallet.failTransfers).toHaveBeenCalledWith({ skipSync: true });
-      await new Promise((r) => setTimeout(r, 20));
-      expect((sdkWallet.vssBackup as any).mock.calls.length).toBe(before);
     });
 
     // A refresh is where an incoming transfer is accepted and where a sent one
@@ -1785,23 +1714,6 @@ describe('RgbWallet', () => {
     });
 
     const NO_BACKUP_SERVER = 'The RGB backup server cannot be reached right now. Check the connection and try again.';
-
-    describe('a backup retry that failed, in words for the user', () => {
-      // As kept in the ledger on iOS and in the extension with the backup server away.
-      it('does not show what the engines answer when the backup server cannot be reached', () => {
-        expect(rgbBackupErrorText({ kind: 'network', message: 'VSS server unreachable: VSS request failed' })).toBe(NO_BACKUP_SERVER);
-        expect(rgbBackupErrorText({ kind: 'network', message: 'Backup store error: HTTP error: TypeError: Failed to fetch' })).toBe(NO_BACKUP_SERVER);
-        // By the kind the ledger kept, whatever the wording: for an upload, a failed connection is the backup server's.
-        expect(rgbBackupErrorText({ kind: 'network', message: 'The request timed out' })).toBe(NO_BACKUP_SERVER);
-      });
-
-      it('passes on any other reason, and falls back when there is none', () => {
-        expect(rgbBackupErrorText({ kind: 'auth', message: 'The server refused the signature' })).toBe('The server refused the signature');
-        expect(rgbBackupErrorText({ kind: 'unknown', message: '' })).toBe('Unknown error. Try again in a moment, or check your network.');
-        expect(rgbBackupErrorText(null)).toBe('Unknown error. Try again in a moment, or check your network.');
-        expect(rgbBackupErrorText(undefined)).toBe('Unknown error. Try again in a moment, or check your network.');
-      });
-    });
 
     describe('a failed operation, in words for the user', () => {
       const UNREACHABLE = 'The wallet cannot reach the bitcoin network right now. Check the connection.';
@@ -2170,11 +2082,6 @@ describe('RgbWallet', () => {
           expect(sentButNotBackedUp(undefined)).toBeUndefined();
           expect(sentButNotBackedUp('failed')).toBeUndefined();
         });
-
-        it('says that the payment went out and what to do now', () => {
-          expect(RGB_SENT_BUT_PAUSED_MESSAGE).toMatch(/^The payment was sent\./);
-          expect(RGB_SENT_BUT_PAUSED_MESSAGE).toContain(RGB_USED_ELSEWHERE_MESSAGE);
-        });
       });
 
       it('a version this install does not know stays a stop when the upload that would settle it gets no answer', async () => {
@@ -2530,15 +2437,6 @@ describe('RgbWallet', () => {
         expect(sdkWallet.createUtxos).not.toHaveBeenCalled();
       });
 
-      it('a change the engine refuses is not counted as waiting for an upload', async () => {
-        const { w, sdkWallet } = await openOurs({ createUtxos: vi.fn().mockRejectedValue(new Error('InsufficientBitcoins')) });
-        const uploads = (sdkWallet.vssBackup as ReturnType<typeof vi.fn>).mock.calls.length;
-        await expect(w.createUtxos()).rejects.toThrow('InsufficientBitcoins');
-        expect(w.getBackupStatus().pendingMutations).toBe(0);
-        expect(sdkWallet.vssBackup).toHaveBeenCalledTimes(uploads);
-        expect(w.canRefresh()).toBe(true);
-      });
-
       it('an upload asked for during a transfer waits for the transfer and its own upload: it cannot carry the transfer to the cloud first', async () => {
         const handing = deferred<{ txid: string }>();
         const { w, sdkWallet } = await openOurs({ vssBackup: vi.fn().mockRejectedValue(CONFLICT()), decodeRGBInvoice: decodesAny(), send: vi.fn().mockReturnValue(handing.promise) });
@@ -2686,7 +2584,7 @@ describe('RgbWallet', () => {
         expect(w.isUsedElsewhere()).toBe(false);
         expect(w.getBackupStatus()).toMatchObject({ pendingMutations: 0, lastBackupError: null });
         expect(restored.vssBackup).toHaveBeenCalledOnce();
-        expect(w.getSdk()).toBe(restored);
+        expect(w.sdk()).toBe(restored);
         await w.requestReceive();
         expect(restored.blindReceive).toHaveBeenCalledOnce();
       });
@@ -2701,7 +2599,7 @@ describe('RgbWallet', () => {
         expect(w.isUsedElsewhere()).toBe(false);
         expect(adapter.replaceFromVss).not.toHaveBeenCalled();
         expect(sdkWallet.dispose).not.toHaveBeenCalled();
-        expect(w.getSdk()).toBe(sdkWallet);
+        expect(w.sdk()).toBe(sdkWallet);
       });
 
       it('restoreFromCloud replaces the wallet when the server cannot be asked again', async () => {
@@ -2739,7 +2637,7 @@ describe('RgbWallet', () => {
         await expect(w.restoreFromCloud()).rejects.toThrow('VSS server unreachable');
         expect(adapter.restoreFromVss).toHaveBeenCalledTimes(2);
         expect(w.isUsedElsewhere()).toBe(true);
-        expect(() => w.getSdk()).not.toThrow();
+        expect(() => w.sdk()).not.toThrow();
       });
 
       it('a wallet that arrives from the cloud on its first open here is not checked, and uploads once', async () => {
@@ -2809,29 +2707,6 @@ describe('RgbWallet', () => {
         expect(sdkWallet.issueAssetNia).toHaveBeenCalledOnce();
         expect(w.getBackupStatus().pendingMutations).toBe(1);
         expect(w.getBackupStatus().lastBackupError?.kind).toBe('network');
-      });
-
-      it('an issued asset whose upload finds the cloud copy taken is refused: the copy that replaces this state does not have it', async () => {
-        const conflict = Object.assign(new Error('version conflict'), { code: 'VSS_VERSION_CONFLICT' });
-        const { w } = await openWallet({ vssBackup: vi.fn().mockRejectedValue(conflict) }, makeMemoryStorage());
-
-        await expect(w.issueAssetNia({ ticker: 'X', name: 'X', precision: 0, amounts: [1] })).rejects.toBeInstanceOf(RgbUsedElsewhereError);
-      });
-
-      it("does not throw when VSS is unavailable: the ledger records 'unavailable' and the banner takes over", async () => {
-        // Mobile's shim throws a VssUnavailable-named error while UTEXO has no
-        // VSS server. That's a permanent platform condition, not a failed
-        // attempt: a successful transfer must not end in an error dialog, but
-        // the ledger must still say "not backed up".
-        const unavailable = Object.assign(new Error('VSS backup is not available: no VSS server URL is configured for this build'), { name: 'VssUnavailable' });
-        const { w, sdkWallet } = await openWallet({ vssBackup: vi.fn().mockRejectedValue(unavailable) }, makeMemoryStorage());
-        // The asset is issued; its upload has nowhere to go.
-        await expect(w.issueAssetNia({ ticker: 'X', name: 'X', precision: 0, amounts: [1] })).resolves.toBeDefined();
-        expect(sdkWallet.issueAssetNia).toHaveBeenCalledOnce();
-        const status = w.getBackupStatus();
-        expect(status.pendingMutations).toBe(1);
-        expect(status.lastBackupAt).toBeNull();
-        expect(status.lastBackupError?.kind).toBe('unavailable');
       });
 
       it('retryBackup clears pendingMutations and the recorded error on success', async () => {

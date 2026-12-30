@@ -1,6 +1,6 @@
 import type { IRgbWallet } from '../types/rgb-adapter';
 
-// What the engine adapters of the apps share: the servers of the RGB testnet, and the wrapper around the SDK's wallet.
+// What the engine adapters of the apps share: the servers of each RGB network, and the wrapper around the SDK's wallet.
 
 /**
  * RGB testnet = public Bitcoin signet, the chain the UTEXO Mint sandbox (`sandbox.gateway.mint.utexo.com`) mints
@@ -30,9 +30,22 @@ export const RGB_EVM_RPC_URLS: Readonly<Record<string, string>> = { '42161': 'ht
 
 /**
  * Cloud backup (VSS) server for the RGB testnet: UTEXO's dev server. UTEXO says not to keep the only copy of a
- * backup there, and there is no production server yet, so mainnet gets no VSS at all.
+ * backup there, so it is never the server of mainnet.
  */
 export const RGB_TESTNET_VSS_URL = 'https://dev.vss-server.mint.utexo.com/vss';
+
+/**
+ * Cloud backup (VSS) server for mainnet: UTEXO's production server. An RGB wallet cannot be recovered from the seed
+ * alone, so this is where real funds are recovered from. Never left to the engine: its own default is the dev server.
+ */
+export const RGB_MAINNET_VSS_URL = 'https://vss-server.utexo.com/vss';
+
+/**
+ * The proxy and the bitcoin indexer of mainnet: UTEXO's, the ones their Mint delivers through. Both SDKs default to
+ * this proxy; the native one defaults to an Electrum server of a third party, so the indexer is pinned for both.
+ */
+export const RGB_MAINNET_PROXY = 'rpcs://rgb-proxy.utexo.com/json-rpc';
+export const RGB_MAINNET_ESPLORA = 'https://esplora-01.mint.utexo.com';
 
 /**
  * Present an SDK `UTEXOWallet` facade as the `IRgbWallet` the shared code speaks: `overrides` replace or add

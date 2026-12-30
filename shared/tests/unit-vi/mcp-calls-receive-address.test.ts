@@ -89,8 +89,8 @@ describe('MCP get_receive_address', () => {
     expect(getAddress).toHaveBeenCalledWith(network, MCP_BALANCE_ACCOUNT_NUMBER);
   });
 
-  it('rejects a non-listable network (lightning/usdt/testnet) without touching the wallet', async () => {
-    for (const bad of ['lightning', 'USDT', 'liquid_testnet', 'ark_mutinynet', 'dogecoin']) {
+  it('rejects a non-listable network (lightning/usdt/testnet/rgb) without touching the wallet', async () => {
+    for (const bad of ['lightning', 'USDT', 'liquid_testnet', 'ark_mutinynet', 'rgb', 'rgb_testnet', 'dogecoin']) {
       const result = await handlers.get('get_receive_address')!({ network: bad });
       expect(result.isError).toBe(true);
       const body = parseToolJson(result);

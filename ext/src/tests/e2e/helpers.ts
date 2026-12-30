@@ -104,9 +104,9 @@ export const helperSelectRgbTestnet = async (page: Page) => {
 };
 
 /**
- * RGB is hidden until test networks are on, and an import with them off opens
- * no RGB wallet. This turns them on, lets the wallet open on Home and waits
- * for its first upload. Leaves the page on Home, RGB Testnet selected.
+ * RGB Testnet is hidden until test networks are on, and an import opens the
+ * mainnet wallet only. This turns them on, lets the test wallet open on Home
+ * and waits for its first upload. Leaves the page on Home, RGB Testnet selected.
  */
 export const helperOpenRgbTestnet = async (page: Page, extensionId: string) => {
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
@@ -116,16 +116,21 @@ export const helperOpenRgbTestnet = async (page: Page, extensionId: string) => {
 };
 
 /**
- * `showTestnets`: turn test networks on before the import, so that the import itself opens the RGB wallet.
- * `untilRgbCheck`: stop once the password is set, on the screen that checks the RGB backup.
+ * An import checks the backup of the RGB mainnet wallet on a screen of its own, then goes on to the terms. A seed
+ * whose wallet already has a cloud backup (any seed these tests have used before) stops there on a notice about it.
  */
-export const helperImportWallet = async (page: Page, extensionId: string, seed?: string, options: { showTestnets?: boolean; untilRgbCheck?: boolean } = {}) => {
+export const helperPassRgbCheck = async (page: Page) => {
+  const notice = page.getByTestId('VerifyingRgbBackup.Continue');
+  const terms = page.getByRole('button', { name: 'Accept Terms' });
+  // The check loads the engine, then restores or creates the wallet.
+  await expect(notice.or(terms)).toBeVisible({ timeout: 120_000 });
+  if (await notice.isVisible()) await notice.click();
+};
+
+/** `untilRgbCheck`: stop once the password is set, on the screen that checks the RGB backup. */
+export const helperImportWallet = async (page: Page, extensionId: string, seed?: string, options: { untilRgbCheck?: boolean } = {}) => {
   // importing wallet
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
-  if (options.showTestnets) {
-    await page.evaluate(() => chrome.storage.local.set({ STORAGE_KEY_SETTINGS: JSON.stringify({ showTestnets: 'ON' }) }));
-    await page.goto(`chrome-extension://${extensionId}/popup.html`);
-  }
 
   await assertOnboardingWelcome(page);
   await page.getByRole('button', { name: 'Import wallet' }).click();
@@ -139,12 +144,7 @@ export const helperImportWallet = async (page: Page, extensionId: string, seed?:
   await page.getByRole('button', { name: 'Set password' }).click();
   if (options.untilRgbCheck) return;
 
-  // With test networks on, a seed whose RGB wallet already has a cloud backup
-  // (any seed these tests have used before) stops on a notice about it on the way.
-  const notice = page.getByTestId('VerifyingRgbBackup.Continue');
-  const terms = page.getByRole('button', { name: 'Accept Terms' });
-  await expect(notice.or(terms)).toBeVisible({ timeout: 60000 });
-  if (await notice.isVisible()) await notice.click();
+  await helperPassRgbCheck(page);
 
   await assertOnboardingAcceptTermsOfService(page);
   await page.getByRole('button', { name: 'Accept Terms' }).click();

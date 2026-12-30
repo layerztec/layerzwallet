@@ -9,7 +9,6 @@ import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { SETTINGS_CONFIG } from '@shared/hooks/SettingsContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
-import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 import { clearWalletCache } from '@shared/modules/wallet-utils';
 import { networkAfterSetting } from '@shared/models/network-getters';
@@ -22,6 +21,8 @@ import { LayerzStorage } from '../../class/layerz-storage';
 import { Button, Select } from './DesignSystem';
 
 const pck = require('../../../package.json');
+// showRgbTools is for mobile: there are no such screens here.
+const SETTING_KEYS = Object.keys(SETTINGS_CONFIG).filter((key) => key !== 'showRgbTools');
 
 const SettingsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -57,11 +58,9 @@ const SettingsPage: React.FC = () => {
     }
   };
 
-  // Backup acts on the selected RGB network; from any other network, on the one this user can reach. With none, the buttons are not there.
-  const reachableRgbNetwork = useReachableRgbNetwork();
-  const rgbBackupNetwork = isRgbNetwork(network) ? network : reachableRgbNetwork;
+  // Backup acts on the selected RGB network; from any other network, on mainnet.
+  const rgbBackupNetwork = isRgbNetwork(network) ? network : NETWORK_RGB;
   const rgbBackupTarget = async () => {
-    if (!rgbBackupNetwork) throw new Error('RGB wallet is unavailable');
     const wallet = await BackgroundCaller.lazyInitWallet(rgbBackupNetwork, 0);
     if (!(wallet instanceof RgbWallet)) throw new Error('RGB wallet is unavailable');
     return { wallet, mnemonic: wallet.getSecret(), sdkNetwork: rgbBackupNetwork === NETWORK_RGB ? ('mainnet' as const) : ('testnet' as const) };
@@ -71,7 +70,7 @@ const SettingsPage: React.FC = () => {
     setRgbBusy(true);
     try {
       const { wallet, mnemonic, sdkNetwork } = await rgbBackupTarget();
-      const bytes = await exportRgbBackup(wallet.getSdk(), mnemonic, sdkNetwork);
+      const bytes = await exportRgbBackup(wallet.sdk(), mnemonic, sdkNetwork);
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
       const a = document.createElement('a');
       a.href = url;
@@ -97,7 +96,7 @@ const SettingsPage: React.FC = () => {
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
       // On the wallet's own turn: nothing of its is running on the engine being replaced.
-      await wallet.runAndClose(() => importRgbBackup(wallet.getSdk(), mnemonic, sdkNetwork, bytes));
+      await wallet.runAndClose(() => importRgbBackup(wallet.sdk(), mnemonic, sdkNetwork, bytes));
       window.alert('RGB backup restored.');
     } catch (err: any) {
       window.alert('RGB backup import failed, previous state kept: ' + rgbBackupImportErrorText(err));
@@ -125,7 +124,7 @@ const SettingsPage: React.FC = () => {
 
       {/* App Settings Section */}
       <div style={{ textAlign: 'left', fontSize: '16px', marginBottom: '20px' }}>
-        {Object.keys(SETTINGS_CONFIG).map((key) => {
+        {SETTING_KEYS.map((key) => {
           const config = SETTINGS_CONFIG[key as keyof typeof SETTINGS_CONFIG];
           const currentValue = settings[key as keyof typeof SETTINGS_CONFIG];
 
@@ -240,29 +239,25 @@ const SettingsPage: React.FC = () => {
       </Button>
       <span> </span>
 
-      {rgbBackupNetwork ? (
-        <>
-          <Button onClick={handleExportRgbBackup} disabled={rgbBusy} data-testid="export-rgb-backup" style={{ marginBottom: '10px' }}>
-            Export RGB backup file
-          </Button>
-          <span> </span>
-          <Button onClick={() => rgbFileInput.current?.click()} disabled={rgbBusy} data-testid="import-rgb-backup" style={{ marginBottom: '10px' }}>
-            Import RGB backup file
-          </Button>
-          <input
-            ref={rgbFileInput}
-            type="file"
-            data-testid="import-rgb-backup-input"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              // Emptied at once: the same file picked again, after a "no" to the question, must count as a new pick.
-              e.target.value = '';
-              void handleImportRgbBackup(file);
-            }}
-          />
-        </>
-      ) : null}
+      <Button onClick={handleExportRgbBackup} disabled={rgbBusy} data-testid="export-rgb-backup" style={{ marginBottom: '10px' }}>
+        Export RGB backup file
+      </Button>
+      <span> </span>
+      <Button onClick={() => rgbFileInput.current?.click()} disabled={rgbBusy} data-testid="import-rgb-backup" style={{ marginBottom: '10px' }}>
+        Import RGB backup file
+      </Button>
+      <input
+        ref={rgbFileInput}
+        type="file"
+        data-testid="import-rgb-backup-input"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          // Emptied at once: the same file picked again, after a "no" to the question, must count as a new pick.
+          e.target.value = '';
+          void handleImportRgbBackup(file);
+        }}
+      />
 
       <div id="messages" data-testid="messages"></div>
     </div>

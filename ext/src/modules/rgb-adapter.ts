@@ -3,34 +3,35 @@ import { isEngineError } from '@utexo/rgb-sdk-core';
 import { RgbLibWeb, type RgbLibWebConfig } from '@utexo/rgb-sdk-web';
 
 import { rgbBackupPassword, rgbExtensionPhrase } from '@shared/modules/rgb-keys';
-import { proxyRgbFacade, RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
+import {
+  proxyRgbFacade,
+  RGB_EVM_RPC_URLS,
+  RGB_MAINNET_ESPLORA,
+  RGB_MAINNET_PROXY,
+  RGB_MAINNET_VSS_URL,
+  RGB_TESTNET_ENGINE_NETWORK,
+  RGB_TESTNET_ESPLORA,
+  RGB_TESTNET_PROXY,
+  RGB_TESTNET_VSS_URL,
+} from '@shared/modules/rgb-engine';
 import type { IRgbAdapter, IRgbAdapterCreateParams, IRgbWallet, RgbNetwork } from '@shared/types/rgb-adapter';
 
 type Wallet = UTEXOWallet<RgbLibWeb>;
 
-function vssUnavailableError(): Error {
-  const e = new Error('Cloud backup is not available: no VSS server is configured for this build');
-  e.name = 'VssUnavailable';
-  return e;
-}
-
 /**
  * Maps the few `IRgbWallet` names that differ on the `UTEXOWallet` facade, passes everything else through.
- * With VSS on, the engine configures cloud backup itself on `init()` (identity derived from the mnemonic) and
+ * The engine configures cloud backup itself on `init()` (identity derived from the mnemonic) and
  * queues an upload after every mutation, so the configure/disable calls have nothing left to do.
  */
-function adapt(wallet: Wallet, vssOn: boolean, restoredFromCloud = false): IRgbWallet {
+function adapt(wallet: Wallet, restoredFromCloud = false): IRgbWallet {
   return proxyRgbFacade(wallet, {
     restoredFromCloud,
     send: (params: Parameters<Wallet['onchainSend']>[0]) => wallet.onchainSend(params),
     estimateFeeRate: async (blocks: number) => (await wallet.estimateFeeRate(blocks)).feeRate,
     // Not on the facade: the engine's own call.
     importContract: (contractBase64: string) => wallet.engine.importContract(contractBase64),
-    vssBackup: async () => {
-      if (!vssOn) throw vssUnavailableError();
-      return wallet.backupToVss();
-    },
-    vssBackupInfo: async () => (vssOn ? wallet.getVssBackupInfo() : { backupExists: false, backupRequired: false, serverVersion: null }),
+    vssBackup: () => wallet.backupToVss(),
+    vssBackupInfo: () => wallet.getVssBackupInfo(),
     configureVssBackup: async () => {},
     disableVssAutoBackup: async () => {},
     getDefaultVssConfig: async () => null,
@@ -38,11 +39,11 @@ function adapt(wallet: Wallet, vssOn: boolean, restoredFromCloud = false): IRgbW
 }
 
 /**
- * Cloud backup (VSS) server, `null` = off. Testnet uses UTEXO's dev server. Mainnet stays off until UTEXO runs a
- * production one: the engine would otherwise fall back to that same dev server, which must not hold the only
- * copy of real funds. A backup made by this engine is not readable by the mobile one and vice versa.
+ * Cloud backup (VSS) server. Testnet uses UTEXO's dev server, mainnet their production one. Never left
+ * to the engine: it would fall back to the dev server, which must not hold the only copy of real funds. A backup made
+ * by this engine is not readable by the mobile one and vice versa.
  */
-const vssUrlFor = (params: IRgbAdapterCreateParams) => params.vssServerUrl ?? (params.network === 'testnet' ? RGB_TESTNET_VSS_URL : null);
+const vssUrlFor = (params: IRgbAdapterCreateParams): string => (params.network === 'testnet' ? RGB_TESTNET_VSS_URL : RGB_MAINNET_VSS_URL);
 
 // The engine runs on the extension's own phrase, a child of the wallet phrase, never on the wallet phrase itself:
 // this is the only place it is given one. It keeps a wallet in IndexedDB under <dataDir>/<fingerprint of the keys>.
@@ -57,10 +58,11 @@ function engineConfig(params: IRgbAdapterCreateParams): RgbLibWebConfig {
     // One reused bitcoin address would link all of the wallet's activity on-chain. The value is fixed in the wallet
     // when it is created, and in its backups: a wallet made with `true` does not open with this.
     reuseAddresses: false,
-    // Signet's SDK default indexer is Electrum, which a browser cannot reach.
+    // Signet's SDK default indexer is Electrum, which a browser cannot reach. Mainnet: rgb-lib opens a wallet with
+    // the BFA schema (USDT on Bitcoin) only with `allowRecklessSchemas`.
     ...(params.network === 'testnet'
       ? { network: RGB_TESTNET_ENGINE_NETWORK, proxyEndpoint: RGB_TESTNET_PROXY, indexerUrl: RGB_TESTNET_ESPLORA }
-      : { network: 'mainnet' as const, allowRecklessSchemas: true }),
+      : { network: 'mainnet' as const, proxyEndpoint: RGB_MAINNET_PROXY, indexerUrl: RGB_MAINNET_ESPLORA, allowRecklessSchemas: true }),
   };
 }
 
@@ -73,17 +75,16 @@ async function open(params: IRgbAdapterCreateParams): Promise<Wallet> {
 
 class RgbAdapter implements IRgbAdapter {
   async createWallet(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
-    return adapt(await open(params), vssUrlFor(params) !== null);
+    return adapt(await open(params));
   }
 
   async restoreFromVss(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
-    if (vssUrlFor(params) === null) return this.createWallet(params);
     const wallet = await open(params);
     try {
       await wallet.restoreFromVss();
-      return adapt(wallet, true, true);
+      return adapt(wallet, true);
     } catch (e) {
-      if (isEngineError(e) && e.code === 'WALLET_INVALID_STATE') return adapt(wallet, true);
+      if (isEngineError(e) && e.code === 'WALLET_INVALID_STATE') return adapt(wallet);
       let missing = false;
       try {
         missing = !(await wallet.getVssBackupInfo()).backupExists;
@@ -105,14 +106,14 @@ class RgbAdapter implements IRgbAdapter {
       await wallet.dispose().catch(() => {});
       throw e;
     }
-    return adapt(wallet, true, true);
+    return adapt(wallet, true);
   }
 }
 
 /** Password of this extension's backup files, from the extension's own phrase: a file of the mobile app (another wallet) never opens with it. */
 const filePassword = (mnemonic: string, network: RgbNetwork) => rgbBackupPassword(rgbExtensionPhrase(mnemonic), network);
 
-/** Encrypted copy of the wallet's whole RGB state, for the user to keep as a file. `sdk` is the open wallet (`RgbWallet.getSdk()`). */
+/** Encrypted copy of the wallet's whole RGB state, for the user to keep as a file. `sdk` is the open wallet (`RgbWallet.sdk()`). */
 export async function exportRgbBackup(sdk: IRgbWallet, mnemonic: string, network: RgbNetwork): Promise<Uint8Array> {
   return (sdk as unknown as Wallet).exportBackup({ password: filePassword(mnemonic, network) });
 }

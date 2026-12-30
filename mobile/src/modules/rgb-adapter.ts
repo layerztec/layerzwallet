@@ -5,7 +5,17 @@ import { RgbLibRn, restoreBackupFromFile } from '@utexo/rgb-sdk-rn';
 import { Directory, File, Paths } from 'expo-file-system';
 
 import { rgbBackupPassword } from '@shared/modules/rgb-keys';
-import { proxyRgbFacade, RGB_EVM_RPC_URLS, RGB_TESTNET_ENGINE_NETWORK, RGB_TESTNET_ESPLORA, RGB_TESTNET_PROXY, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
+import {
+  proxyRgbFacade,
+  RGB_EVM_RPC_URLS,
+  RGB_MAINNET_ESPLORA,
+  RGB_MAINNET_PROXY,
+  RGB_MAINNET_VSS_URL,
+  RGB_TESTNET_ENGINE_NETWORK,
+  RGB_TESTNET_ESPLORA,
+  RGB_TESTNET_PROXY,
+  RGB_TESTNET_VSS_URL,
+} from '@shared/modules/rgb-engine';
 import type { IRgbAdapter, IRgbAdapterCreateParams, IRgbWallet, RgbNetwork } from '@shared/types/rgb-adapter';
 
 const RGB_DATA_ROOT = 'rgb';
@@ -23,17 +33,19 @@ function toEngineNetwork(network: RgbNetwork): typeof RGB_TESTNET_ENGINE_NETWORK
 }
 
 /**
- * Cloud backup (VSS) server, `null` = off. Never left implicit: the engine's own default is a dev server on
- * every network. Testnet uses that server, mainnet has no cloud backup until UTEXO runs a production one.
+ * Cloud backup (VSS) server. Never left implicit: the engine's own default is a dev server on
+ * every network. Testnet uses that server, mainnet UTEXO's production one.
  */
-function vssUrlFor(params: IRgbAdapterCreateParams): string | null {
-  return params.vssServerUrl ?? (params.network === 'testnet' ? RGB_TESTNET_VSS_URL : null);
+function vssUrlFor(params: IRgbAdapterCreateParams): string {
+  return params.network === 'testnet' ? RGB_TESTNET_VSS_URL : RGB_MAINNET_VSS_URL;
 }
 
 /** Connection settings the SDK defaults get wrong or cannot know (see rgb-engine.ts). */
 function engineEndpoints(network: RgbNetwork) {
   // Mainnet: rgb-lib opens a wallet with the BFA schema (USDT on Bitcoin) only with `allowRecklessSchemas`.
-  return network === 'testnet' ? { proxyEndpoint: RGB_TESTNET_PROXY, indexerUrl: RGB_TESTNET_ESPLORA, evmRpcUrls: RGB_EVM_RPC_URLS } : { evmRpcUrls: RGB_EVM_RPC_URLS, allowRecklessSchemas: true };
+  return network === 'testnet'
+    ? { proxyEndpoint: RGB_TESTNET_PROXY, indexerUrl: RGB_TESTNET_ESPLORA, evmRpcUrls: RGB_EVM_RPC_URLS }
+    : { proxyEndpoint: RGB_MAINNET_PROXY, indexerUrl: RGB_MAINNET_ESPLORA, evmRpcUrls: RGB_EVM_RPC_URLS, allowRecklessSchemas: true };
 }
 
 function hex(bytes: Uint8Array, length = bytes.length): string {
@@ -62,16 +74,6 @@ function dataDirSdkPath(dir: Directory): string {
   return dir.uri.replace(/^file:\/\//, '').replace(/\/$/, '');
 }
 
-const NOOP_VSS_BACKUP_INFO = { backupExists: false, backupRequired: false, serverVersion: null };
-
-// Mirrors VSS_UNAVAILABLE in shared/class/wallets/rgb-wallet.ts (not imported: the adapter deliberately has
-// no dependency on the wallet class). The ledger records it, but critical paths don't throw for it.
-function vssUnavailableError(): Error {
-  const e = new Error('Cloud backup is not available: no VSS server is configured for this network');
-  e.name = 'VssUnavailable';
-  return e;
-}
-
 /**
  * Maps the few `IRgbWallet` names that differ on the `UTEXOWallet` facade; everything else passes straight
  * through, including facade-only members the WebRGB provider reads.
@@ -79,7 +81,7 @@ function vssUnavailableError(): Error {
  * Cloud backup: the engine uploads nothing on its own, the shared wallet calls `vssBackup()` after each
  * mutation. Its identity and password are derived from the mnemonic, so configure/disable have nothing to do.
  */
-function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string, vssOn: boolean, restoredFromCloud = false): IRgbWallet {
+function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string, restoredFromCloud = false): IRgbWallet {
   return proxyRgbFacade(wallet, {
     restoredFromCloud,
     send: (params: Parameters<typeof wallet.onchainSend>[0]) => wallet.onchainSend(params),
@@ -88,11 +90,8 @@ function adapt(wallet: UTEXOWallet<RgbLibRn>, accountId: string, vssOn: boolean,
     getAccountId: () => accountId,
     // Not on the facade: the engine's own call.
     importContract: (contractBase64: string) => wallet.engine.importContract(contractBase64),
-    vssBackup: async () => {
-      if (!vssOn) throw vssUnavailableError();
-      return wallet.backupToVss();
-    },
-    vssBackupInfo: async () => (vssOn ? wallet.getVssBackupInfo() : NOOP_VSS_BACKUP_INFO),
+    vssBackup: () => wallet.backupToVss(),
+    vssBackupInfo: () => wallet.getVssBackupInfo(),
     configureVssBackup: async () => {},
     disableVssAutoBackup: async () => {},
     getDefaultVssConfig: async () => null,
@@ -230,20 +229,19 @@ class RgbAdapter implements IRgbAdapter {
   }
 
   createWallet(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
-    return this.cached(params, async () => adapt(await openEngine(params), await accountIdFor(params.mnemonic, params.network), vssUrlFor(params) !== null));
+    return this.cached(params, async () => adapt(await openEngine(params), await accountIdFor(params.mnemonic, params.network)));
   }
 
   /** See `IRgbAdapter.restoreFromVss`. An already open wallet is returned from the cache: local state is the newer one. */
   restoreFromVss(params: IRgbAdapterCreateParams): Promise<IRgbWallet> {
-    if (vssUrlFor(params) === null) return this.createWallet(params);
     return this.cached(params, async () => {
       const wallet = await openEngine(params);
       const accountId = await accountIdFor(params.mnemonic, params.network);
       try {
         await wallet.restoreFromVss();
-        return adapt(wallet, accountId, true, true);
+        return adapt(wallet, accountId, true);
       } catch (e) {
-        if (isEngineError(e) && e.code === 'WALLET_INVALID_STATE') return adapt(wallet, accountId, true);
+        if (isEngineError(e) && e.code === 'WALLET_INVALID_STATE') return adapt(wallet, accountId);
         // The engine holds a lock on its directory: release it, or the retry that follows cannot open the wallet.
         await wallet.dispose().catch(() => {});
         if (isEngineError(e) && e.code === 'VSS_BACKUP_NOT_FOUND') throw Object.assign(new Error('VSS backup not found'), { code: 'VssBackupNotFound' });
@@ -271,7 +269,7 @@ class RgbAdapter implements IRgbAdapter {
         await wallet.dispose().catch(() => {});
         throw e;
       }
-      return adapt(wallet, await accountIdFor(params.mnemonic, params.network), true, true);
+      return adapt(wallet, await accountIdFor(params.mnemonic, params.network), true);
     });
   }
 }

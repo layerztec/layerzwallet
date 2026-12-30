@@ -44,7 +44,7 @@ export const RGB_EXTENSION_BIP85_INDEX = 827166;
  */
 export const rgbExtensionPhrase = (walletPhrase: string): string => bip85ChildMnemonic(walletPhrase, RGB_EXTENSION_BIP85_INDEX);
 
-/** Shown on the RGB home of all three apps: what a user of more than one must know. */
+/** Shown on the RGB home of the extension and the desktop app: what a user of more than one app must know. */
 export const RGB_SEPARATE_WALLETS_NOTE =
   'The RGB wallet of the mobile app is separate from the one on a computer, even with the same recovery phrase: to move assets between them, send them. The browser extension and the desktop app share one RGB wallet: use it in one of them at a time.';
 

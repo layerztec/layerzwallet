@@ -14,10 +14,8 @@ import { RGB_E2E_TWO_INSTALLS_SEED } from './rgb-e2e-seeds';
 // records are put back.
 test('an rgb wallet changed by another install stops here and restores from the cloud', async ({ page, extensionId, context }) => {
   test.setTimeout(300_000);
-  // Test networks on before the import: the import then opens the RGB wallet,
-  // and says so when it took the wallet from its cloud copy.
-  await helperImportWallet(page, extensionId, RGB_E2E_TWO_INSTALLS_SEED, { showTestnets: true });
-  // A new document: the wallet the import opened is closed with the old one.
+  await helperImportWallet(page, extensionId, RGB_E2E_TWO_INSTALLS_SEED);
+  // A new document: the mainnet wallet the import opened is closed with the old one.
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
 
   const moved = await page.evaluate(async (mnemonic) => {

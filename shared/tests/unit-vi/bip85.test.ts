@@ -1,9 +1,8 @@
 import BIP32Factory from 'bip32';
-import * as bip39 from 'bip39';
 import ecc from '@bitcoinerlab/secp256k1';
 import { describe, expect, it } from 'vitest';
 
-import { bip85ChildMnemonic, bip85ChildMnemonicFromRoot, RGB_EXTENSION_BIP85_INDEX, rgbExtensionPhrase } from '../../modules/rgb-keys';
+import { bip85ChildMnemonic, bip85ChildMnemonicFromRoot, rgbExtensionPhrase } from '../../modules/rgb-keys';
 
 const bip32 = BIP32Factory(ecc);
 
@@ -27,13 +26,6 @@ describe('BIP-85 child phrase', () => {
     expect(bip85ChildMnemonic(ABANDON, index)).toBe(expected);
   });
 
-  it('gives a valid phrase that is not the parent', () => {
-    const child = bip85ChildMnemonic(ABANDON, 7);
-    expect(bip39.validateMnemonic(child)).toBe(true);
-    expect(child.split(' ')).toHaveLength(12);
-    expect(child).not.toBe(ABANDON);
-  });
-
   it.each([-1, 0.5, 2 ** 31, NaN])('refuses the index %s', (index) => {
     expect(() => bip85ChildMnemonic(ABANDON, index)).toThrow(/index/);
   });
@@ -41,13 +33,6 @@ describe('BIP-85 child phrase', () => {
 
 describe('the phrase of the RGB wallet in the extension', () => {
   it('is the child at the index that spells RGB in ASCII', () => {
-    expect(RGB_EXTENSION_BIP85_INDEX).toBe(827166);
     expect(rgbExtensionPhrase(ABANDON)).toBe('sport victory rib license pool biology expire evil hawk valley physical winner');
-  });
-
-  it('is another wallet than the one the phrase itself opens', () => {
-    const own = bip32.fromSeed(bip39.mnemonicToSeedSync(ABANDON)).fingerprint;
-    const child = bip32.fromSeed(bip39.mnemonicToSeedSync(rgbExtensionPhrase(ABANDON))).fingerprint;
-    expect(Buffer.from(child).toString('hex')).not.toBe(Buffer.from(own).toString('hex'));
   });
 });

@@ -24,7 +24,7 @@ import {
   NETWORK_USDT,
   Networks,
 } from '../types/networks';
-import { getRgbUsdtAsset } from '@shared/models/rgb-usdt';
+import { RGB_USDT_MAINNET } from '@shared/models/rgb-usdt';
 import { USDT_TOKENS } from '@shared/models/token-list';
 
 interface txFetcherArg {
@@ -106,6 +106,13 @@ export const txFetcher = async (arg: txFetcherArg): Promise<CommonTransaction[]>
     }
 
     if (network === NETWORK_USDT) {
+      // The RGB wallet (mainnet only, like the total) opens next to the other two, and they wait for that only so long:
+      // opening it needs its backup server. A wallet that cannot open, is slow to, or cannot read its history does not
+      // take the history of the other layers away with it: its rows come with a later refresh. Its own notice is on
+      // the RGB network's home, not on this layer.
+      const rgbFailed = (error: unknown) => void globalThis.handleError?.(error, 'useTransactions.ts:usdt-rgb');
+      const rgbWalletOpen = backgroundCaller.lazyInitWallet(NETWORK_RGB, accountNumber).catch(rgbFailed);
+      const rgbIsLate = new Promise<undefined>((resolve) => setTimeout(resolve, 10_000));
       // join Liquid and Rootstock, filter by token transactions
       const liquidTxs = await backgroundCaller.getCommonTransactions(NETWORK_LIQUID, accountNumber);
       const rootstockWallet = new EvmWallet();
@@ -114,22 +121,10 @@ export const txFetcher = async (arg: txFetcherArg): Promise<CommonTransaction[]>
       rootstockWallet.etherScanApiUrl = AllNetworkInfos[NETWORK_ROOTSTOCK].etherScanApiUrl;
       await rootstockWallet.fetchTransactions();
       const rootstockTxs = rootstockWallet.getCommonTransactions();
-      // Mainnet only, like the total: testnet transfers have their own screen.
-      const rgbUsdt = getRgbUsdtAsset(NETWORK_RGB);
-      let rgbTxs: CommonTransaction[] = [];
-      if (rgbUsdt) {
-        // An RGB wallet that cannot open (its backup server does not answer, say) does not take the history of the
-        // other layers away with it. Its own notice is on the RGB network's home, not on this layer.
-        try {
-          const rgbWallet = await backgroundCaller.lazyInitWallet(NETWORK_RGB, accountNumber);
-          assert(rgbWallet instanceof RgbWallet, 'Not an RGB wallet');
-          rgbTxs = await rgbWallet.getCommonTransactions();
-        } catch (error) {
-          globalThis.handleError?.(error, 'useTransactions.ts:usdt-rgb');
-        }
-      }
+      const rgbWallet = await Promise.race([rgbWalletOpen, rgbIsLate]);
+      const rgbTxs = rgbWallet instanceof RgbWallet ? ((await rgbWallet.getCommonTransactions().catch(rgbFailed)) ?? []) : [];
       const tsx = [...liquidTxs, ...rootstockTxs, ...rgbTxs];
-      const USDT_IDS = [...Object.values(USDT_TOKENS).flatMap((network) => network), ...(rgbUsdt ? [rgbUsdt.assetId] : [])].map((id) => id.toLowerCase());
+      const USDT_IDS = [...Object.values(USDT_TOKENS).flatMap((network) => network), RGB_USDT_MAINNET.assetId].map((id) => id.toLowerCase());
       return tsx
         .filter((tx) => {
           // show token transfers only

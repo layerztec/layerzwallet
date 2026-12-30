@@ -19,9 +19,8 @@ import {
   NETWORK_STACKS,
   NETWORK_USDT,
 } from '@shared/types/networks';
-import { getIsEVM } from '@shared/models/network-getters';
+import { getIsEVM, getNetworkLabel } from '@shared/models/network-getters';
 import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
-import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { getNetworkPrimaryColor } from '@shared/constants/Colors';
 
 import { DropdownSelect } from '../components/DropdownSelect';
@@ -48,7 +47,7 @@ const Home: React.FC = () => {
   const networkIconUrl = getNetworkImageUrl(network);
   const accountItem = getAccountItem(accountNumber);
   const accountLabel = accountItem.name.length > 10 ? `${accountItem.name.substring(0, 10)}…` : accountItem.name;
-  const networkLabel = capitalizeFirstLetter(network);
+  const networkLabel = getNetworkLabel(network);
   const networkAccentColor = getNetworkPrimaryColor(network);
 
   // Send is implemented for single-address (account-based) wallets via SendAccountBased, EVM wallets via SendEvm,

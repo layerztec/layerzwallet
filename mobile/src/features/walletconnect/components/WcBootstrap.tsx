@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import { shouldSurfacePrompt } from '@/src/features/walletconnect/modules/wc-gate';
 import { wcService } from '@/src/features/walletconnect/modules/wc-service';
 import { AuthStateContext } from '@/src/hooks/AuthStateContext';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
@@ -33,7 +32,7 @@ export function WcBootstrap() {
 
   useEffect(() => {
     const prompt = state.prompt;
-    if (!shouldSurfacePrompt(!!prompt, isAuthenticated, step) || !prompt) return;
+    if (!prompt || !isAuthenticated || step !== EStep.READY) return;
     if (pushedFor.current === prompt) return;
     pushedFor.current = prompt;
     try {

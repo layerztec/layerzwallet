@@ -14,6 +14,7 @@ import { overlayBackgroundDeeper } from '@shared/constants/Colors';
 import { SendAssetProps, withAsset } from '@/hooks/withAsset';
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { useRgbFeeRate } from '@shared/hooks/useRgbFeeRate';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { formatBalance } from '@shared/modules/string-utils';
 import { isRgbNetwork } from '@shared/types/networks';
@@ -36,10 +37,12 @@ const SendAmountAcc: React.FC<SendAssetProps> = ({ balance, exchangeRate, ticker
   const { accountNumber } = useContext(AccountNumberContext);
   const paysFeeFromBalance = isRgbNetwork(network) && !token;
   // The balance is in the key: when it changes, the outputs did.
-  const { data: maxSendable = null, mutate: loadMaxSendable } = useSWR(paysFeeFromBalance ? ['rgbMaxBtcSend', network, accountNumber, balance] : null, async () => {
+  // At medium once the estimates are in: the confirm screen can pick another rate.
+  const { feeRate } = useRgbFeeRate(network, accountNumber, BackgroundExecutor);
+  const { data: maxSendable = null, mutate: loadMaxSendable } = useSWR(paysFeeFromBalance ? ['rgbMaxBtcSend', network, accountNumber, balance, feeRate] : null, async () => {
     if (!isRgbNetwork(network)) return null;
     const wallet = await BackgroundExecutor.lazyInitWallet(network, accountNumber);
-    return wallet instanceof RgbWallet ? wallet.maxBtcSendSats() : null;
+    return wallet instanceof RgbWallet ? wallet.maxBtcSendSats(feeRate) : null;
   });
 
   const handleDenominationSwitch = () => {

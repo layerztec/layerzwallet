@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { getAvailableNetworks, getReachableRgbNetwork, networkFromLink, Networks, RgbNetworks } from '../types/networks';
+import { getAvailableNetworks, networkFromLink, Networks } from '../types/networks';
 import { getIsTestnet } from '../models/network-getters';
 import { useSetting } from './useSettings';
 import { AllNetworkInfos } from '../models/all-network-infos';
@@ -23,8 +23,5 @@ export const useAvailableNetworks = (): Networks[] => {
   }, [showTestnets]);
 };
 
-/** The RGB network this user can reach, if any (see `getReachableRgbNetwork`). */
-export const useReachableRgbNetwork = (): RgbNetworks | undefined => getReachableRgbNetwork(useSetting('showTestnets') === 'ON');
-
-/** The network a link into the app names, unless it is an RGB network this user cannot reach (see `networkFromLink`). */
+/** The network a link into the app names, unless it is the RGB test network and this user has test networks hidden (see `networkFromLink`). */
 export const useNetworkFromLink = (named: string | undefined): Networks | undefined => networkFromLink(named, useSetting('showTestnets') === 'ON');

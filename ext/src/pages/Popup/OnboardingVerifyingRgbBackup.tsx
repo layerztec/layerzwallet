@@ -1,53 +1,54 @@
 import { CloudCheck, CloudOff, Loader2, AlertTriangle } from 'lucide-react';
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { isRgbBackupServerUnreachable, rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
-import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
-import { useSettings } from '@shared/hooks/useSettings';
+import { NETWORK_RGB } from '@shared/types/networks';
 
 import { BackgroundCaller } from '../../modules/background-caller';
 import { ThemedText } from '../../components/ThemedText';
 import { Button, WideButton } from './DesignSystem';
 
-const TARGET_NEXT = '/onboarding-tos';
-
 // 'restored': the seed already had an RGB wallet somewhere, and it is here now.
 type Status = 'probing' | 'failed' | 'restored';
 
 /**
- * Restore-from-seed gate. Sits between password and TOS on the import path, for a user who can reach an RGB network
- * (see `getReachableRgbNetwork`). init() refuses to silently create a fresh RGB wallet when the backup server is
+ * Restore-from-seed gate. Sits between password and TOS on the import path. init() refuses to silently create a fresh RGB wallet when the backup server is
  * unreachable (it would overwrite the real backup with empty state). We surface that during onboarding, not on first
  * RGB tap. On Skip the user proceeds to TOS; subsequent RGB inits still fail with the same typed error.
  */
 const OnboardingVerifyingRgbBackup: React.FC = () => {
   const navigate = useNavigate();
   const { setStep } = useContext(InitializationContext);
-  const rgbNetwork = useReachableRgbNetwork();
-  const { isSettingsLoaded } = useSettings();
   const [status, setStatus] = useState<Status>('probing');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'unreachable' | 'other'>('unreachable');
+  // The check waits for a server. An import is not held by it: after a while the way on is offered next to the spinner.
+  const [isSlow, setIsSlow] = useState(false);
+  const leftRef = useRef(false);
 
   const proceed = useCallback(() => {
+    // Once, and never after this screen is gone: a check that ends after the user went on must not bring them back.
+    if (leftRef.current) return;
+    leftRef.current = true;
     // Navigate first, then bump the EStep, so the new Routes block is mounted with the URL already at /onboarding-tos.
-    navigate(TARGET_NEXT, { replace: true });
+    navigate('/onboarding-tos', { replace: true });
     setStep(EStep.TOS);
   }, [navigate, setStep]);
 
   const probe = useCallback(async () => {
     setStatus('probing');
     setErrorMessage(null);
-    // Nothing to check for a user with no RGB network: do not open a wallet.
-    if (!rgbNetwork) return proceed();
+    const slow = setTimeout(() => setIsSlow(true), 15_000);
     try {
-      const wallet = await BackgroundCaller.lazyInitWallet(rgbNetwork, 0);
+      const wallet = await BackgroundCaller.lazyInitWallet(NETWORK_RGB, 0);
+      if (leftRef.current) return;
       // The one moment to say it: the same wallet may still be in the browser it came from, and two installs working on it lose assets.
       if (wallet instanceof RgbWallet && wallet.wasMovedHere()) return setStatus('restored');
       proceed();
     } catch (e: any) {
+      if (leftRef.current) return;
       if (isRgbBackupServerUnreachable(e)) {
         setErrorKind('unreachable');
         setErrorMessage('Backup server is unreachable. We can’t verify your RGB backup right now.');
@@ -56,13 +57,19 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
         setErrorMessage(rgbErrorText(e, 'Could not verify your RGB backup.'));
       }
       setStatus('failed');
+    } finally {
+      clearTimeout(slow);
+      setIsSlow(false);
     }
-  }, [proceed, rgbNetwork]);
+  }, [proceed]);
 
-  // Which RGB network there is to check depends on the settings: wait for them.
   useEffect(() => {
-    if (isSettingsLoaded) probe();
-  }, [probe, isSettingsLoaded]);
+    leftRef.current = false;
+    probe();
+    return () => {
+      leftRef.current = true;
+    };
+  }, [probe]);
 
   const accent = errorKind === 'unreachable' ? 'rgba(255, 255, 255, 0.9)' : '#ffb86b';
 
@@ -106,11 +113,13 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
         </div>
       ) : null}
 
-      {status === 'failed' ? (
+      {status === 'failed' || isSlow ? (
         <div style={{ marginTop: 24, padding: '0 16px' }}>
-          <WideButton onClick={probe} data-testid="VerifyingRgbBackup.Retry">
-            Retry
-          </WideButton>
+          {status === 'failed' ? (
+            <WideButton onClick={probe} data-testid="VerifyingRgbBackup.Retry">
+              Retry
+            </WideButton>
+          ) : null}
           <div style={{ marginTop: 10 }}>
             <Button onClick={proceed} data-testid="VerifyingRgbBackup.Skip">
               Skip RGB for now

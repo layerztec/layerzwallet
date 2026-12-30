@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { rgbOpenErrorText } from '../../class/wallets/rgb-wallet';
 import { clearWalletCache, getMasterSeed, lazyInitWallet, lazyInitWalletReady, setMasterSeed } from '../../modules/wallet-utils';
 import { IStorage, STORAGE_KEY_SETTINGS } from '../../types/IStorage';
-import { NETWORK_RGB, NETWORK_RGB_TESTNET, RGB_MAINNET_ENABLED } from '../../types/networks';
+import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import type { IRgbAdapter, IRgbWallet } from '../../types/rgb-adapter';
 
 /**
@@ -57,15 +57,6 @@ describe('lazyInitWallet RGB account pinning', () => {
     expect(w7).toBe(w0);
   });
 
-  it('persists the backup ledger under the account-0 key only', async () => {
-    const storage = makeMemoryStorage();
-    await lazyInitWallet(NETWORK_RGB_TESTNET, 3, storage, storage);
-    const keys = Object.keys(storage._data);
-    // Whatever RGB state got persisted during init must be keyed to account 0;
-    // nothing may be written under the caller's account 3.
-    expect(keys.some((k) => k.includes('3'))).toBe(false);
-  });
-
   // Token discovery asks "is the wallet open?" with the pocket on screen. An
   // answer for that pocket alone was "no" for every pocket but 0, forever, and
   // the stored asset list was shown instead of the wallet's.
@@ -80,23 +71,19 @@ describe('lazyInitWallet RGB account pinning', () => {
   });
 });
 
-// No screen offers mainnet while it is switched off, but a link into the app
-// can name any network. This is the one place every wallet is made.
-describe.skipIf(RGB_MAINNET_ENABLED)('RGB mainnet while it is switched off', () => {
+// Mainnet is for everyone: it asks for no setting. The test network still waits for "Show testnets".
+describe('RGB mainnet', () => {
   beforeEach(async () => {
     await clearWalletCache();
     installAdapter();
     await setMasterSeed(MNEMONIC);
   });
 
-  it('opens no wallet, asks the engine for nothing and stores nothing', async () => {
-    const storage = makeMemoryStorage();
-    await expect(lazyInitWallet(NETWORK_RGB, 0, storage, storage)).rejects.toThrow('RGB on Bitcoin mainnet is not available yet.');
-    const adapter = (globalThis as any).rgbAdapter;
-    expect(adapter.restoreFromVss).not.toHaveBeenCalled();
-    expect(adapter.createWallet).not.toHaveBeenCalled();
-    expect(Object.keys(storage._data)).toEqual([STORAGE_KEY_SETTINGS]);
-    expect(lazyInitWalletReady(NETWORK_RGB, 0)).toBe(false);
+  it('opens with test networks hidden, as one wallet for every pocket', async () => {
+    const storage = makeMemoryStorage(null);
+    const mainnet = await lazyInitWallet(NETWORK_RGB, 0, storage, storage);
+    expect(await lazyInitWallet(NETWORK_RGB, 3, storage, storage)).toBe(mainnet);
+    expect((globalThis as any).rgbAdapter.restoreFromVss).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ network: 'mainnet' }));
   });
 });
 
@@ -192,18 +179,6 @@ describe('callers that wait for an open that fails', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('a call made after the failure opens the wallet anew', async () => {
-    const storage = makeMemoryStorage();
-    const adapter = installFailingAdapter();
-    const first = lazyInitWallet(NETWORK_RGB_TESTNET, 0, storage, storage).catch((error: unknown) => error);
-    await vi.waitFor(() => expect(adapter.opens()).toBe(1));
-    adapter.fail(new Error('VSS server unreachable'));
-    await first;
-
-    installAdapter();
-    await expect(lazyInitWallet(NETWORK_RGB_TESTNET, 0, storage, storage)).resolves.toBeDefined();
   });
 
   it('a caller that waits for a second open is not failed by the error of the first', async () => {

@@ -5,14 +5,12 @@ import { useNavigate } from 'react-router';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
-import { useSetting } from '@shared/hooks/useSettings';
-import { getIsTestnet, getKnowMoreUrl } from '@shared/models/network-getters';
-import { getRgbUsdtForUsdtLayer } from '@shared/models/rgb-usdt';
+import { getKnowMoreUrl, getNetworkLabel } from '@shared/models/network-getters';
+import { RGB_USDT_MAINNET } from '@shared/models/rgb-usdt';
 import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
 import { getSwapPairs } from '@shared/models/swap-providers-list';
 import { USDT_TOKENS } from '@shared/models/token-list';
 import { sleep } from '@shared/modules/sleep';
-import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import {
   isRgbNetwork,
   NETWORK_ARK,
@@ -145,14 +143,10 @@ const Home: React.FC = () => {
     navigate(`/send-liquid?assetId=${USDT_TOKENS[NETWORK_LIQUID][0]}`);
   };
 
-  // USDT on Bitcoin (an RGB asset). Absent until there is one to show.
-  const showTestnets = useSetting('showTestnets') === 'ON';
-  const rgbUsdt = getRgbUsdtForUsdtLayer(showTestnets);
-  const rgbUsdtSuffix = rgbUsdt && getIsTestnet(rgbUsdt.network) ? ' (Testnet)' : '';
+  // USDT on Bitcoin (an RGB asset).
   const openRgbUsdt = (path: string) => () => {
-    if (!rgbUsdt) return;
-    setNetwork(rgbUsdt.network);
-    navigate(path, { state: { assetId: rgbUsdt.assetId } });
+    setNetwork(RGB_USDT_MAINNET.network);
+    navigate(path, { state: { assetId: RGB_USDT_MAINNET.assetId } });
   };
 
   const handleReceiveUSDTViaRootstock = () => {
@@ -180,7 +174,7 @@ const Home: React.FC = () => {
 
   return (
     <div>
-      <Switch items={availableNetworks} activeItem={network} onItemClick={setNetwork} />
+      <Switch items={availableNetworks} activeItem={network} onItemClick={setNetwork} label={getNetworkLabel} />
       {getKnowMoreUrl(network) ? (
         <div style={{ textAlign: 'right' }}>
           <a
@@ -195,7 +189,7 @@ const Home: React.FC = () => {
               alignItems: 'center',
             }}
           >
-            <span>Learn about {capitalizeFirstLetter(network)}</span>
+            <span>Learn about {getNetworkLabel(network)}</span>
             <span style={{ display: 'inline-block', marginLeft: '4px', position: 'relative', top: '2px' }}>
               <Info size={15} />
             </span>
@@ -283,7 +277,7 @@ const Home: React.FC = () => {
               label: 'Send USDT via Liquid',
               onClick: handleSendUSDTViaLiquid,
             },
-            ...(rgbUsdt ? [{ label: `Send USDT via Bitcoin${rgbUsdtSuffix}`, onClick: openRgbUsdt('/send-rgb') }] : []),
+            { label: 'Send USDT via Bitcoin', onClick: openRgbUsdt('/send-rgb') },
             { label: 'Cancel', onClick: () => {} },
           ]}
         >
@@ -325,7 +319,7 @@ const Home: React.FC = () => {
               label: 'Receive via Liquid',
               onClick: handleReceiveUSDTViaLiquid,
             },
-            ...(rgbUsdt ? [{ label: `Receive via Bitcoin${rgbUsdtSuffix}`, onClick: openRgbUsdt('/receive-rgb-token') }] : []),
+            { label: 'Receive via Bitcoin', onClick: openRgbUsdt('/receive-rgb-token') },
             { label: 'Cancel', onClick: () => {} },
           ]}
         >

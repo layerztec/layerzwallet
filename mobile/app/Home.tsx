@@ -36,13 +36,10 @@ import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 import { useTransactionHistory } from '@shared/hooks/useTransactionHistory';
-import { getIsTestnet, getTickerByNetwork } from '@shared/models/network-getters';
-import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
+import { getIsTestnet, getNetworkLabel, getTickerByNetwork } from '@shared/models/network-getters';
 import { sleep } from '@shared/modules/sleep';
-import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { CommonTransaction } from '@shared/types/common-transaction';
 import { STORAGE_KEY_RECEIVE_CTA } from '@shared/types/IStorage';
-import { isRgbNetwork } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 import { YieldBearingCachedTokenInfo } from '@shared/hooks/useYieldDiscovery';
 import { OnrampProps } from './Onramp';
@@ -164,7 +161,7 @@ export default function Home() {
 
       return {
         networkId: networkItem,
-        name: capitalizeFirstLetter(networkItem),
+        name: getNetworkLabel(networkItem),
         ticker: getTickerByNetwork(networkItem),
         balance: network === networkItem ? 'Selected' : 'Available',
         usdValue: isTestnet ? 'Testnet' : 'Mainnet',
@@ -368,7 +365,7 @@ export default function Home() {
                           <View testID={`selectedNetwork-${network}`} style={styles.networkIcon}>
                             {networkIconContent}
                           </View>
-                          <ThemedText style={styles.networkName}>{capitalizeFirstLetter(network)}</ThemedText>
+                          <ThemedText style={styles.networkName}>{getNetworkLabel(network)}</ThemedText>
                           <Pressable onPress={handleNetworkSelect} onLongPress={() => router.push('/BackdoorNetworkSwitcher')} testID="BackdoorNetworkSwitcher">
                             <Ionicons name="chevron-down" size={20} color="rgba(255, 255, 255, 0.8)" />
                           </Pressable>
@@ -404,13 +401,6 @@ export default function Home() {
 
               {/* RGB backup banner: renders only on RGB networks. */}
               <RgbBackupBanner />
-
-              {/* RGB: the app and the browser extension hold separate RGB wallets */}
-              {isRgbNetwork(network) ? (
-                <ThemedText style={styles.rgbSeparateWalletsNote} testID="RgbSeparateWalletsNote">
-                  {RGB_SEPARATE_WALLETS_NOTE}
-                </ThemedText>
-              ) : null}
 
               {/* Yield Section (hidden on MCP automation account) */}
               {accountNumber !== MCP_BALANCE_ACCOUNT_NUMBER ? <YieldView ref={yieldViewRef} onYieldPress={handleYieldPress} /> : null}
@@ -535,12 +525,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#F59E0B',
     fontWeight: '500',
-  },
-  rgbSeparateWalletsNote: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: 'rgba(255, 255, 255, 0.6)',
-    marginBottom: 20,
   },
   maestroSettingsButton: {
     position: 'absolute',

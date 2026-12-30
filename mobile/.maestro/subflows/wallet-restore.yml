@@ -45,6 +45,20 @@ appId: com.layerzwallet.mobile
 - tapOn:
     id: 'ImportWalletImportButton'
 
+# The import checks the backup of the RGB wallet first. A seed whose wallet already has a cloud backup
+# (any seed these flows have used before) stops there on a notice about it.
+- extendedWaitUntil:
+    visible:
+      id: 'VerifyingRgbBackup\.Continue|TosSubtitle'
+    timeout: 300_000 # 5 min
+- runFlow:
+    when:
+      visible:
+        id: 'VerifyingRgbBackup.Continue'
+    commands:
+      - tapOn:
+          id: 'VerifyingRgbBackup.Continue'
+
 # Accept terms of service
 - extendedWaitUntil:
     visible: 'Wallet created\nsuccessfully'

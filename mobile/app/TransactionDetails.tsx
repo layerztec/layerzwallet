@@ -12,9 +12,9 @@ import DetachedSheet from '@/components/DetachedSheet';
 import { ThemedText } from '@/components/ThemedText';
 import { getNetworkImageAsset } from '@/utils/networkAssets';
 import { useExchangeRate } from '@shared/hooks/useExchangeRate';
-import { getDecimalsByNetwork, getIsEVM, getTickerByNetwork } from '@shared/models/network-getters';
+import { getDecimalsByNetwork, getIsEVM, getNetworkLabel, getTickerByNetwork } from '@shared/models/network-getters';
 import { getTokenIconColor, resolveTokenInfo, shortenTokenId } from '@shared/models/token-list';
-import { capitalizeFirstLetter, formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
+import { formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { CommonTransaction } from '@shared/types/common-transaction';
 import { NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_BITCOIN, NETWORK_LIGHTNING, NETWORK_SPARK } from '@shared/types/networks';
 import * as BlueElectrum from '@shared/blue_modules/BlueElectrum';
@@ -716,7 +716,7 @@ export default function TransactionDetails() {
 
             <View style={styles.detailRow}>
               <ThemedText style={styles.detailLabel}>Layer</ThemedText>
-              <ThemedText style={styles.detailValue}>{capitalizeFirstLetter(network)}</ThemedText>
+              <ThemedText style={styles.detailValue}>{getNetworkLabel(network)}</ThemedText>
             </View>
           </View>
 

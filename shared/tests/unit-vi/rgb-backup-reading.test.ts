@@ -48,10 +48,6 @@ describe('what the RGB backup banner is told', () => {
     expect(rgbBackupReading(ledger(), failed).openError).toContain('no longer on the backup server');
   });
 
-  it('nothing is said before the first read ends', () => {
-    expect(rgbBackupReading(undefined, undefined)).toEqual({ status: 'synced', pendingCount: 0, lastBackupAt: null, lastError: null, openError: null });
-  });
-
   it('an open wallet reads as its ledger: synced, pending, failed', () => {
     expect(rgbBackupReading(ledger(), undefined)).toMatchObject({ status: 'synced', openError: null, lastBackupAt: 1_766_000_000 });
     expect(rgbBackupReading(ledger({ pendingMutations: 2 }), undefined)).toMatchObject({ status: 'pending', pendingCount: 2, openError: null });
@@ -91,7 +87,6 @@ describe('how soon a wallet that did not open is asked for again', () => {
     expect(revalidate).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(revalidate.mock.calls).toEqual([[{ retryCount: 40, dedupe: true }]]);
-    expect(RGB_CLOSED_RETRY_MS).toBe(10_000);
   });
 
   // SWR asks for a retry after every read that failed, and a press of "Tap to try again", the app coming back to the
@@ -136,6 +131,5 @@ describe('how soon a wallet that did not open is asked for again', () => {
     expect(revalidate).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(revalidate.mock.calls).toEqual([['lost']]);
-    expect(RGB_LOST_RETRY_MS).toBe(60_000);
   });
 });

@@ -4,7 +4,7 @@ import * as bitcoin from 'bitcoinjs-lib';
 
 import { AllNetworkInfos } from '../../models/all-network-infos';
 import { getRgbUsdtAsset, rgbAssetLabels } from '../../models/rgb-usdt';
-import { canonicalRgbRequest, isRgbRequest } from '../../modules/rgb-screens';
+import { canonicalRgbRequest, isRgbRequest, RgbFeeRates } from '../../modules/rgb-screens';
 import { CommonTokenTransfer, CommonTransaction } from '../../types/common-transaction';
 import { Networks, NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import { CachedTokenInfo } from '../../types/token-info';
@@ -62,14 +62,6 @@ export class RgbTestnetOffError extends Error {
   constructor(message = 'RGB Testnet is off. Turn on test networks to use it.') {
     super(message);
     this.name = 'RgbTestnetOffError';
-  }
-}
-
-/** A change was made, its upload failed, and the caller asked for the result only with its backup (see `runChange`). */
-export class RgbNotBackedUpError extends Error {
-  constructor(message = 'The wallet could not back this up, so it was not handed out. Try again when the backup works.') {
-    super(message);
-    this.name = 'RgbNotBackedUpError';
   }
 }
 
@@ -167,18 +159,12 @@ export function sentButNotBackedUp(error: unknown): { txid: string; paused: bool
 }
 
 /** `conflict`: the cloud copy is another install's, see `RgbUsedElsewhereError`. */
-export type RgbBackupErrorKind = 'network' | 'auth' | 'unavailable' | 'conflict' | 'unknown';
+export type RgbBackupErrorKind = 'network' | 'auth' | 'conflict' | 'unknown';
 /** Debug tracing, in dev builds only (`__DEV__`), so invoices and allocation dumps never reach production logs. */
 function rgbLog(...args: unknown[]): void {
   // eslint-disable-next-line no-console
   if ((globalThis as { __DEV__?: boolean }).__DEV__) console.log(...args);
 }
-
-/**
- * Error name/code of a network that has no cloud backup server. A permanent, known condition: the ledger
- * records it for the banner, and a send does not fail for it (`uploadSent`). A `'required'` upload does (see `change`).
- */
-export const VSS_UNAVAILABLE = 'VssUnavailable';
 
 /**
  * A change could not start: the wallet was still busy with an earlier one, usually a slow upload. Nothing was done,
@@ -282,14 +268,6 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
 
   setAccountNumber(n: number): void {
     this._accountNumber = n;
-  }
-
-  getAccountNumber(): number {
-    return this._accountNumber;
-  }
-
-  getNetwork(): Networks {
-    return this._network;
   }
 
   /**
@@ -464,7 +442,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
   /**
    * Take the cloud copy: replace this install's RGB state with it and work on from there. What this install did since
    * the two copies parted is lost (the mobile engine keeps the replaced state on disk, see its adapter). The engine is
-   * reopened, so handles from `getSdk()` are dead afterwards. Nothing is replaced when the stop turns out to be over.
+   * reopened, so handles from `sdk()` are dead afterwards. Nothing is replaced when the stop turns out to be over.
    */
   async restoreFromCloud(): Promise<void> {
     assert(this.secret, 'Cant restore RGB wallet: secret is not set.');
@@ -553,18 +531,15 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     return candidate;
   }
 
-  private sdk(): IRgbWallet {
+  /**
+   * The raw SDK wallet handle. Outside this class it is for integrations that must speak the SDK's own surface (the
+   * WebRGB provider): a change made through it must go through `runChange`, or it bypasses the queue and the backup
+   * ledger. `runRefresh` only gives a refreshing call its turn in the queue: what the call itself changes is uploaded
+   * with the next change only.
+   */
+  sdk(): IRgbWallet {
     assert(this._sdkWallet, 'RGB wallet not initialized');
     return this._sdkWallet;
-  }
-
-  /**
-   * The raw SDK wallet handle, for integrations that must speak the SDK's own surface (the WebRGB provider). A change
-   * made through it must go through `runChange`, or it bypasses the queue and the backup ledger. `runRefresh` only gives
-   * a refreshing call its turn in the queue: what the call itself changes is uploaded with the next change only.
-   */
-  getSdk(): IRgbWallet {
-    return this.sdk();
   }
 
   /**
@@ -766,7 +741,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       async () => {
         // The engine's own default is zero confirmations. An asset sent on from there reaches the next wallet with an
         // unconfirmed transaction in its history, which other wallets (UniSat) put aside for up to two hours.
-        const request = { ...params, minConfirmations: params.minConfirmations ?? RgbWallet.RECEIVE_MIN_CONFIRMATIONS };
+        const request = { ...params, minConfirmations: params.minConfirmations ?? 1 };
         const make = async () => {
           if (!(await this.everyAssetOutputTaken())) {
             try {
@@ -802,9 +777,6 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     const outputs = ((await this.sdk().listUnspents()) ?? []).filter((u) => u.utxo.colorable);
     return outputs.length > 0 && outputs.every((u) => u.pendingBlinded > 0 || (u.rgbAllocations?.length ?? 0) > 0 || u.utxo.exists === false);
   }
-
-  /** Confirmations an incoming transfer needs before its assets can be spent. */
-  static readonly RECEIVE_MIN_CONFIRMATIONS = 1;
 
   /** Reuse only a request that still has this long to live. */
   private static readonly REUSE_REQUEST_MIN_LIFETIME_SEC = 6 * 3600;
@@ -893,8 +865,8 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     return issue();
   }
 
-  async pay(receiverAddress: string, amountSats: number): Promise<string> {
-    const feeRate = await this.defaultFeeRate();
+  async pay(receiverAddress: string, amountSats: number, feeRate = RgbWallet.feeRateFor(this._network)): Promise<string> {
+    assertFeeRate(feeRate);
     // The payment is ALREADY broadcast when its upload runs, so a backup failure carries the txid (see `uploadSent`):
     // callers must treat it as "sent, but not backed up" and never re-enable a confirm button.
     return this.change(() => this.payOnce(receiverAddress, amountSats, feeRate), { upload: (txid) => this.uploadSent(txid) });
@@ -950,8 +922,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    */
   private async uploadSent(txid: string): Promise<void> {
     const first = await this.uploadInStep();
-    // 'unavailable' is a permanent condition of the network, not a failed attempt: not escalated (see `VSS_UNAVAILABLE`).
-    if (!first || first.kind === 'unavailable') return;
+    if (!first) return;
     rgbLog(`[rgb] critical post-broadcast backup attempt failed (retrying): ${errorMessage(first.error)}`);
     for (const delay of [2_000, 8_000, 20_000]) {
       // Another install holds the cloud copy: no retry gets past that.
@@ -976,8 +947,9 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    * the React Native binding refuses a send without it, even when the invoice names the asset
    * (https://github.com/UTEXO-Protocol/rgb-sdk-rn/issues/25).
    */
-  async transferToken(tokenId: string, amount: bigint, typedInvoice: string, _memo?: string): Promise<string> {
+  async transferToken(tokenId: string, amount: bigint, typedInvoice: string, _memo?: string, feeRate = RgbWallet.feeRateFor(this._network)): Promise<string> {
     this.assertNotUsedElsewhere();
+    assertFeeRate(feeRate);
     const invoice = canonicalRgbRequest(typedInvoice);
     // The SDK takes `amount: number`: an amount above the safe-integer range fails here rather than being sent rounded.
     assert(amount <= BigInt(Number.MAX_SAFE_INTEGER), `RGB send amount ${amount} exceeds Number.MAX_SAFE_INTEGER (2^53). Reduce the amount or wait for SDK bigint support.`);
@@ -993,7 +965,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     const params: Parameters<IRgbWallet['send']>[0] = {
       invoice,
       assetId: tokenId,
-      feeRate: await this.defaultFeeRate(),
+      feeRate,
       amount: Number(amount),
     };
     // A witness request names a script, not an existing output: the sender creates that output and has to say how many
@@ -1021,7 +993,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         } catch (e) {
           // An asset transfer pays its fee in bitcoin from this same wallet: say so to someone holding only the asset.
           if (isInsufficientBitcoins(e)) {
-            const need = RgbWallet.estimateSendCost(this._network, invoice).totalSats;
+            const need = RgbWallet.estimateSendCost(this._network, invoice, feeRate).totalSats;
             throw new Error(`Not enough bitcoin in this wallet to pay the network fee (about ${need} sats). Send some bitcoin to it and try again.`);
           }
           throw e;
@@ -1247,9 +1219,33 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     return RgbWallet.feeRateFor(this._network);
   }
 
-  /** sat/vB every operation of this wallet pays; fixed until fee selection exists. */
+  /** sat/vB of what the wallet does on its own (outputs for assets), and of a send while no estimate is known. */
   static feeRateFor(network: Networks): number {
     return network === NETWORK_RGB_TESTNET ? 1 : 5;
+  }
+
+  /**
+   * The rates a send is offered, as the engine's indexer estimates them for the block targets of the Bitcoin screens.
+   * Whole sat/vB, never rising from fast to slow.
+   */
+  async feeRates(): Promise<RgbFeeRates> {
+    const rate = async (blocks: number): Promise<number | undefined> => {
+      try {
+        // A bare number or `{ <blocks>: rate, … }`, depending on the indexer (see `prepareWallet`).
+        const raw = await this.sdk().estimateFeeRate(blocks);
+        const feeRate = Math.ceil(typeof raw === 'number' ? raw : Number(raw[blocks] ?? NaN));
+        if (Number.isFinite(feeRate) && feeRate >= 1) return feeRate;
+      } catch (e) {
+        rgbLog(`[rgb] no fee estimate for ${blocks} blocks: ${errorMessage(e)}`);
+      }
+    };
+    const [inOne, in18, in144] = [await rate(1), await rate(18), await rate(144)];
+    // A target without an estimate takes the faster one's (too much fee rather than a transaction that waits: there
+    // is no raising it later); the fastest takes a slower one's, and with none at all the rate is the fixed one.
+    const fast = inOne ?? in18 ?? in144 ?? RgbWallet.feeRateFor(this._network);
+    const medium = Math.min(fast, in18 ?? fast);
+    const slow = Math.min(medium, in144 ?? medium);
+    return { fast, medium, slow };
   }
 
   /**
@@ -1257,10 +1253,10 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    * one call, and its "begin" form reserves inputs, so no exact fee can be asked for. The fee rate is the one the send
    * uses, the size a typical one. A witness request ("wvout") has the sender fund the asset's output: part of the cost.
    */
-  static estimateSendCost(network: Networks, to: string): { feeSats: number; witnessOutputSats: number; totalSats: number } {
+  static estimateSendCost(network: Networks, to: string, feeRate = RgbWallet.feeRateFor(network)): { feeSats: number; witnessOutputSats: number; totalSats: number } {
     const isAssetTransfer = isRgbRequest(to);
     const witnessOutputSats = isAssetTransfer && to.includes('wvout:') ? RgbWallet.WITNESS_OUTPUT_SATS : 0;
-    const feeSats = RgbWallet.feeRateFor(network) * (isAssetTransfer ? RgbWallet.ASSET_TRANSFER_VBYTES : RgbWallet.BTC_SEND_VBYTES);
+    const feeSats = feeRate * (isAssetTransfer ? RgbWallet.ASSET_TRANSFER_VBYTES : RgbWallet.BTC_SEND_VBYTES);
     return { feeSats, witnessOutputSats, totalSats: feeSats + witnessOutputSats };
   }
 
@@ -1270,8 +1266,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    * than the engine was seen to charge: a sat too few makes it refuse the send, a sat too many goes to the fee. Never
    * below the typical fee, so that "max" of a wallet with one output and the fee shown for it add up to the balance.
    */
-  static maxBtcSend(network: Networks, spendableSats: number, plainOutputs: number): number {
-    const feeRate = RgbWallet.feeRateFor(network);
+  static maxBtcSend(network: Networks, spendableSats: number, plainOutputs: number, feeRate = RgbWallet.feeRateFor(network)): number {
     const feeSats = feeRate * Math.max(RgbWallet.BTC_SEND_VBYTES, RgbWallet.BTC_SEND_BASE_VBYTES + (RgbWallet.BTC_SEND_INPUT_VBYTES + 1) * plainOutputs);
     const max = spendableSats - feeSats;
     return max >= RgbWallet.DUST_SATS ? max : 0;
@@ -1281,8 +1276,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
    * An estimate (the engine picks the inputs) of the fee of a bitcoin send, for the confirm screen: the largest plain
    * outputs first until they cover the amount and its fee; a rest too small to come back as change goes to the fee.
    */
-  static btcSendFee(network: Networks, amountSats: number, plainOutputSats: number[]): number {
-    const feeRate = RgbWallet.feeRateFor(network);
+  static btcSendFee(network: Networks, amountSats: number, plainOutputSats: number[], feeRate = RgbWallet.feeRateFor(network)): number {
     let inputSats = 0;
     for (const [index, sats] of [...plainOutputSats].sort((a, b) => b - a).entries()) {
       inputSats += sats;
@@ -1296,13 +1290,13 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     return feeRate * RgbWallet.BTC_SEND_VBYTES;
   }
 
-  async maxBtcSendSats(): Promise<number> {
+  async maxBtcSendSats(feeRate?: number): Promise<number> {
     const spendable = await this.getOffchainBalance();
-    return RgbWallet.maxBtcSend(this._network, spendable, (await this.plainOutputSats()).length);
+    return RgbWallet.maxBtcSend(this._network, spendable, (await this.plainOutputSats()).length, feeRate);
   }
 
-  async btcSendFeeSats(amountSats: number): Promise<number> {
-    return RgbWallet.btcSendFee(this._network, amountSats, await this.plainOutputSats());
+  async btcSendFeeSats(amountSats: number, feeRate?: number): Promise<number> {
+    return RgbWallet.btcSendFee(this._network, amountSats, await this.plainOutputSats(), feeRate);
   }
 
   /** The outputs a bitcoin send can spend: the ones not kept for assets. */
@@ -1421,7 +1415,8 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         }
         const failed = await this.uploadInStep();
         if (failed?.kind === 'conflict' && upload !== 'quiet') throw new RgbUsedElsewhereError();
-        if (failed && upload === 'required') throw new RgbNotBackedUpError();
+        // The caller asked for the result only with its backup (see `runChange`).
+        if (failed && upload === 'required') throw new Error('The wallet could not back this up, so it was not handed out. Try again when the backup works.');
         return result;
       },
       { startWithin: RgbWallet.CHANGE_START_WAIT_MS }
@@ -1429,7 +1424,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
   }
 
   /**
-   * A change made through the raw engine handle (see `getSdk()`), as a queue step with its upload. A conflict throws;
+   * A change made through the raw engine handle (see `sdk()`), as a queue step with its upload. A conflict throws;
    * with `'required'` any failed upload throws: for a result that goes to someone who does not see the backup notice.
    */
   runChange<T>(action: () => Promise<T>, upload: 'refuse-conflict' | 'required' = 'refuse-conflict'): Promise<T> {
@@ -1478,8 +1473,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       return undefined;
     } catch (e) {
       const kind = await this.recordUploadFailed(e);
-      // 'unavailable' is a build without cloud backup, not a failure to report.
-      if (kind !== 'unavailable') globalThis.handleError?.(e, 'rgb-wallet.ts:vssBackup');
+      globalThis.handleError?.(e, 'rgb-wallet.ts:vssBackup');
       return { kind, error: e };
     }
   }
@@ -1645,12 +1639,11 @@ export function isInsufficientAllocationSlots(e: unknown): boolean {
   return /InsufficientAllocationSlots|insufficient.*allocation/i.test(String((e as { message?: string } | undefined)?.message ?? e));
 }
 
-/** Classify a backup failure: 'conflict' stops the wallet, 'unavailable' does not fail a send, 'network' has a text of its own. */
+/** Classify a backup failure: 'conflict' stops the wallet, 'network' has a text of its own. */
 function classifyBackupError(e: unknown): RgbBackupErrorKind {
   if (!e) return 'unknown';
   const err = e as { code?: string; name?: string; message?: string; statusCode?: number; status?: number };
   const text = typeof err.message === 'string' ? err.message : String(e);
-  if (err.code === VSS_UNAVAILABLE || err.name === VSS_UNAVAILABLE) return 'unavailable';
   // The server holds a version this install did not upload or restore. The mobile engine has a code for it; the web
   // engine passes rgb-lib's `BackupStoreVersionConflict` through.
   if (err.code === 'VSS_VERSION_CONFLICT' || /BackupStoreVersionConflict|version conflict/i.test(text)) return 'conflict';
@@ -1662,6 +1655,11 @@ function classifyBackupError(e: unknown): RgbBackupErrorKind {
   if (err.statusCode === 401 || err.statusCode === 403 || err.status === 401 || err.status === 403) return 'auth';
   if (/unauthor|forbidden|invalid\s+(?:token|credential)|signature/i.test(text)) return 'auth';
   return 'unknown';
+}
+
+// The engine takes a whole number, and refuses one below 1 only after the confirm.
+function assertFeeRate(feeRate: number): void {
+  assert(Number.isInteger(feeRate) && feeRate >= 1, 'The fee rate must be a whole number of sat/vB, 1 or more');
 }
 
 function errorMessage(e: unknown): string {

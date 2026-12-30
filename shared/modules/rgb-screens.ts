@@ -72,6 +72,21 @@ export function planRgbSend(terms: RgbRequestTerms, tokens: CachedTokenInfo[], c
   return { kind: 'send', token, amountBase };
 }
 
+/** sat/vB for a send, by how soon it should confirm. */
+export type RgbFeeRates = { fast: number; medium: number; slow: number };
+
+/**
+ * The estimated rates as the choices of a fee picker, cheapest first. Rates that coincide (the test network: all 1)
+ * are one choice, named after the middle one before the others.
+ */
+export function rgbFeeChoices(rates: RgbFeeRates): { speed: keyof RgbFeeRates; rate: number }[] {
+  const taken = new Set<number>();
+  return (['medium', 'slow', 'fast'] as const)
+    .filter((speed) => !taken.has(rates[speed]) && taken.add(rates[speed]))
+    .map((speed) => ({ speed, rate: rates[speed] }))
+    .sort((a, b) => a.rate - b.rate);
+}
+
 export type RgbReceiveParams = { assetId?: string; amount?: number };
 
 /**

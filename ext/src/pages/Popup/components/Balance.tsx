@@ -9,13 +9,12 @@ import { useBalance } from '@shared/hooks/useBalance';
 import { useExchangeRate } from '@shared/hooks/useExchangeRate';
 import { useTokenBalance } from '@shared/hooks/useTokenBalance';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
-import { useSetting } from '@shared/hooks/useSettings';
 import { AllNetworkInfos } from '@shared/models/all-network-infos';
 import { fiatOnRamp } from '@shared/models/fiat-on-ramp';
-import { getRgbUsdtForUsdtLayer } from '@shared/models/rgb-usdt';
-import { getDecimalsByNetwork, getIsTestnet, getTickerByNetwork } from '@shared/models/network-getters';
+import { RGB_USDT_MAINNET as rgbUsdt } from '@shared/models/rgb-usdt';
+import { getDecimalsByNetwork, getIsTestnet, getNetworkLabel, getTickerByNetwork } from '@shared/models/network-getters';
 import { USDT_TOKENS } from '@shared/models/token-list';
-import { capitalizeFirstLetter, formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
+import { formatBalance, formatFiatBalance } from '@shared/modules/string-utils';
 import { IBackgroundCaller } from '@shared/types/IBackgroundCaller';
 import { NETWORK_ARK, NETWORK_BITCOIN, NETWORK_LIGHTNING, NETWORK_LIQUID, NETWORK_ROOTSTOCK, NETWORK_SPARK, NETWORK_USDT, Networks } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
@@ -140,7 +139,7 @@ const BalanceLightning = forwardRef<{ refresh: () => void }, BalanceProps>(({ ne
       const formattedBalance = balance !== undefined ? formatBalance(balance, Number(getDecimalsByNetwork(net)), 8) : '—';
       const formattedFiatBalance = exchangeRate !== undefined && balance !== undefined ? '$' + formatFiatBalance(balance, Number(getDecimalsByNetwork(net)), Number(exchangeRate)) : '$—';
       const networkTicker = getTickerByNetwork(net);
-      const networkName = capitalizeFirstLetter(net);
+      const networkName = getNetworkLabel(net);
 
       return (
         <tr key={net} style={{ borderBottom: index < networks.length - 1 ? '1px solid #eee' : 'none' }}>
@@ -236,9 +235,6 @@ const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceProps>(({ network
   const [tokenBalances, setTokenBalances] = useState<TTokenBalances>({});
   const ticker = getTickerByNetwork(network);
   // USDT on Bitcoin comes from the allowlist, not from discovery: the row is there before the first receive, and a look-alike asset never gets in.
-  const showTestnets = useSetting('showTestnets') === 'ON';
-  const rgbUsdt = useMemo(() => getRgbUsdtForUsdtLayer(showTestnets), [showTestnets]);
-  const rgbUsdtIsTestnet = !!rgbUsdt && getIsTestnet(rgbUsdt.network);
 
   useImperativeHandle(ref, () => ({
     refresh: () => {
@@ -255,29 +251,25 @@ const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceProps>(({ network
     for (const token of liquidTokenListOrig) {
       map[token.id] = token;
     }
-    if (rgbUsdt) {
-      map[rgbUsdt.assetId] = {
-        id: rgbUsdt.assetId,
-        chainId: AllNetworkInfos[rgbUsdt.network].chainId,
-        name: rgbUsdtIsTestnet ? 'USDT on Bitcoin (Testnet)' : 'USDT on Bitcoin',
-        symbol: '$',
-        decimals: rgbUsdt.decimals,
-        balance: '0',
-      };
-    }
+    map[rgbUsdt.assetId] = {
+      id: rgbUsdt.assetId,
+      chainId: AllNetworkInfos[rgbUsdt.network].chainId,
+      name: 'USDT on Bitcoin',
+      symbol: '$',
+      decimals: rgbUsdt.decimals,
+      balance: '0',
+    };
     return map;
-  }, [rsTokenListOrig, liquidTokenListOrig, rgbUsdt, rgbUsdtIsTestnet]);
+  }, [rsTokenListOrig, liquidTokenListOrig]);
 
   const displayBalance = useMemo(() => {
     let b = BN(0);
     for (const [id, balance] of Object.entries(tokenBalances)) {
       if (!tokenMap[id]) continue;
-      // Testnet coins have no value: shown in their row, kept out of the total.
-      if (rgbUsdtIsTestnet && id === rgbUsdt?.assetId) continue;
       b = b.plus(BN(balance).dividedBy(10 ** tokenMap[id].decimals));
     }
     return b.toFixed(2);
-  }, [tokenBalances, tokenMap, rgbUsdt, rgbUsdtIsTestnet]);
+  }, [tokenBalances, tokenMap]);
 
   const rows = useMemo(() => {
     const result = [];
@@ -288,11 +280,11 @@ const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceProps>(({ network
         result.push(<USDTTokenRow key={token} network={network as Networks} token={tokenMap[token]} setTokenBalances={setTokenBalances} BackgroundCaller={BackgroundCaller} />);
       }
     }
-    if (rgbUsdt && tokenMap[rgbUsdt.assetId]) {
+    if (tokenMap[rgbUsdt.assetId]) {
       result.push(<USDTTokenRow key={rgbUsdt.assetId} network={rgbUsdt.network} token={tokenMap[rgbUsdt.assetId]} setTokenBalances={setTokenBalances} BackgroundCaller={BackgroundCaller} />);
     }
     return result;
-  }, [tokenMap, BackgroundCaller, rgbUsdt]);
+  }, [tokenMap, BackgroundCaller]);
 
   return (
     <>

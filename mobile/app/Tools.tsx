@@ -29,7 +29,6 @@ import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { getDeviceIdentifier } from '@/src/utils/device-id';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
 import { SETTINGS_CONFIG } from '@shared/hooks/SettingsContext';
-import { useReachableRgbNetwork } from '@shared/hooks/useAvailableNetworks';
 import { useSettings } from '@shared/hooks/useSettings';
 import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { useAuthState } from '@/src/hooks/AuthStateContext';
@@ -166,7 +165,7 @@ export default function TabThreeScreen() {
   };
 
   const formatSettingName = (key: string) => {
-    return key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1');
+    return (key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')).replace('Rgb', 'RGB');
   };
 
   const formatOptionName = (option: string) => {
@@ -297,11 +296,9 @@ export default function TabThreeScreen() {
   };
 
   // The backup file is encrypted with a seed-derived key, so seed + file restores the assets. It acts on the selected
-  // RGB network; from any other network, on the one this user can reach. With none, the section is not there.
-  const reachableRgbNetwork = useReachableRgbNetwork();
-  const rgbBackupNetwork = isRgbNetwork(network) ? network : reachableRgbNetwork;
+  // RGB network; from any other network, on mainnet.
+  const rgbBackupNetwork = isRgbNetwork(network) ? network : NETWORK_RGB;
   const rgbBackupTarget = async () => {
-    if (!rgbBackupNetwork) throw new Error('RGB wallet is unavailable');
     const wallet = await BackgroundExecutor.lazyInitWallet(rgbBackupNetwork, 0);
     if (!(wallet instanceof RgbWallet)) throw new Error('RGB wallet is unavailable');
     return { wallet, mnemonic: wallet.getSecret(), sdkNetwork: rgbBackupNetwork === NETWORK_RGB ? ('mainnet' as const) : ('testnet' as const) };
@@ -461,7 +458,7 @@ export default function TabThreeScreen() {
       key: 'developerOptions',
       data: ['developerOptions'],
     },
-    ...(rgbBackupNetwork ? [{ title: 'RGB Backup', key: 'rgbSnapshot', data: ['rgbSnapshot'] }] : []),
+    { title: 'RGB Backup', key: 'rgbSnapshot', data: ['rgbSnapshot'] },
     {
       title: 'Security Actions',
       key: 'securityActions',
