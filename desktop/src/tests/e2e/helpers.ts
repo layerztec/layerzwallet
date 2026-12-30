@@ -1,12 +1,28 @@
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+
+import { E2E_HIDE_SECRETS } from './e2e-config';
 
 /** The public BIP39 test vector: never holds funds. */
 export const PUBLIC_TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+
+/**
+ * The only way a test may enter a seed.
+ * - Not `fill()`: Playwright quotes the value in the log of a failed action, and that log is printed.
+ * - In a run that hides secrets, the field must already draw its text in transparent ink, or nothing is typed:
+ *   a screenshot of a failed test would show the seed.
+ */
+export async function typeSecret(field: Locator, secret: string) {
+  if (E2E_HIDE_SECRETS) await expect(field, 'a field that would show the seed').toHaveCSS('color', TRANSPARENT);
+  await field.focus();
+  await field.page().keyboard.insertText(secret);
+}
+
 /** From the first screen of a fresh app to the home screen of an imported wallet. */
 export async function importWallet(page: Page, mnemonic: string = PUBLIC_TEST_MNEMONIC) {
   await page.getByRole('button', { name: 'Import Wallet' }).click();
-  await page.getByPlaceholder(/recovery phrase/i).fill(mnemonic);
+  await typeSecret(page.getByPlaceholder(/recovery phrase/i), mnemonic);
   await page.getByRole('button', { name: 'Import' }).click();
 
   await page.getByPlaceholder('Enter password').fill('qwerty');

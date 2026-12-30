@@ -1,6 +1,6 @@
 import { E2E_HIDE_SECRETS } from './e2e-config';
 import { expect, test } from './fixtures';
-import { PUBLIC_TEST_MNEMONIC } from './helpers';
+import { PUBLIC_TEST_MNEMONIC, typeSecret } from './helpers';
 
 test.skip(!E2E_HIDE_SECRETS, 'needs LAYERZ_E2E_HIDE_SECRETS=1');
 
@@ -9,9 +9,20 @@ const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 test('a typed seed is drawn in transparent ink', async ({ page }) => {
   await page.getByRole('button', { name: 'Import Wallet' }).click();
   const seed = page.getByPlaceholder(/recovery phrase/i);
-  await seed.fill(PUBLIC_TEST_MNEMONIC);
+  await typeSecret(seed, PUBLIC_TEST_MNEMONIC);
 
+  await expect(seed).toHaveValue(/^abandon /);
   await expect(seed).toHaveCSS('color', TRANSPARENT);
+});
+
+test('a seed is not typed into a field that would show it', async ({ page }) => {
+  await page.getByRole('button', { name: 'Import Wallet' }).click();
+  const seed = page.getByPlaceholder(/recovery phrase/i);
+  // What a change to the screen that drops the class would do.
+  await seed.evaluate((element) => element.classList.remove('secret-text'));
+
+  await expect(typeSecret(seed, PUBLIC_TEST_MNEMONIC)).rejects.toThrow(/a field that would show the seed/);
+  await expect(seed).toHaveValue('');
 });
 
 test('a generated seed is drawn in transparent ink', async ({ page }) => {

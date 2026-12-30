@@ -91,16 +91,19 @@ From `desktop/`:
 | Windows | WebView2           | yes                                                           | yes (`desktop-e2e`)       |
 | macOS   | CEF                | no: the shipped app uses WKWebView, which cannot be automated | yes (`desktop-e2e`)       |
 
-Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. The app then draws every seed in transparent ink (the typed one and the generated one), so screenshots never show it, and Playwright keeps no trace and no HTML report, which would quote every typed value. Two rules are left to the test author:
+Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. The app then draws every seed in transparent ink (the typed one and the generated one), so screenshots never show it, and Playwright keeps no trace and no HTML report, which would quote every typed value. Only a dev build started by the tests takes the variable: a released app ignores it. The rest is up to the test author:
 
-- Never assert on a seed: a failed assertion prints the value.
-- Never publish `error-context.md` of such a run. Playwright writes the page into it as text, seeds included, and has no switch for that. The `desktop-e2e` job uploads only screenshots and the app's log.
+- Enter a seed with `typeSecret()` from `helpers.ts`, never with `fill()`: Playwright quotes the value in the log of a failed `fill()`, and the job log is public to everyone who can read the repository. `typeSecret()` also refuses to type into a field that would show the seed.
+- Never assert on a seed or locate an element by it: a failed assertion prints the value.
+- A new screen that shows a seed or a private key hides it only if its element has the class `secret-text`.
+- Never publish `error-context.md` of such a run. Playwright writes the page into it as text, seeds included, and has no switch that covers every case. The `desktop-e2e` job uploads only screenshots and the app's log.
 
 Notes:
 
 - Playwright needs Node 20+ on `PATH`: it does not run under Bun.
+- `bun run start` and `bun run dev` build into the same folder as `bun run e2e:build`. The tests refuse to start a build that is not an e2e build: run `bun run e2e:build` again.
 - macOS: if `electrobun` exits silently, its downloaded CLI has a broken signature. Fix it with `codesign --force --sign - node_modules/electrobun/bin/electrobun`.
-- Windows: an elevated process ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which is how the tests open the port. Run the tests from a non-elevated shell, or set the machine-wide WebView2 policy the way the `desktop-e2e` job does.
+- Windows: an elevated process ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which is how the tests open the port, so run the tests from a non-elevated shell. The `desktop-e2e` job sets a machine-wide WebView2 policy instead. Do not copy that to a machine with a real wallet: the policy opens the debugging port of every app `bun.exe` hosts, the installed wallet included.
 
 ## e2e (mobile)
 
