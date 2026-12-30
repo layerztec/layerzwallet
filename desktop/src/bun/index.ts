@@ -25,11 +25,14 @@ function openHttpLinkInSystemBrowser(url: string | undefined): void {
   }
 }
 
+const channel = await Updater.localInfo.channel();
+// What the e2e tests set when they start the app (src/tests/e2e/fixtures.ts). They run a dev build: a released app ignores it.
+const isE2ERun = channel === 'dev' && process.env.LAYERZ_E2E === '1';
+
 // Check if Vite dev server is running for HMR
 async function getMainViewUrl(): Promise<string> {
-  const channel = await Updater.localInfo.channel();
   // E2E runs must test the bundled view, never a Vite dev server that happens to be up.
-  if (channel === 'dev' && !process.env.LAYERZ_E2E) {
+  if (channel === 'dev' && !isE2ERun) {
     try {
       await fetch(DEV_SERVER_URL, { method: 'HEAD' });
       console.log(`HMR enabled: Using Vite dev server at ${DEV_SERVER_URL}`);
@@ -56,8 +59,8 @@ const rpc = BrowserView.defineRPC<DesktopAppRPC>({
   },
 });
 
-// Launch parameter for e2e runs that type a funded seed: the view draws seeds in transparent ink
-// (`.hide-secrets .secret-text`), so screenshots and video of the run never show them.
+// LAYERZ_E2E_HIDE_SECRETS=1, for e2e runs that type a funded seed: the view draws seeds in transparent ink
+// (`.hide-secrets .secret-text`), so screenshots of the run never show them.
 const HIDE_SECRETS_PRELOAD = `(() => {
   const mark = () => document.documentElement.classList.add('hide-secrets');
   if (document.documentElement) mark();
@@ -68,7 +71,7 @@ const mainWindow = new BrowserWindow({
   title: 'Layerz Wallet',
   url,
   rpc,
-  preload: process.env.LAYERZ_E2E_HIDE_SECRETS ? HIDE_SECRETS_PRELOAD : undefined,
+  preload: isE2ERun && process.env.LAYERZ_E2E_HIDE_SECRETS === '1' ? HIDE_SECRETS_PRELOAD : undefined,
   frame: {
     width: 900,
     height: 960,

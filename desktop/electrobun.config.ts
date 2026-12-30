@@ -3,8 +3,11 @@ import type { ElectrobunConfig } from 'electrobun';
 import { bunBuildPluginSharedDeps } from './src/bun/bun-build-plugin-shared-deps';
 import { E2E_CDP_PORT, E2E_IDENTIFIER } from './src/tests/e2e/e2e-config';
 
-// LAYERZ_E2E=1 makes the build Playwright drives over CDP (src/tests/e2e/fixtures.ts).
-const isE2E = !!process.env.LAYERZ_E2E;
+// LAYERZ_E2E=1 makes the build Playwright drives over CDP (src/tests/e2e/fixtures.ts). Only a dev build takes it:
+// a release never gets the test identifier or an open debugging port, whatever the environment holds.
+// Not a throw: Electrobun answers a config that throws by building its default app.
+const isReleaseBuild = process.argv.some((arg) => /^--env=(stable|canary)$/.test(arg));
+const isE2E = process.env.LAYERZ_E2E === '1' && !isReleaseBuild;
 const e2eChromiumFlags = isE2E ? { chromiumFlags: { 'remote-debugging-port': String(E2E_CDP_PORT) } } : {};
 
 export default {
