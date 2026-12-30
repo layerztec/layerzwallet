@@ -61,6 +61,8 @@ const rpc = BrowserView.defineRPC<DesktopAppRPC>({
 
 // LAYERZ_E2E_HIDE_SECRETS=1, for e2e runs that type a funded seed: the view draws seeds in transparent ink
 // (`.hide-secrets .secret-text`), so screenshots of the run never show them.
+// On for any value but none and 0, as the tests read it (src/tests/e2e/e2e-config.ts).
+const hideSecrets = isE2ERun && !!process.env.LAYERZ_E2E_HIDE_SECRETS && process.env.LAYERZ_E2E_HIDE_SECRETS !== '0';
 const HIDE_SECRETS_PRELOAD = `(() => {
   const mark = () => document.documentElement.classList.add('hide-secrets');
   if (document.documentElement) mark();
@@ -71,7 +73,7 @@ const mainWindow = new BrowserWindow({
   title: 'Layerz Wallet',
   url,
   rpc,
-  preload: isE2ERun && process.env.LAYERZ_E2E_HIDE_SECRETS === '1' ? HIDE_SECRETS_PRELOAD : undefined,
+  preload: hideSecrets ? HIDE_SECRETS_PRELOAD : undefined,
   frame: {
     width: 900,
     height: 960,

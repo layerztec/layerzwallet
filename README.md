@@ -91,9 +91,9 @@ From `desktop/`:
 | Windows | WebView2           | yes                                                           | yes (`desktop-e2e`)       |
 | macOS   | CEF                | no: the shipped app uses WKWebView, which cannot be automated | yes (`desktop-e2e`)       |
 
-Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. The app then draws every seed in transparent ink (the typed one and the generated one), so screenshots never show it, and Playwright keeps no trace and no HTML report, which would quote every typed value. Only a dev build started by the tests takes the variable: a released app ignores it. The rest is up to the test author:
+Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. The app then draws every seed in transparent ink (the typed one and the generated one), so screenshots never show it, and Playwright keeps no trace and no HTML report, which would quote every typed value. Only a dev build started with `LAYERZ_E2E=1`, as the tests start it, takes the variable: a released app ignores it. Any value but `0` turns it on. The rest is up to the test author:
 
-- Enter a seed with `typeSecret()` from `helpers.ts`, never with `fill()`: Playwright quotes the value in the log of a failed `fill()`, and the job log is public to everyone who can read the repository. `typeSecret()` also refuses to type into a field that would show the seed.
+- Enter a seed with `typeSecret()` from `helpers.ts`, never with `fill()`: Playwright quotes the value in the log of a failed `fill()`, and the job log is public to everyone who can read the repository. In a run that hides seeds, `typeSecret()` also refuses to type into a field that would show the seed.
 - Never assert on a seed or locate an element by it: a failed assertion prints the value.
 - A new screen that shows a seed or a private key hides it only if its element has the class `secret-text`.
 - Never publish `error-context.md` of such a run. Playwright writes the page into it as text, seeds included, and has no switch that covers every case. The `desktop-e2e` job uploads only screenshots and the app's log.
