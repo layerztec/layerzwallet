@@ -58,8 +58,16 @@ test('a bitcoin payment is built, signed and shown for confirmation', async ({ p
   await expect(page.getByTestId('send-confirm-button')).toBeEnabled({ timeout: 30_000 });
   await expect(page.getByTestId('send-success-text')).toHaveCount(0);
 
-  // The amount, and a total that is more than it: the transaction pays a fee.
-  const amounts = (await page.getByText(/^[\d.]+ BTC$/).allTextContents()).map(parseFloat);
-  expect(amounts).toContain(Number(AMOUNT));
-  expect(Math.max(...amounts)).toBeGreaterThan(Number(AMOUNT));
+  // Total, amount and fee, in the order the screen shows them: the total is the amount plus a fee that is not zero.
+  const sats = (text: string) => Math.round(parseFloat(text) * 1e8);
+  const shown = (await page.getByText(/^[\d.]+ BTC$/).allTextContents()).map(sats);
+  expect(shown).toHaveLength(3);
+  const [total, amount, fee] = shown;
+  expect(amount).toBe(sats(AMOUNT));
+  expect(fee).toBeGreaterThan(0);
+  expect(total).toBe(amount + fee);
+
+  // And it pays the address it was given. The screen shows an address in pieces.
+  const text = await page.evaluate(() => (document.body.textContent ?? '').replace(/\s/g, ''));
+  expect(text.includes(recipient), 'the confirmation does not show the address the payment was made to').toBe(true);
 });

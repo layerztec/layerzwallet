@@ -254,6 +254,11 @@ export const test = base.extend<Fixtures>({
         app.process = startApp(testInfo.outputPath(RAW_LOG), true);
         await assertStarted(app.process);
         const { browser, page } = await attach(app);
+        if (over) {
+          // the teardown below has already closed what it knew of
+          await browser.close();
+          throw new Error('The test ended while the app was being restarted.');
+        }
         browsers.push(browser);
         return page;
       });
