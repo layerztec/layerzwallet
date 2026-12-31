@@ -13,7 +13,7 @@ import {
   rgbOpenErrorText,
   sentButNotBackedUp,
 } from '../../class/wallets/rgb-wallet';
-import { getRgbBackupStateStorageKey, getRgbInitializedStorageKey, getRgbOwnRequestStorageKey, IStorage } from '../../types/IStorage';
+import { getRgbBackupStateStorageKey, getRgbInitializedStorageKey, getRgbOwnRequestStorageKey, getRgbReceiveAddressStorageKey, IStorage } from '../../types/IStorage';
 import { RGB_USDT_ASSETS } from '../../models/rgb-usdt';
 import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import type { IRgbAdapter, IRgbWallet } from '../../types/rgb-adapter';
@@ -46,6 +46,7 @@ function installAdapter(overrides: Partial<IRgbWallet> = {}) {
     listUnspents: vi.fn().mockResolvedValue([]),
     estimateFeeRate: vi.fn().mockResolvedValue(1),
     listTransactions: vi.fn().mockResolvedValue([]),
+    getWalletIdentity: vi.fn().mockResolvedValue({ id: 'wallet-a' }),
     listTransfers: vi.fn().mockResolvedValue([]),
     blindReceive: vi.fn().mockResolvedValue({ invoice: 'rgb:blind-invoice', recipientId: 'utxob:abc', expirationTimestamp: 1730000000, batchTransferIdx: 1 }),
     witnessReceive: vi.fn().mockResolvedValue({ invoice: 'rgb:witness-invoice', recipientId: 'tb1pwit', expirationTimestamp: 1730000000, batchTransferIdx: 2 }),
@@ -1003,6 +1004,90 @@ describe('RgbWallet', () => {
       const { w } = await openWallet({ decodeRGBInvoice: vi.fn().mockRejectedValue(new Error('bad invoice')) });
       const out = await w.decodeInvoice('rgb:bad');
       expect(out).toBeNull();
+    });
+  });
+
+  describe('getOffchainReceiveAddress: one address until bitcoin comes in', () => {
+    const KEY = getRgbReceiveAddressStorageKey(NETWORK_RGB_TESTNET, 0);
+    const CAME_IN = { txid: 'in', received: 1000, sent: 0, fee: 0 };
+    const WENT_OUT = { txid: 'out', received: 500, sent: 2000, fee: 200 };
+    const kept = (address: string) => JSON.stringify({ wallet: 'wallet-a', incoming: 0, address });
+    /** A session: a new wallet on the same storage. `next` is the address the engine would give. */
+    const session = async (storage: IStorage, next: string, engine: object = {}) => {
+      const { w } = await openWallet({ getAddress: vi.fn().mockResolvedValue(next), ...engine }, storage);
+      const address = await w.getOffchainReceiveAddress();
+      w.dispose();
+      return address;
+    };
+
+    it.each([
+      ['nothing happened', {}, 'first'],
+      ['the wallet paid', { listTransactions: vi.fn().mockResolvedValue([WENT_OUT]) }, 'first'],
+      ['bitcoin came in', { listTransactions: vi.fn().mockResolvedValue([CAME_IN]) }, 'second'],
+      ['the wallet of another seed', { getWalletIdentity: vi.fn().mockResolvedValue({ id: 'wallet-b' }) }, 'second'],
+      ['the cloud copy taken at the open', { restoredFromCloud: true, vssBackupInfo: vi.fn().mockResolvedValue({ backupExists: true, serverVersion: 1, knownVersion: 1 }) }, 'second'],
+    ])('the next session, %s', async (_name, engine, expected) => {
+      const storage = makeMemoryStorage();
+      expect(await session(storage, 'first')).toBe('first');
+      expect(await session(storage, 'second', engine)).toBe(expected);
+    });
+
+    it('in one session: one address for two callers at once, a new one after bitcoin came in', async () => {
+      const listTransactions = vi.fn().mockResolvedValue([]);
+      const { w, sdkWallet } = await openWallet({ getAddress: vi.fn().mockResolvedValueOnce('one').mockResolvedValue('two'), listTransactions }, makeMemoryStorage());
+      expect(await Promise.all([w.getOffchainReceiveAddress(), w.getOffchainReceiveAddress()])).toEqual(['one', 'one']);
+      expect(sdkWallet.getAddress).toHaveBeenCalledOnce();
+      expect(listTransactions).toHaveBeenCalledWith({ skipSync: true });
+      listTransactions.mockResolvedValue([CAME_IN]);
+      expect(await w.getOffchainReceiveAddress()).toBe('two');
+      w.dispose();
+    });
+
+    it.each<[string, (w: RgbWallet, adapter: IRgbAdapter, sdkWallet: IRgbWallet) => Promise<unknown>]>([
+      ['a backup file put in its place', (w) => w.runAndClose(async () => undefined)],
+      [
+        'the cloud copy taken',
+        (w, adapter, sdkWallet) => {
+          (adapter.replaceFromVss as ReturnType<typeof vi.fn>).mockResolvedValue({ ...sdkWallet, restoredFromCloud: true });
+          return w.restoreFromCloud();
+        },
+      ],
+      [
+        'the cloud copy that could not be taken',
+        (w, adapter) => {
+          (adapter.replaceFromVss as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('connect ETIMEDOUT'));
+          return w.restoreFromCloud().catch(() => undefined);
+        },
+      ],
+    ])('%s: the kept address is forgotten', async (_name, replace) => {
+      const storage = makeMemoryStorage();
+      const { w, adapter, sdkWallet } = await openWallet({ getAddress: vi.fn().mockResolvedValue('first') }, storage);
+      await w.getOffchainReceiveAddress();
+      expect(storage._data[KEY]).toBe(kept('first'));
+      await replace(w, adapter, sdkWallet);
+      expect(storage._data[KEY]).toBe('');
+      w.dispose();
+    });
+
+    it.each([
+      ['cannot list its transactions', { listTransactions: vi.fn().mockRejectedValue(new Error('INVALID_NATIVE_RESPONSE')) }, kept('kept')],
+      ['does not say which wallet it is', { getWalletIdentity: vi.fn().mockResolvedValue({}) }, JSON.stringify({ incoming: 0, address: 'kept' })],
+    ])('an engine that %s gives a new address, and it is not kept', async (_name, engine, before) => {
+      const storage = makeMemoryStorage({ [KEY]: before });
+      expect(await session(storage, 'new', engine)).toBe('new');
+      expect(storage._data[KEY]).toBe(before);
+    });
+
+    it('a wallet closed while the engine made the address writes nothing', async () => {
+      let answer!: (address: string) => void;
+      const storage = makeMemoryStorage();
+      const { w, sdkWallet } = await openWallet({ getAddress: vi.fn(() => new Promise<string>((resolve) => (answer = resolve))) }, storage);
+      const asking = w.getOffchainReceiveAddress();
+      await vi.waitFor(() => expect(sdkWallet.getAddress).toHaveBeenCalledOnce());
+      w.dispose();
+      answer('late');
+      await asking;
+      expect(storage._data[KEY]).toBeUndefined();
     });
   });
 

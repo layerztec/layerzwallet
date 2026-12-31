@@ -7,7 +7,7 @@ import { RGB_USDT_ASSETS } from '@shared/models/rgb-usdt';
 import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
 import { expect, test } from './fixtures';
-import { assertOnboardingWelcome, helperImportRgbBackupFile, helperImportWallet, helperOpenRgbTestnet, helperRgbUploadSettled } from './helpers';
+import { assertOnboardingWelcome, helperImportRgbBackupFile, helperImportWallet, helperOpenRgbTestnet, helperRgbKnowsItsAssets, helperRgbUploadSettled } from './helpers';
 import { RGB_E2E_SEED } from './rgb-e2e-seeds';
 
 // Smoke for the RGB_L1 web engine (rgb-sdk-web / rgb-lib-wasm): the wallet
@@ -130,6 +130,28 @@ test('rgb wallet survives being reopened', async ({ page, extensionId }) => {
   const result = await Promise.race([run.catch((e) => ({ synced: -1, error: String(e) })), page.waitForEvent('crash').then(() => ({ synced: -1, error: 'renderer crashed' }))]);
   expect(crashed).toBe(false);
   expect(result).toEqual({ synced: 10, error: null });
+});
+
+// The engine scans every address it has given out on each sync, for good: a session that shows Receive must not take
+// a new one.
+test('the bitcoin address of an rgb wallet is the same in the next session', async ({ page, extensionId }) => {
+  await helperImportWallet(page, extensionId, RGB_E2E_SEED);
+  await helperOpenRgbTestnet(page, extensionId);
+  // A wallet that holds nothing takes its cloud copy at every open, and the engine gives the same address again by
+  // itself. With USDT known the state stays, and a second address would be a new one.
+  await helperRgbKnowsItsAssets(page);
+  await helperRgbUploadSettled(page);
+  // The address is read from the link to the explorer: the screen itself shows a long address shortened.
+  const shown = async () => {
+    const link = page.locator('a[href*="/address/tb1"]');
+    await expect(link).toBeVisible({ timeout: 60_000 });
+    return (await link.getAttribute('href'))!.split('/address/')[1];
+  };
+  await page.goto(`chrome-extension://${extensionId}/popup.html#/receive`);
+  const first = await shown();
+  // A new document: the wallet is opened anew, as in the next session.
+  await page.reload();
+  expect(await shown()).toBe(first);
 });
 
 // Receive opens on a ready payment request (no form to fill in first), and

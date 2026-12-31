@@ -8,11 +8,14 @@ export type RgbNetwork = 'mainnet' | 'testnet';
 export interface IRgbWallet {
   dispose(): Promise<void>;
   getAddress(): Promise<string>;
+  /** `id`: the engine's own name for the wallet, the same in every session and another one for every seed. */
+  getWalletIdentity(): Promise<{ id: string }>;
   getBtcBalance(): Promise<any>;
   listAssets(): Promise<any>;
   getAssetBalance(assetId: string): Promise<any>;
   listUnspents(): Promise<any[]>;
-  listTransactions(): Promise<any[]>;
+  /** `skipSync`: the list as the last sync left it, with no request to the indexer. */
+  listTransactions(options?: { skipSync?: boolean }): Promise<any[]>;
   listTransfers(assetId?: string): Promise<any[]>;
   blindReceive(params: any): Promise<any>;
   witnessReceive(params: any): Promise<any>;

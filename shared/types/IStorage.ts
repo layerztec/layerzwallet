@@ -27,6 +27,9 @@ export const STORAGE_KEY_RGB_BACKUP_STATE = 'STORAGE_KEY_RGB_BACKUP_STATE';
 /** The text of the request for any asset and any amount that the RGB wallet last made for its own Receive screen,
  *  per network/account: the only request that screen shows again. See .agents/rgb.md. */
 export const STORAGE_KEY_RGB_OWN_REQUEST = 'STORAGE_KEY_RGB_OWN_REQUEST';
+/** The bitcoin address the RGB wallet shows on Receive and the count of incoming transactions it was given at, per
+ *  network/account: the address is shown again until that count changes. See .agents/rgb.md. */
+export const STORAGE_KEY_RGB_RECEIVE_ADDRESS = 'STORAGE_KEY_RGB_RECEIVE_ADDRESS';
 export const STORAGE_KEY_RECEIVE_CTA = 'STORAGE_KEY_RECEIVE_CTA';
 
 export interface IStorage {
@@ -48,4 +51,8 @@ export const getRgbBackupStateStorageKey = (network: string, accountNumber: numb
 
 export const getRgbOwnRequestStorageKey = (network: string, accountNumber: number) => {
   return `${STORAGE_KEY_RGB_OWN_REQUEST}_${network}_${accountNumber}`;
+};
+
+export const getRgbReceiveAddressStorageKey = (network: string, accountNumber: number) => {
+  return `${STORAGE_KEY_RGB_RECEIVE_ADDRESS}_${network}_${accountNumber}`;
 };
