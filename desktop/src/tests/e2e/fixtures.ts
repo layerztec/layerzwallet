@@ -1,11 +1,11 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { test as base, chromium, expect, type Browser, type Page } from '@playwright/test';
 
 import { E2E_CDP_PORT, E2E_HIDE_SECRETS, E2E_IDENTIFIER } from './e2e-config';
-import { redactFile } from './secrets';
+import { publishLog } from './secrets';
 
 /**
  * Desktop e2e drives the real app (Bun process + native window), not a web page:
@@ -95,12 +95,14 @@ function assertE2EBuild() {
   }
 }
 
+// What the app writes. Not the name CI uploads (app.log): that one is a copy made when the test ends,
+// with the secrets taken out.
+const RAW_LOG = 'app.raw.log';
+
 /** `again`: a second start in the same test, which keeps the profile and adds to the same log. */
 function startApp(logPath: string, again = false): ChildProcess {
   assertE2EBuild();
-  // Always appended to: an app that outlives its stop must not write over what was cleaned of secrets.
-  if (!again) writeFileSync(logPath, '');
-  const log = openSync(logPath, 'a');
+  const log = openSync(logPath, again ? 'a' : 'w');
   const app = spawn(LAUNCHER, [], {
     // Own process group, so the whole tree (launcher, Bun, webview helpers) can be stopped at once.
     detached: OS !== 'win',
@@ -199,8 +201,9 @@ export const test = base.extend<Fixtures>({
       throw new Error(`Port ${E2E_CDP_PORT} is taken: another e2e app instance is still running.`);
     }
     wipeProfile();
+    const rawLog = testInfo.outputPath(RAW_LOG);
     const appLog = testInfo.outputPath('app.log');
-    const app: RunningApp = { process: startApp(appLog) };
+    const app: RunningApp = { process: startApp(rawLog) };
     try {
       await assertStarted(app.process);
       await use(app);
@@ -215,8 +218,9 @@ export const test = base.extend<Fixtures>({
       } finally {
         try {
           // The log first: a wipe that fails must not cost the one file that says why.
-          // Cleaned whether or not the test failed: CI uploads the file from the disk.
-          redactFile(appLog);
+          // Whether or not the test failed: CI uploads app.log from the disk.
+          publishLog(rawLog, appLog);
+          rmSync(rawLog, { force: true });
           if (testInfo.status !== testInfo.expectedStatus) {
             await testInfo.attach('app.log', { path: appLog });
           }
@@ -247,7 +251,7 @@ export const test = base.extend<Fixtures>({
         // An app started now would be started after the app fixture had stopped the old one, and nobody would stop it.
         if (over) throw new Error('The test ended while the app was being restarted.');
         // The app fixture stops whatever is in here, so the new process goes in before anything can wait or fail.
-        app.process = startApp(testInfo.outputPath('app.log'), true);
+        app.process = startApp(testInfo.outputPath(RAW_LOG), true);
         await assertStarted(app.process);
         const { browser, page } = await attach(app);
         browsers.push(browser);

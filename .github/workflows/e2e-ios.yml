@@ -23,8 +23,11 @@ on:
 permissions:
   contents: read
 
+# A newer run stops the older one of the same kind: a push to a pull request stops the run of its earlier commit,
+# a merge stops the cache build of the merge before it (the newest one is the one worth saving). A run started by
+# hand and a cache build on the same branch are different kinds and leave each other alone.
 concurrency:
-  group: e2e-ios-${{ github.ref }}
+  group: e2e-ios-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +54,8 @@ jobs:
       # "Re-run all jobs" deletes them: the download fails and the app is built again.
       - name: Reuse the simulator app of an earlier attempt
         id: reuse
-        if: github.run_attempt > 1
+        # a run that only builds uploads no app, so there is nothing to find
+        if: github.run_attempt > 1 && env.BUILD_ONLY != 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -61,8 +65,9 @@ jobs:
         if: steps.reuse.outcome != 'success'
         uses: ./.github/actions/build-ios-simulator-app
         with:
-          # Not from pull requests: one cache per commit of every pull request would fill the repository's 10 GB.
-          save-compiler-cache: ${{ github.event_name != 'pull_request' }}
+          # Only from master: one cache per commit of every pull request or branch would fill the repository's
+          # 10 GB, and no other pull request could restore it.
+          save-compiler-cache: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
         env:
           EXPO_PUBLIC_BREEZ_API_KEY: ${{ secrets.EXPO_PUBLIC_BREEZ_API_KEY }}
           EXPO_PUBLIC_GARDEN_APP_ID: ${{ secrets.EXPO_PUBLIC_GARDEN_APP_ID }}

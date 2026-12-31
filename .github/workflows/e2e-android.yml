@@ -16,8 +16,11 @@ on:
 permissions:
   contents: read
 
+# A newer run stops the older one of the same kind: a push to a pull request stops the run of its earlier commit,
+# a merge stops the cache build of the merge before it (the newest one is the one worth saving). A run started by
+# hand and a cache build on the same branch are different kinds and leave each other alone.
 concurrency:
-  group: e2e-android-${{ github.ref }}
+  group: e2e-android-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -95,7 +98,9 @@ jobs:
         timeout-minutes: 45
         run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g"
 
+      # Not from a run on master: nothing there uses the apk.
       - name: Upload apk
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: layerz-android-apk

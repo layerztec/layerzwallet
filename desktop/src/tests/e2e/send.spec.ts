@@ -46,7 +46,12 @@ test('a bitcoin payment is built, signed and shown for confirmation', async ({ p
   await page.getByTestId('send-address-next-button').click();
 
   await page.getByTestId('send-amount-btc-input-field').fill(AMOUNT);
-  // Enabled once the coins and the fee rates have come from Electrum. The transaction is made on this click.
+  // The fee rates come from Electrum. When that request fails the app asks for a rate instead: give it one,
+  // this test is about the payment and not about the estimate.
+  const customFee = page.getByTestId('send-custom-fee-input');
+  await expect(page.getByTestId('send-fee-selector').or(customFee)).toBeVisible({ timeout: 60_000 });
+  if (await customFee.isVisible()) await customFee.fill('2');
+  // Enabled once the coins have come from Electrum too. The transaction is made on this click.
   await page.getByTestId('send-amount-btc-next-button').click({ timeout: 60_000 });
 
   // The confirmation: the button that would broadcast. It is not clicked.

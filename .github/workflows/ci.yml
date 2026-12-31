@@ -352,6 +352,7 @@ jobs:
         run: bun run e2e
 
       # Only these: error-context.md in the same folders holds the page as text, seeds included.
+      # app.log is the copy the tests make with the secrets taken out, not what the app wrote (app.raw.log).
       - name: Upload screenshots and app logs
         if: failure()
         uses: actions/upload-artifact@v4

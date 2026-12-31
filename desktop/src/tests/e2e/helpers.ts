@@ -91,12 +91,18 @@ export async function receiveAddress(page: Page): Promise<string> {
 }
 
 /**
- * A seed with funds, from the environment, or a skip of the test that asks for it.
+ * A seed with funds, from the environment, or a skip of the test that asks for it. In the form the app imports
+ * it, so that what a test works out from the seed is what the wallet has.
  * Only in a run that hides secrets: without it Playwright keeps a trace, and a trace holds what was typed.
  */
 export function fundedMnemonic(): string {
   const mnemonic = process.env.TEST_MNEMONIC;
   test.skip(!mnemonic, 'TEST_MNEMONIC is not set');
   test.skip(!E2E_HIDE_SECRETS, 'a seed with funds is used only with LAYERZ_E2E_HIDE_SECRETS=1');
-  return mnemonic as string;
+  return normalizeMnemonic(mnemonic as string);
+}
+
+/** A seed as the app keeps it after an import: lower case, one space between the words, none around them. */
+export function normalizeMnemonic(mnemonic: string): string {
+  return mnemonic.replace(/\s+/g, ' ').trim().toLowerCase();
 }
