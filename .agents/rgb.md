@@ -118,7 +118,7 @@ The cloud copy is not deleted by any of them.
 ## Tests
 
 - Unit: `shared/tests/unit-vi/rgb-*.test.ts`, `bip85.test.ts`, `lazy-init-rgb-pinning.test.ts`; `ext/src/tests/unit-vi/rgb-adapter.test.ts`; `mobile/src/tests/unit-vi/rgb-adapter.test.ts`, `token-icon.test.ts`, `wc-*.test.ts`.
-- Extension e2e: `ext/src/tests/e2e/rgb-*.spec.ts`. They talk to UTEXO's servers (every import checks the mainnet backup on the production one, the rest runs on the test network) and share cloud state per seed, so run them with `--workers=1`. The seeds in `rgb-e2e-seeds.ts` are throwaway and hold nothing. Changing them gives the specs a clean cloud state.
+- Extension e2e: `ext/src/tests/e2e/rgb-*.spec.ts`. They talk to UTEXO's servers (every import checks the mainnet backup on the production one, the rest runs on the test network) and leave an empty backup there for each seed. The seeds in `rgb-e2e-seeds.ts` are made anew for every run: a seed kept across runs grows by an address with every new install's Receive and with every witness request, the engine scans all of them on each sync, and after some hundreds the wallet no longer opens in time.
 
 ## Known limits
 
