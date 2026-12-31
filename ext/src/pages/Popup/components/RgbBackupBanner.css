@@ -1,0 +1,68 @@
+.rgb-backup-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.rgb-backup-banner--warning {
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.rgb-backup-banner--busy {
+  opacity: 0.85;
+  cursor: wait;
+}
+
+.rgb-backup-banner-icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 20px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.rgb-backup-banner--warning .rgb-backup-banner-icon {
+  color: #f59e0b;
+}
+
+.rgb-backup-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rgb-backup-banner-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.rgb-backup-banner-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 17px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.rgb-backup-banner-error {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 17px;
+  color: #f87171;
+}
+
+.rgb-backup-banner-spin {
+  animation: spin 1s linear infinite;
+  transform-origin: center;
+}

@@ -1,0 +1,138 @@
+/* Receive screens: a QR code on its plate, the address or request under it, then the outcome. */
+.receive-body {
+  text-align: center;
+}
+
+.receive-body--done {
+  display: flex;
+  flex-direction: column;
+}
+
+.lz-text.receive-hint {
+  margin-bottom: 16px;
+}
+
+/* The code of an address gives way in a short window, so that the address under it stays in view. */
+.receive-body--scan {
+  container-type: size;
+}
+
+.receive-body--scan .lz-qr.receive-qr {
+  width: min(240px, 100%, max(152px, 100cqh - 124px));
+}
+
+/* In a narrow window the hint takes two lines and the Copy button may sit under the address. */
+@container (max-width: 340px) {
+  .receive-body--scan .lz-qr.receive-qr {
+    width: min(240px, 100%, max(152px, 100cqh - 170px));
+  }
+}
+
+/* A request or an invoice is several times longer than an address: its plate grows with its code. */
+.lz-qr.receive-qr--large {
+  width: fit-content;
+  min-width: min(240px, 100%);
+  max-width: min(320px, 100%);
+}
+
+.lz-qr.receive-qr > img {
+  height: auto;
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+}
+
+.lz-qr.receive-qr--empty {
+  display: flex;
+  width: min(240px, 100%);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.receive-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 8px;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  box-sizing: border-box;
+}
+
+.receive-link svg {
+  flex-shrink: 0;
+}
+
+.lz-muted.receive-note {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.lz-error.receive-error {
+  margin: 12px 0;
+}
+
+.lz-alert.receive-alert {
+  text-align: left;
+}
+
+.receive-banner {
+  text-align: left;
+}
+
+.receive-banner:not(:empty) {
+  margin-bottom: 16px;
+}
+
+/* Lightning: the amount to ask for. */
+.lz-text.receive-prompt {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.lz-input.receive-amount-input {
+  margin-top: 12px;
+  font-size: 18px;
+  text-align: center;
+}
+
+/* RGB: narrowing the request to an asset and an amount. */
+.receive-form {
+  margin: 8px 0 12px;
+  text-align: left;
+}
+
+.lz-label.receive-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The amount and its ticker stay together, on a line of their own when the headline is too long for one. */
+.receive-amount {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.lz-muted.receive-success-name {
+  margin-bottom: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lz-muted.receive-success-note {
+  margin-bottom: 8px;
+}

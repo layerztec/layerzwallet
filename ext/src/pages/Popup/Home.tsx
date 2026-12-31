@@ -1,8 +1,9 @@
-import { ArrowDownRightIcon, Info, RefreshCwIcon, SendIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Info, RefreshCw, Repeat, Settings } from 'lucide-react';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
+import { getNetworkPrimaryColor } from '@shared/constants/Colors';
+import { accountItems, AccountNumberContext, MCP_BALANCE_ACCOUNT_NUMBER } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
 import { getKnowMoreUrl, getNetworkLabel } from '@shared/models/network-getters';
@@ -29,7 +30,14 @@ import {
 } from '@shared/types/networks';
 import { SO_LIQUID_USDT, SO_ROOTSTOCK_USDT, SwapPair, SwapPlatform } from '@shared/types/swap';
 
+import { ActionSheet, ActionSheetAction } from '../../components/ActionSheet';
+import { DropdownSelect } from '../../components/DropdownSelect';
+import { NetworkDropdownLabel } from '../../components/NetworkDropdownLabel';
+import { AccountPocketIcon, AccountPocketOptionLabel } from '../../components/home/AccountPocketIcon';
+import { HomeActionButton } from '../../components/home/HomeActionButton';
+import { RadialGradientScreen } from '../../components/home/RadialGradientScreen';
 import { BackgroundCaller } from '../../modules/background-caller';
+import { getNetworkImageUrl } from '../../utils/network-assets';
 import Balance from './components/Balance';
 import NftsView from './components/NftsView';
 import PartnersView from './components/PartnersView';
@@ -37,15 +45,19 @@ import RgbBackupBanner from './components/RgbBackupBanner';
 import SwapInterfaceView from './components/SwapInterfaceView';
 import SwapListView from './components/SwapListView';
 import TokensView from './components/TokensView';
-import { ActionPopupButton, Button, Switch } from './DesignSystem';
 import { ReceiveLightningProps } from './ReceiveLightning';
 import { SendLightningProps } from './SendLightning';
+import './Home.css';
+
+// The pockets of a person. The agent's pocket belongs to the desktop app.
+const pockets = accountItems.filter((item) => item.accountNumber !== MCP_BALANCE_ACCOUNT_NUMBER);
 
 const Home: React.FC = () => {
   const navigate = useNavigate();
 
   const { network, setNetwork } = useContext(NetworkContext);
-  const { accountNumber } = useContext(AccountNumberContext);
+  const { accountNumber, setAccountNumber } = useContext(AccountNumberContext);
+  const [menu, setMenu] = useState<{ title: string; actions: ActionSheetAction[] } | null>(null);
   const [swapPairs, setSwapPairs] = useState<SwapPair[]>([]);
   const [showSwapInterface, setShowSwapInterface] = useState<boolean>(false);
   const [swapFromNetwork, setSwapFromNetwork] = useState<typeof SO_LIQUID_USDT | typeof SO_ROOTSTOCK_USDT | Networks>(network);
@@ -172,200 +184,143 @@ const Home: React.FC = () => {
     }
   }, []);
 
+  // A pocket chosen in Settings that has no name of its own still shows as selected.
+  const pocket = pockets.find((item) => item.accountNumber === accountNumber) ?? { ...pockets[0], accountNumber, name: `Pocket ${accountNumber}` };
+  const pocketOptions = pockets.some((item) => item.accountNumber === accountNumber) ? pockets : [...pockets, pocket];
+  const networkIconUrl = getNetworkImageUrl(network);
+  const networkAccentColor = getNetworkPrimaryColor(network);
+  const knowMoreUrl = getKnowMoreUrl(network);
+
+  const sendActions: ActionSheetAction[] | null =
+    network === NETWORK_LIGHTNING
+      ? [
+          { label: 'Send via Spark', onClick: handleSendLightningOnSpark },
+          { label: 'Send via Arkade', onClick: handleSendLightningOnArk },
+        ]
+      : network === NETWORK_USDT
+        ? [
+            { label: 'Send USDT via Rootstock', onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][0]) },
+            { label: 'Send USDT0 via Rootstock', onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][1]) },
+            { label: 'Send rUSDT via Rootstock', onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][2]) },
+            { label: 'Send USDT via Liquid', onClick: handleSendUSDTViaLiquid },
+            { label: 'Send USDT via Bitcoin', onClick: openRgbUsdt('/send-rgb') },
+          ]
+        : null;
+
+  const receiveActions: ActionSheetAction[] | null =
+    network === NETWORK_LIGHTNING
+      ? [
+          { label: 'Receive on Spark', onClick: handleReceiveLightningOnSpark },
+          { label: 'Receive via Arkade', onClick: handleReceiveLightningOnArk },
+        ]
+      : network === NETWORK_USDT
+        ? [
+            { label: 'Receive via Rootstock', onClick: handleReceiveUSDTViaRootstock },
+            { label: 'Receive via Liquid', onClick: handleReceiveUSDTViaLiquid },
+            { label: 'Receive via Bitcoin', onClick: openRgbUsdt('/receive-rgb-token') },
+          ]
+        : null;
+
+  // On the USDT layer the swap starts from one of the chains that hold it.
+  const swapActions: ActionSheetAction[] | null =
+    network === NETWORK_USDT
+      ? [
+          ...(getSwapPairs(SO_LIQUID_USDT, SwapPlatform.EXT).length > 0 ? [{ label: 'Swap USDT on Liquid', onClick: handleSwapTokenViaLiquid }] : []),
+          ...(getSwapPairs(SO_ROOTSTOCK_USDT, SwapPlatform.EXT).length > 0 ? [{ label: 'Swap USDT on Rootstock', onClick: handleSwapTokenViaRootstock }] : []),
+        ]
+      : null;
+  const canSwap = swapActions ? swapActions.length > 0 : swapPairs.length > 0;
+
   return (
-    <div>
-      <Switch items={availableNetworks} activeItem={network} onItemClick={setNetwork} label={getNetworkLabel} />
-      {getKnowMoreUrl(network) ? (
-        <div style={{ textAlign: 'right' }}>
-          <a
-            href={getKnowMoreUrl(network)}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: '#808080',
-              fontSize: '0.5em',
-              textDecoration: 'none',
-              display: 'inline-flex',
-              alignItems: 'center',
-            }}
-          >
-            <span>Learn about {getNetworkLabel(network)}</span>
-            <span style={{ display: 'inline-block', marginLeft: '4px', position: 'relative', top: '2px' }}>
-              <Info size={15} />
-            </span>
-          </a>
+    <RadialGradientScreen network={network} className="home-screen">
+      <header className="home-header">
+        <DropdownSelect
+          className="home-pocket"
+          testId="pocket-switcher"
+          triggerTestId="PocketSwitcherTrigger"
+          value={accountNumber}
+          options={pocketOptions.map((item) => ({ value: item.accountNumber, label: <AccountPocketOptionLabel item={item} />, testId: `pocket-option-${item.accountNumber}` }))}
+          onChange={setAccountNumber}
+          ariaLabel="Switch pocket"
+          menuAccentColor={networkAccentColor}
+          renderTrigger={() => (
+            <>
+              <AccountPocketIcon item={pocket} variant="header" />
+              <span className="home-pocket-label">{pocket.name}</span>
+              <ChevronDown size={16} color="rgba(255, 255, 255, 0.8)" aria-hidden />
+            </>
+          )}
+        />
+
+        <div className="home-header-actions">
+          <button type="button" className="home-icon-button" onClick={handleRefresh} disabled={refreshing} title="Refresh" aria-label="Refresh" data-testid="refresh-button">
+            <RefreshCw size={22} className={refreshing ? 'animate-spin' : undefined} />
+          </button>
+          <button type="button" className="home-icon-button" onClick={() => navigate('/settings')} aria-label="Settings" data-testid="settings-button">
+            <Settings size={24} />
+          </button>
         </div>
-      ) : null}
-      <div style={{ textAlign: 'right', marginTop: '4px', marginBottom: '10px' }}>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          style={{
-            padding: '4px 8px',
-            fontSize: '12px',
-            border: '1px solid #ddd',
-            borderRadius: '4px',
-            backgroundColor: refreshing ? '#f0f0f0' : 'white',
-            cursor: refreshing ? 'not-allowed' : 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            color: refreshing ? '#999' : '#333',
-          }}
-          title="Refresh"
-        >
-          <RefreshCwIcon size={14} style={{ animation: refreshing ? 'spin 1s linear infinite' : 'none' }} />
-        </button>
+      </header>
+
+      <div className="home-scroll">
+        <div className="home-network-row">
+          <DropdownSelect
+            className="home-network-pill"
+            testId={`selectedNetwork-${network}`}
+            triggerTestId="NetworkSwitcherTrigger"
+            value={network}
+            options={availableNetworks.map((n) => ({ value: n, label: <NetworkDropdownLabel network={n} />, testId: `network-option-${n}` }))}
+            onChange={(n: Networks) => setNetwork(n)}
+            ariaLabel="Switch network"
+            menuAccentColor={networkAccentColor}
+            renderTrigger={() => (
+              <>
+                <span className="home-network-icon" aria-hidden>
+                  {networkIconUrl ? <img src={networkIconUrl} alt="" /> : null}
+                </span>
+                <span className="home-network-name">{getNetworkLabel(network)}</span>
+                <span className="home-pill-chevron" aria-hidden />
+              </>
+            )}
+          />
+          {knowMoreUrl ? (
+            <a className="home-learn-link" href={knowMoreUrl} target="_blank" rel="noopener noreferrer">
+              <span>Learn about {getNetworkLabel(network)}</span>
+              <Info size={15} aria-hidden />
+            </a>
+          ) : null}
+        </div>
+
+        <Balance ref={balanceRef} network={network} accountNumber={accountNumber} BackgroundCaller={BackgroundCaller} />
+
+        <RgbBackupBanner />
+        {isRgbNetwork(network) ? (
+          <p className="home-rgb-note" data-testid="RgbSeparateWalletsNote">
+            {RGB_SEPARATE_WALLETS_NOTE}
+          </p>
+        ) : null}
+
+        <div className="home-actions">
+          <HomeActionButton title="Receive" icon={ArrowDownLeft} onClick={receiveActions ? () => setMenu({ title: 'Receive', actions: receiveActions }) : handleReceive} testId="ReceiveButton" />
+          <HomeActionButton title="Send" icon={ArrowUpRight} onClick={sendActions ? () => setMenu({ title: 'Send', actions: sendActions }) : handleSend} testId="SendButton" />
+          {canSwap ? <HomeActionButton title="Swap" icon={Repeat} onClick={swapActions ? () => setMenu({ title: 'Swap', actions: swapActions }) : handleSwapClick} testId="SwapButton" /> : null}
+        </div>
+
+        {showSwapInterface ? (
+          <SwapInterfaceView fromNetwork={swapFromNetwork} />
+        ) : (
+          <>
+            <PartnersView />
+            <TokensView ref={tokensViewRef} />
+            <NftsView ref={nftsViewRef} />
+          </>
+        )}
+
+        <SwapListView ref={swapListRef} />
       </div>
 
-      <Balance ref={balanceRef} network={network} accountNumber={accountNumber} BackgroundCaller={BackgroundCaller} />
-
-      <RgbBackupBanner />
-      {isRgbNetwork(network) ? (
-        <div data-testid="RgbSeparateWalletsNote" style={{ color: '#808080', fontSize: 12, lineHeight: '16px', textAlign: 'left', margin: '6px 0 10px' }}>
-          {RGB_SEPARATE_WALLETS_NOTE}
-        </div>
-      ) : null}
-
-      {showSwapInterface ? (
-        <SwapInterfaceView fromNetwork={swapFromNetwork} />
-      ) : (
-        <div>
-          <PartnersView />
-          <TokensView ref={tokensViewRef} />
-          <NftsView ref={nftsViewRef} />
-        </div>
-      )}
-
-      <br />
-      <SwapListView ref={swapListRef} />
-      <br />
-
-      {network === NETWORK_LIGHTNING ? (
-        <ActionPopupButton
-          actions={[
-            {
-              label: 'Send via Spark',
-              onClick: handleSendLightningOnSpark,
-            },
-            {
-              label: 'Send via Arkade',
-              onClick: handleSendLightningOnArk,
-            },
-            { label: 'Cancel', onClick: () => {} },
-          ]}
-        >
-          <SendIcon />
-          Send
-        </ActionPopupButton>
-      ) : network === NETWORK_USDT ? (
-        <ActionPopupButton
-          actions={[
-            {
-              label: 'Send USDT via Rootstock',
-              onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][0]),
-            },
-            {
-              label: 'Send USDT0 via Rootstock',
-              onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][1]),
-            },
-            {
-              label: 'Send rUSDT via Rootstock',
-              onClick: handleSendUSDTViaRootstock(USDT_TOKENS[NETWORK_ROOTSTOCK][2]),
-            },
-            {
-              label: 'Send USDT via Liquid',
-              onClick: handleSendUSDTViaLiquid,
-            },
-            { label: 'Send USDT via Bitcoin', onClick: openRgbUsdt('/send-rgb') },
-            { label: 'Cancel', onClick: () => {} },
-          ]}
-        >
-          <SendIcon />
-          Send
-        </ActionPopupButton>
-      ) : (
-        <Button onClick={handleSend}>
-          <SendIcon />
-          Send
-        </Button>
-      )}
-
-      {network === NETWORK_LIGHTNING ? (
-        <ActionPopupButton
-          actions={[
-            {
-              label: 'Receive on Spark',
-              onClick: handleReceiveLightningOnSpark,
-            },
-            {
-              label: 'Receive via Arkade',
-              onClick: handleReceiveLightningOnArk,
-            },
-            { label: 'Cancel', onClick: () => {} },
-          ]}
-        >
-          <ArrowDownRightIcon />
-          Receive
-        </ActionPopupButton>
-      ) : network === NETWORK_USDT ? (
-        <ActionPopupButton
-          actions={[
-            {
-              label: 'Receive via Rootstock',
-              onClick: handleReceiveUSDTViaRootstock,
-            },
-            {
-              label: 'Receive via Liquid',
-              onClick: handleReceiveUSDTViaLiquid,
-            },
-            { label: 'Receive via Bitcoin', onClick: openRgbUsdt('/receive-rgb-token') },
-            { label: 'Cancel', onClick: () => {} },
-          ]}
-        >
-          <ArrowDownRightIcon />
-          Receive
-        </ActionPopupButton>
-      ) : (
-        <Button onClick={handleReceive}>
-          <ArrowDownRightIcon />
-          Receive
-        </Button>
-      )}
-
-      {network === NETWORK_USDT ? (
-        // For USDT, check if either liquid or rootstock USDT can be swapped
-        getSwapPairs(SO_LIQUID_USDT, SwapPlatform.EXT).length > 0 || getSwapPairs(SO_ROOTSTOCK_USDT, SwapPlatform.EXT).length > 0 ? (
-          <ActionPopupButton
-            actions={[
-              ...(getSwapPairs(SO_LIQUID_USDT, SwapPlatform.EXT).length > 0
-                ? [
-                    {
-                      label: 'Swap USDT on Liquid',
-                      onClick: handleSwapTokenViaLiquid,
-                    },
-                  ]
-                : []),
-              ...(getSwapPairs(SO_ROOTSTOCK_USDT, SwapPlatform.EXT).length > 0
-                ? [
-                    {
-                      label: 'Swap USDT on Rootstock',
-                      onClick: handleSwapTokenViaRootstock,
-                    },
-                  ]
-                : []),
-              { label: 'Cancel', onClick: () => {} },
-            ]}
-          >
-            <RefreshCwIcon /> Swap
-          </ActionPopupButton>
-        ) : null
-      ) : swapPairs.length > 0 ? (
-        <Button onClick={handleSwapClick}>
-          <RefreshCwIcon /> Swap
-        </Button>
-      ) : null}
-    </div>
+      {menu ? <ActionSheet title={menu.title} network={network} actions={menu.actions} onClose={() => setMenu(null)} /> : null}
+    </RadialGradientScreen>
   );
 };
 

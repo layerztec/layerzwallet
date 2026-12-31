@@ -1,7 +1,7 @@
-import { Scan, ZapIcon } from 'lucide-react';
+import { ZapIcon } from 'lucide-react';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { ThemedText } from '../../components/ThemedText';
+import { SendActions, SendAmount, SendError, SendField, SendProgress, SendResult, SendRow, SendScreen, SendSection } from '../../components/send/SendParts';
 import * as bolt11 from 'bolt11';
 import * as bip21 from 'bip21';
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
@@ -10,7 +10,7 @@ import { NETWORK_ARK, NETWORK_BITCOIN, NETWORK_SPARK } from '@shared/types/netwo
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button, HodlButton, Input, WideButton } from './DesignSystem';
+import { Button, HodlButton, WideButton } from './DesignSystem';
 import BigNumber from 'bignumber.js';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
 import { TLightningWallet } from '@shared/types/TWallet';
@@ -18,6 +18,8 @@ import assert from 'assert';
 import Lnurl, { LnurlPayServicePayload } from '@shared/class/lnurl';
 import { convertMerchantQRToLightningAddress } from '@shared/modules/merchants';
 import { walletSupportsLightning } from '@shared/class/wallets/interface-lightning-wallet';
+
+import './Send.css';
 
 export interface SendLightningProps {
   network: typeof NETWORK_SPARK | typeof NETWORK_ARK;
@@ -225,170 +227,109 @@ const SendLightning: React.FC = () => {
 
   if (sendState === 'success') {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-        <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
-          <ThemedText type="headline">Payment on its way</ThemedText>
-        </h2>
-        <p style={{ color: '#666', marginBottom: '20px' }}>
-          <ThemedText>{amountToSend ? formatBalance(amountToSend, 8, 8) : ''} sats are on their way</ThemedText>
-        </p>
-        <WideButton onClick={() => navigate('/')}>
-          <ThemedText>Back to Wallet</ThemedText>
-        </WideButton>
-      </div>
+      <SendScreen title="Send Lightning" network={network} showBackButton={false} footer={<WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>}>
+        <SendResult tone="success" title="Payment on its way">
+          <p className="lz-text">{amountToSend ? formatBalance(amountToSend, 8, 8) : ''} sats are on their way</p>
+        </SendResult>
+      </SendScreen>
     );
   }
 
+  const canSend = isPayingToLightningAddress || Boolean(invoice && amountToSend);
+  // Nothing to show under the body until there is an error, work in progress or a payment to send.
+  const hasFooter = Boolean(error) || sendState !== 'idle' || canSend;
+
   return (
-    <div>
-      <ThemedText type="headline">Send Lightning</ThemedText>
-      <div style={{ textAlign: 'left' }}>
-        <ThemedText type="defaultSemiBold">Lightning Invoice or Lightning Address</ThemedText>
-        <div style={{ marginBottom: '10px' }}></div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Input
-            data-testid="lightning-invoice-input"
-            type="text"
-            placeholder="Lightning invoice or Lightning address here"
-            onChange={(event) => onInvoiceInput(event.target.value)}
-            value={invoice}
-            style={{ flexGrow: 1, marginRight: '10px' }}
-          />
-          <Button
-            style={{
-              marginBottom: '10px',
-              marginLeft: '5px',
-              border: '1px solid #282c34',
-              borderRadius: '5px',
-              width: '50px',
-              height: '40px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'white',
-              color: 'black',
-              cursor: 'pointer',
-              paddingLeft: '25px',
-            }}
-            onClick={handleQRScan}
-          >
-            <Scan />
-          </Button>
-        </div>
-      </div>
+    <SendScreen
+      title="Send Lightning"
+      network={network}
+      showBackButton={sendState !== 'sending'}
+      footer={
+        hasFooter ? (
+          <>
+            {error && <SendError>{error}</SendError>}
 
-      <br />
-      <div style={{ width: '100%' }}>
-        {error && (
-          <div style={{ color: 'red', width: '100%', marginBottom: '15px' }}>
-            <span style={{ fontSize: 16 }}>{error}</span>
-          </div>
-        )}
+            {sendState === 'preparing' || sendState === 'sending' ? <SendProgress>loading...</SendProgress> : null}
 
-        {sendState === 'preparing' || sendState === 'sending' ? <span>loading...</span> : null}
-
-        {isPayingToLightningAddress && (
-          <div style={{ backgroundColor: '#f5f5f5', borderRadius: '8px', padding: '16px', marginBottom: '20px' }}>
-            <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Paying to Lightning Address</h3>
-            {lnurlPayServicePayload[invoice].description ? (
-              <div style={{ marginBottom: '10px' }}>
-                <span>Description: </span>
-                <strong>{lnurlPayServicePayload[invoice].description}</strong>
-              </div>
-            ) : null}
-            {lnurlPayServicePayload[invoice].min && lnurlPayServicePayload[invoice].max && (
-              <Input
-                type="number"
-                value={lnAddressAmountToSend}
-                onChange={(e) => setLnAddressAmountToSend(e.target.value)}
-                placeholder={`Enter amount between ${lnurlPayServicePayload[invoice].min} and ${lnurlPayServicePayload[invoice].max} sats`}
-                disabled={!!lnurlPayServicePayload[invoice].fixed}
-              />
+            {isPayingToLightningAddress && sendState === 'idle' && (
+              <WideButton onClick={prepareLightningAddressPayment}>
+                <ZapIcon />
+                Send
+              </WideButton>
             )}
-          </div>
-        )}
 
-        {!isPayingToLightningAddress && invoice && amountToSend && (
-          <div style={{ backgroundColor: '#f5f5f5', borderRadius: '8px', padding: '16px', marginBottom: '20px' }}>
-            <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Payment Details</h3>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <span>Amount:</span>
-              <strong>
-                {amountToSend ? formatBalance(amountToSend, getDecimalsByNetwork(NETWORK_BITCOIN)) : ''} {getTickerByNetwork(NETWORK_BITCOIN)}
-              </strong>
-            </div>
-            {feeSats !== null && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Fee:</span>
-                <strong>up to {feeSats} sats</strong>
-              </div>
+            {!isPayingToLightningAddress && sendState === 'idle' && invoice && amountToSend && (
+              <WideButton data-testid="verify-payment-button" onClick={prepareTransaction}>
+                <ZapIcon />
+                Send
+              </WideButton>
             )}
-          </div>
-        )}
 
-        {isPayingToLightningAddress && sendState === 'idle' && (
-          <WideButton onClick={prepareLightningAddressPayment} style={{ backgroundColor: '#FF9500' }}>
-            <ZapIcon />
-            <ThemedText>Send</ThemedText>
-          </WideButton>
-        )}
+            {isPayingToLightningAddress && sendState === 'prepared' && (
+              <SendActions>
+                <HodlButton onHold={sendLightningAddressPayment}>
+                  <ZapIcon />
+                  Hold to send payment
+                </HodlButton>
+                <Button className="lz-btn--ghost" onClick={handleCancel}>
+                  Cancel
+                </Button>
+              </SendActions>
+            )}
 
-        {!isPayingToLightningAddress && sendState === 'idle' && invoice && amountToSend && (
-          <WideButton data-testid="verify-payment-button" onClick={prepareTransaction} style={{ backgroundColor: '#FF9500' }}>
-            <ZapIcon />
-            <ThemedText>Send</ThemedText>
-          </WideButton>
-        )}
+            {!isPayingToLightningAddress && sendState === 'prepared' && (
+              <SendActions>
+                <HodlButton onHold={sendPayment}>
+                  <ZapIcon />
+                  Hold to send payment
+                </HodlButton>
+                <Button className="lz-btn--ghost" onClick={handleCancel}>
+                  Cancel
+                </Button>
+              </SendActions>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      <SendField
+        label="Lightning Invoice or Lightning Address"
+        data-testid="lightning-invoice-input"
+        type="text"
+        placeholder="Lightning invoice or Lightning address here"
+        onChange={(event) => onInvoiceInput(event.target.value)}
+        value={invoice}
+        onScan={handleQRScan}
+      />
 
-        {isPayingToLightningAddress && sendState === 'prepared' && (
-          <div>
-            <HodlButton onHold={sendLightningAddressPayment} style={{ backgroundColor: '#FF9500' }}>
-              <ZapIcon />
-              <ThemedText>Hold to send payment</ThemedText>
-            </HodlButton>
-            <button
-              onClick={handleCancel}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'gray',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                fontSize: '16px',
-                marginTop: '10px',
-              }}
-            >
-              <ThemedText>Cancel</ThemedText>
-            </button>
-          </div>
-        )}
+      {isPayingToLightningAddress && (
+        <SendSection title="Paying to Lightning Address">
+          {lnurlPayServicePayload[invoice].description ? (
+            <SendRow label="Description" text>
+              {lnurlPayServicePayload[invoice].description}
+            </SendRow>
+          ) : null}
+          {lnurlPayServicePayload[invoice].min && lnurlPayServicePayload[invoice].max && (
+            <SendAmount
+              type="number"
+              value={lnAddressAmountToSend}
+              onChange={(e) => setLnAddressAmountToSend(e.target.value)}
+              placeholder={`Enter amount between ${lnurlPayServicePayload[invoice].min} and ${lnurlPayServicePayload[invoice].max} sats`}
+              disabled={!!lnurlPayServicePayload[invoice].fixed}
+            />
+          )}
+        </SendSection>
+      )}
 
-        {!isPayingToLightningAddress && sendState === 'prepared' && (
-          <div>
-            <HodlButton onHold={sendPayment} style={{ backgroundColor: '#FF9500' }}>
-              <ZapIcon />
-              <ThemedText>Hold to send payment</ThemedText>
-            </HodlButton>
-
-            <button
-              onClick={handleCancel}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'gray',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                fontSize: '16px',
-                marginTop: '10px',
-              }}
-            >
-              <ThemedText>Cancel</ThemedText>
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+      {!isPayingToLightningAddress && invoice && amountToSend && (
+        <SendSection title="Payment Details">
+          <SendRow label="Amount">
+            {amountToSend ? formatBalance(amountToSend, getDecimalsByNetwork(NETWORK_BITCOIN)) : ''} {getTickerByNetwork(NETWORK_BITCOIN)}
+          </SendRow>
+          {feeSats !== null && <SendRow label="Fee">up to {feeSats} sats</SendRow>}
+        </SendSection>
+      )}
+    </SendScreen>
   );
 };
 

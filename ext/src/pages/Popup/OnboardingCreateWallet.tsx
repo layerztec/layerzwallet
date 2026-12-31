@@ -1,8 +1,9 @@
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
 import React, { useContext, useEffect, useState } from 'react';
+
+import { MnemonicWordGrid } from '../../components/onboarding/MnemonicWordGrid';
+import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Bubble, Button } from './DesignSystem';
-import { ThemedText } from '../../components/ThemedText';
 
 const OnboardingCreateWallet: React.FC = () => {
   const [recoveryPhrase, setRecoveryPhrase] = useState<string>('');
@@ -27,28 +28,19 @@ const OnboardingCreateWallet: React.FC = () => {
   const words = recoveryPhrase ? recoveryPhrase.split(' ') : [];
 
   return (
-    <>
-      <div>
-        <ThemedText type="headline">Your secret recovery phrase</ThemedText>
-        <ThemedText type="paragraph">Write down these 12 words in numerical order and keep them in a secure place. Never share them with anyone.</ThemedText>
-        <div>
-          {words.map((word, index) => (
-            <span key={index}>
-              <Bubble>
-                <ThemedText type="defaultSemiBold">
-                  {index + 1}. {word}
-                </ThemedText>
-              </Bubble>
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <br />
-      <Button onClick={handleNext} disabled={!recoveryPhrase}>
-        <ThemedText>Next</ThemedText>
-      </Button>
-    </>
+    <OnboardingShell
+      bodyAlign="top"
+      showSettings={false}
+      footer={
+        <OnboardingPrimaryButton onClick={handleNext} disabled={!recoveryPhrase} showArrow>
+          Next
+        </OnboardingPrimaryButton>
+      }
+    >
+      <h1 className="onboarding-title onboarding-title--sm">Your secret recovery phrase</h1>
+      <p className="onboarding-subtitle">Write down these 12 words in numerical order and keep them in a secure place. Never share them with anyone.</p>
+      <MnemonicWordGrid words={words} loading={!recoveryPhrase} />
+    </OnboardingShell>
   );
 };
 

@@ -1,0 +1,57 @@
+/* Contents of the password sheets. */
+.lz-error.overlay-status,
+.lz-muted.overlay-status {
+  margin: 0 0 12px;
+  text-align: center;
+}
+
+/* The QR scanner: covers the window, the camera picture in the middle, Cancel at the bottom. */
+.overlay-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  visibility: hidden;
+  background: #000000;
+  color: #ffffff;
+}
+
+.overlay-scan--open {
+  visibility: visible;
+}
+
+.lz-screen-body.overlay-scan-body {
+  container-type: size;
+  justify-content: safe center;
+  padding-top: 24px;
+}
+
+.overlay-scan-body > * {
+  flex-shrink: 0;
+}
+
+/* Camera picture and the canvas that marks the code found, one over the other in a 4:3 box that fits the height left. */
+.overlay-scan-frame {
+  position: relative;
+  width: min(480px, 100%, max(160px, (100cqh - 72px) * 4 / 3));
+  aspect-ratio: 4 / 3;
+  margin: 0 0 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+  box-sizing: border-box;
+}
+
+.overlay-scan-video,
+.overlay-scan-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lz-error.overlay-scan-error {
+  max-width: 100%;
+  margin: 0;
+}

@@ -1,0 +1,80 @@
+/* A square as wide as the column, smaller in a low window: the first line of the name stays in view under it. */
+.nft-detail-image {
+  width: min(100%, 420px, max(160px, 100vh - 232px));
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 16px;
+  font-size: 96px;
+  line-height: 1;
+}
+
+.nft-detail-title {
+  margin: 16px 0 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.nft-detail-collection {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.nft-detail-description {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.8);
+  white-space: pre-wrap;
+}
+
+.lz-card.nft-detail-meta {
+  margin: 20px 0 0;
+  padding: 4px 16px;
+}
+
+.lz-row.nft-detail-row {
+  align-items: center;
+}
+
+.nft-detail-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* A value of several lines reads from the left, as a block that keeps to the right edge. */
+.nft-detail-value-text {
+  min-width: 0;
+  text-align: left;
+}
+
+.nft-detail-copy {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+
+.nft-detail-copy:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.nft-detail-copy--done,
+.nft-detail-copy--done:hover {
+  color: #4ade80;
+}

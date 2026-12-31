@@ -18,8 +18,10 @@ test('an import with test networks hidden opens the mainnet rgb wallet and nothi
   });
 
   await helperImportWallet(page, extensionId, generateMnemonic(wordlist));
-  await expect(page.getByRole('button', { name: 'RGB', exact: true })).toBeVisible();
-  await expect(page.locator('body')).not.toContainText(/RGB Testnet/i);
+  await page.getByTestId('NetworkSwitcherTrigger').click();
+  await expect(page.getByTestId('network-option-rgb')).toBeVisible();
+  await expect(page.getByTestId('network-option-rgb_testnet')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   // Home is up. Anything the import started behind it has had time to show.
   await page.waitForTimeout(10_000);
 

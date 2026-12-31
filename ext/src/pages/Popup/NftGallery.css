@@ -1,0 +1,49 @@
+/* Two tiles side by side in a 320px window, three in the full column. */
+.nft-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 16px 12px;
+}
+
+.nft-gallery-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nft-gallery-tile-image {
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 16px;
+  font-size: 40px;
+  line-height: 1;
+  transition: opacity 0.15s ease;
+}
+
+.nft-gallery-tile:hover .nft-gallery-tile-image {
+  opacity: 0.85;
+}
+
+.nft-gallery-tile-title {
+  width: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  box-sizing: border-box;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.8);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

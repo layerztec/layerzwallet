@@ -5,7 +5,7 @@ import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { Messenger } from '../../modules/messenger';
 import { EvmRpcMethod } from '@shared/types/evm-rpc-method';
-import { ThemedText } from '../../components/ThemedText';
+import { Screen } from '../../components/Screen';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { EthRequestAccounts } from './ActionComponents/EthRequestAccounts';
 import { EthSignTypedData } from './ActionComponents/EthSignTypedData';
@@ -81,19 +81,14 @@ const Action: React.FC = () => {
         return <EthRequestAccounts {...componentProps} />;
       default:
         return (
-          <div>
-            <ThemedText>Unknown method: {method}</ThemedText>
-          </div>
+          <Screen title="Action required" showBackButton={false}>
+            <p className="lz-alert">Unknown method: {method}</p>
+          </Screen>
         );
     }
   };
 
-  return (
-    <div>
-      <ThemedText type="headline">Action required</ThemedText>
-      {renderMethodComponent()}
-    </div>
-  );
+  return renderMethodComponent();
 };
 
 export default Action;

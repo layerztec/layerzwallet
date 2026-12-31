@@ -6,9 +6,8 @@ import { isRgbBackupServerUnreachable, rgbErrorText, RgbWallet } from '@shared/c
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
 import { NETWORK_RGB } from '@shared/types/networks';
 
+import { OnboardingPrimaryButton, OnboardingSecondaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { ThemedText } from '../../components/ThemedText';
-import { Button, WideButton } from './DesignSystem';
 
 // 'restored': the seed already had an RGB wallet somewhere, and it is here now.
 type Status = 'probing' | 'failed' | 'restored';
@@ -71,68 +70,51 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
     };
   }, [probe]);
 
-  const accent = errorKind === 'unreachable' ? 'rgba(255, 255, 255, 0.9)' : '#ffb86b';
+  const isWarning = status === 'failed' && errorKind !== 'unreachable';
 
   return (
-    <div style={{ textAlign: 'center', paddingTop: 32 }}>
-      <div style={{ height: 96, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+    <OnboardingShell
+      footer={
+        status === 'restored' ? (
+          <OnboardingPrimaryButton onClick={proceed} data-testid="VerifyingRgbBackup.Continue">
+            Continue
+          </OnboardingPrimaryButton>
+        ) : status === 'failed' || isSlow ? (
+          <>
+            {status === 'failed' ? (
+              <OnboardingPrimaryButton onClick={probe} data-testid="VerifyingRgbBackup.Retry">
+                Retry
+              </OnboardingPrimaryButton>
+            ) : null}
+            <OnboardingSecondaryButton onClick={proceed} data-testid="VerifyingRgbBackup.Skip">
+              Skip RGB for now
+            </OnboardingSecondaryButton>
+          </>
+        ) : null
+      }
+    >
+      <div className={`onboarding-icon${isWarning ? ' onboarding-icon--warning' : ''}`} aria-hidden>
         {status === 'probing' ? (
-          <Loader2 size={56} className="rgb-verify-spin" color="rgba(255, 255, 255, 0.95)" />
+          <Loader2 size={56} className="onboarding-icon__spinner" />
         ) : status === 'restored' ? (
-          <CloudCheck size={64} color="rgba(255, 255, 255, 0.9)" />
+          <CloudCheck size={64} />
         ) : errorKind === 'unreachable' ? (
-          <CloudOff size={64} color={accent} />
+          <CloudOff size={64} />
         ) : (
-          <AlertTriangle size={64} color={accent} />
+          <AlertTriangle size={64} />
         )}
       </div>
 
-      <ThemedText type="headline">{status === 'probing' ? 'Verifying RGB backup…' : status === 'restored' ? 'RGB wallet moved to this browser' : 'Backup not verified'}</ThemedText>
+      <h1 className="onboarding-title onboarding-title--sm">{status === 'probing' ? 'Verifying RGB backup…' : status === 'restored' ? 'RGB wallet moved to this browser' : 'Backup not verified'}</h1>
 
-      <p
-        style={{
-          color: 'rgba(255, 255, 255, 0.75)',
-          fontSize: 14,
-          lineHeight: '20px',
-          padding: '0 16px',
-          marginTop: 12,
-        }}
-      >
+      <p className="onboarding-subtitle onboarding-subtitle--sm">
         {status === 'probing'
           ? 'Checking that your RGB backup is reachable before we restore your wallet. This is a one-time step.'
           : status === 'restored'
             ? 'This recovery phrase already has an RGB wallet. It was restored here from its cloud backup. If another browser still has it, stop using RGB there: an RGB wallet used in two places at once can lose assets.'
             : (errorMessage ?? 'Unknown error') + ' You can skip RGB for now: it is checked again when you open RGB.'}
       </p>
-
-      {status === 'restored' ? (
-        <div style={{ marginTop: 24, padding: '0 16px' }}>
-          <WideButton onClick={proceed} data-testid="VerifyingRgbBackup.Continue">
-            Continue
-          </WideButton>
-        </div>
-      ) : null}
-
-      {status === 'failed' || isSlow ? (
-        <div style={{ marginTop: 24, padding: '0 16px' }}>
-          {status === 'failed' ? (
-            <WideButton onClick={probe} data-testid="VerifyingRgbBackup.Retry">
-              Retry
-            </WideButton>
-          ) : null}
-          <div style={{ marginTop: 10 }}>
-            <Button onClick={proceed} data-testid="VerifyingRgbBackup.Skip">
-              Skip RGB for now
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      <style>
-        {`@keyframes rgb-verify-spin { to { transform: rotate(360deg); } }
-          .rgb-verify-spin { animation: rgb-verify-spin 1s linear infinite; transform-origin: center; }`}
-      </style>
-    </div>
+    </OnboardingShell>
   );
 };
 

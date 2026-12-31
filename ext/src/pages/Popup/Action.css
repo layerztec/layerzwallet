@@ -1,0 +1,98 @@
+/* A body whose raw data takes the height the rest leaves. */
+.action-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.action-body > * {
+  flex-shrink: 0;
+}
+
+/* The requesting site: one line, cut with an ellipsis. */
+.action-origin {
+  display: flex;
+  align-items: flex-start;
+  align-self: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.8);
+  box-sizing: border-box;
+}
+
+.action-origin svg {
+  flex: 0 0 auto;
+}
+
+/* The site that asks is shown in full: its end is the part that says whose it is. */
+.action-origin-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The same inside a sentence. */
+.action-origin-inline {
+  font-weight: 600;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+/* What is asked, as raw data: as tall as its text while the window has room, then it scrolls in its own box. */
+.lz-data.action-data {
+  flex: 1 0 120px;
+  max-height: max-content;
+  margin-bottom: 0;
+}
+
+/* A minimum and a maximum of one amount: each stays whole on its line. */
+.action-amount {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.action-note {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* The fee range drops under its label when the two do not fit on one line. */
+.lz-row.action-fees {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.lz-row.action-fee {
+  align-items: center;
+}
+
+.action-fee .lz-range {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.action-fee-value {
+  flex: 0 0 auto;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.action-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+}
+
+/* An error above the answer buttons: a long one scrolls in place. */
+.lz-error.action-error {
+  flex: 0 0 auto;
+  max-height: 100px;
+  margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

@@ -1,13 +1,16 @@
 import React, { useContext, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import writeQR from '@paulmillr/qr';
 
+import { Screen } from '../../components/Screen';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
-import { Button } from './DesignSystem';
-import { ThemedText } from '../../components/ThemedText';
+import { Button, WideButton } from './DesignSystem';
+
+import './SeedBackup.css';
 
 const SeedBackup: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { askMnemonic } = useContext(AskMnemonicContext);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
@@ -42,75 +45,51 @@ const SeedBackup: React.FC = () => {
     }
   };
 
-  const handleBack = () => {
-    navigate('/settings');
-  };
+  // Settings is where this screen is opened from: step back to it, or open it when there is nothing behind.
+  const handleBack = () => (location.key === 'default' ? navigate('/settings') : navigate(-1));
 
   return (
-    <div>
-      <div>
-        <ThemedText type="headline">Seed Backup</ThemedText>
-      </div>
-      <ThemedText type="paragraph" style={{ marginBottom: '20px' }}>
-        View your wallet's seed phrase for backup purposes
-      </ThemedText>
-
-      {!mnemonic ? (
-        <div style={{ textAlign: 'center' }}>
-          {error && (
-            <div style={{ marginBottom: '15px' }}>
-              <ThemedText style={{ color: '#dc3545', fontSize: '14px' }}>{error}</ThemedText>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-            <Button onClick={handleBack} disabled={isLoading} style={{ backgroundColor: '#6c757d' }}>
+    <Screen
+      title="Seed Backup"
+      showBackButton={!isLoading}
+      onBackPress={handleBack}
+      footer={
+        !mnemonic ? (
+          <>
+            <WideButton onClick={handleUnlockWallet} disabled={isLoading}>
+              {isLoading ? 'Unlocking...' : 'View Seed Phrase'}
+            </WideButton>
+            <Button className="lz-btn--ghost" onClick={handleBack} disabled={isLoading}>
               Back
             </Button>
-            <Button onClick={handleUnlockWallet} disabled={isLoading}>
-              {isLoading ? 'Unlocking...' : 'View Seed Phrase'}
-            </Button>
-          </div>
-        </div>
+          </>
+        ) : (
+          <WideButton onClick={handleBack}>Back to Settings</WideButton>
+        )
+      }
+    >
+      <p className="lz-text">View your wallet's seed phrase for backup purposes</p>
+
+      {!mnemonic ? (
+        error && (
+          <p className="lz-error" role="alert">
+            {error}
+          </p>
+        )
       ) : (
-        <div style={{ textAlign: 'center' }}>
-          <ThemedText type="paragraph" style={{ marginBottom: '15px', fontSize: '14px', color: '#666' }}>
-            Write down these 12 words in a secure location. Anyone with access to this seed phrase can control your wallet.
-          </ThemedText>
+        <>
+          <p className="lz-warning">Write down these 12 words in a secure location. Anyone with access to this seed phrase can control your wallet.</p>
+
+          <div className="lz-card seed-backup-phrase">{mnemonic}</div>
 
           {qrCodeDataUrl && (
-            <div style={{ marginBottom: '20px' }}>
-              <img src={qrCodeDataUrl} alt="Seed phrase QR code" style={{ maxWidth: '200px', height: 'auto' }} />
+            <div className="lz-qr">
+              <img className="seed-backup-qr" src={qrCodeDataUrl} alt="Seed phrase QR code" />
             </div>
           )}
-
-          <div
-            style={{
-              backgroundColor: '#f8f9fa',
-              padding: '15px',
-              borderRadius: '8px',
-              marginBottom: '20px',
-              textAlign: 'left',
-            }}
-          >
-            <ThemedText
-              style={{
-                fontSize: '16px',
-                lineHeight: '1.6',
-                wordBreak: 'break-word',
-                fontFamily: 'monospace',
-              }}
-            >
-              {mnemonic}
-            </ThemedText>
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-            <Button onClick={handleBack}>Back to Settings</Button>
-          </div>
-        </div>
+        </>
       )}
-    </div>
+    </Screen>
   );
 };
 

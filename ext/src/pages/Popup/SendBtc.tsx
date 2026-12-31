@@ -1,7 +1,7 @@
 import assert from 'assert';
 import BigNumber from 'bignumber.js';
 import * as bip21 from 'bip21';
-import { Scan, SendIcon } from 'lucide-react';
+import { SendIcon } from 'lucide-react';
 import { default as React, useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 
@@ -16,13 +16,15 @@ import { useBalance } from '@shared/hooks/useBalance';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
 import { withRetry } from '@shared/modules/tenacity';
-import { ThemedText } from '../../components/ThemedText';
+import { SendActions, SendAmount, SendError, SendFee, SendField, SendProgress, SendResult, SendScreen } from '../../components/send/SendParts';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { Button, HodlButton, Input, Modal, RadioButton, WideButton } from './DesignSystem';
 import ClipboardBackdoor from './components/ClipboardBackdoor';
 import { GetBtcSendDataResponse } from '@shared/types/IBackgroundCaller';
+
+import './Send.css';
 
 type TFeeRateOptions = { [rate: number]: number };
 
@@ -234,201 +236,165 @@ const SendBtc: React.FC = () => {
     navigate('/');
   };
 
+  const ticker = getTickerByNetwork(network);
+
   if (sendState === 'success') {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-        <ThemedText type="headline" style={{ color: '#4CAF50', marginBottom: '15px' }}>
-          Sent!
-        </ThemedText>
-        {xArkSwap && xArkSwapTo ? (
-          <ThemedText style={{ color: '#666', marginBottom: '20px' }}>
-            {xArkSwapTo === NETWORK_SPARK
-              ? 'Spark swap initiated! Wait for 3 confirmations, then you will be able to claim the funds on the Spark network.'
-              : 'Arkade swap initiated! Wait for 1 confirmation, then you will be able to claim the funds inside Arkade.'}
-          </ThemedText>
-        ) : (
-          <ThemedText style={{ color: '#666', marginBottom: '20px' }}>Your {getTickerByNetwork(network)} are on their way</ThemedText>
-        )}
-        <WideButton onClick={handleBack}>
-          <ThemedText>Back to Wallet</ThemedText>
-        </WideButton>
-      </div>
+      <SendScreen title={`Send ${ticker}`} showBackButton={false} footer={<WideButton onClick={handleBack}>Back to Wallet</WideButton>}>
+        <SendResult tone="success" title="Sent!">
+          <p className="lz-text">
+            {xArkSwap && xArkSwapTo
+              ? xArkSwapTo === NETWORK_SPARK
+                ? 'Spark swap initiated! Wait for 3 confirmations, then you will be able to claim the funds on the Spark network.'
+                : 'Arkade swap initiated! Wait for 1 confirmation, then you will be able to claim the funds inside Arkade.'
+              : `Your ${ticker} are on their way`}
+          </p>
+        </SendResult>
+      </SendScreen>
     );
   }
 
   return (
-    <div>
-      <ThemedText type="headline">Send {getTickerByNetwork(network)}</ThemedText>
-      <div style={{ textAlign: 'left' }}>
-        <ThemedText type="defaultSemiBold">Recipient</ThemedText>
-        <div style={{ marginBottom: '10px' }}></div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Input
-            data-testid="recipient-address-input"
-            type="text"
-            placeholder="Enter the recipient's address"
-            onChange={(event) => setToAddress(event.target.value)}
-            value={toAddress}
-            disabled={xArkSwap}
-            style={{ flexGrow: 1, marginRight: '10px', backgroundColor: xArkSwap ? '#f0f0f0' : 'white' }}
-          />
-          <Button
-            style={{
-              marginBottom: '10px',
-              marginLeft: '5px',
-              border: '1px solid #282c34',
-              borderRadius: '5px',
-              width: '50px',
-              height: '40px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'white',
-              color: 'black',
-              cursor: 'pointer',
-              paddingLeft: '25px',
-            }}
-            onClick={async () => {
-              const scanned = await scanQr();
-              console.log({ scanned });
-              if (scanned) {
-                try {
-                  const decoded = bip21.decode(scanned);
-                  if (decoded?.address) setToAddress(decoded.address);
-                  if (decoded?.options?.amount) setAmount(String(decoded.options.amount));
-                } catch (_) {
-                  setToAddress(scanned);
-                }
-              }
-            }}
-          >
-            <Scan />
-          </Button>
-        </div>
-      </div>
-      <hr />
-      <div style={{ textAlign: 'left' }}>
-        <ThemedText type="defaultSemiBold">Amount</ThemedText>
-        <div style={{ marginBottom: '10px' }}></div>
-        <Input type="number" data-testid="amount-input" placeholder="0.00" onChange={(event) => setAmount(event.target.value)} value={amount} />
-        <div style={{ color: 'gray', width: '100%', marginBottom: '15px' }}>
-          <ThemedText style={{ fontSize: 16 }}>
-            Available balance: {balance ? formatBalance(balance, getDecimalsByNetwork(network), 8) : ''} {getTickerByNetwork(network)}
-          </ThemedText>
-        </div>
-      </div>
+    <SendScreen
+      title={`Send ${ticker}`}
+      onBackPress={xArkSwap ? handleBack : undefined}
+      footer={
+        <>
+          {error ? <SendError>{error}</SendError> : null}
 
-      <br />
-      <div style={{ width: '100%' }}>
-        {error ? (
-          <div style={{ color: 'red', width: '100%', marginBottom: '15px' }}>
-            <ThemedText style={{ fontSize: 16 }}>{error}</ThemedText>
-          </div>
-        ) : null}
+          {sendState === 'preparing' ? <SendProgress>loading...</SendProgress> : null}
 
-        {sendState === 'preparing' ? <ThemedText>loading...</ThemedText> : null}
+          {sendState === 'idle' ? (
+            <WideButton data-testid="send-screen-send-button" onClick={prepareTransaction} disabled={!sendData}>
+              <SendIcon />
+              Send
+            </WideButton>
+          ) : null}
 
-        {sendState === 'idle' ? (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0' }}>
-            <ThemedText style={{ color: 'gray', fontSize: '16px' }}>
-              Network Fee: {feeRate} sats/vbyte{feeRateOptions[feeRate] && <ThemedText style={{ display: 'inline' }}> ({feeRateOptions[feeRate]} sats)</ThemedText>}
-            </ThemedText>
+          {sendState === 'prepared' ? (
+            <SendActions>
+              <HodlButton onHold={actualSend}>
+                <SendIcon />
+                Hold to confirm send
+              </HodlButton>
+              <Button
+                className="lz-btn--ghost"
+                onClick={() => {
+                  setSendState('idle');
+                  setTxhex('');
+                }}
+              >
+                Cancel
+              </Button>
+            </SendActions>
+          ) : null}
+        </>
+      }
+    >
+      <SendField
+        label="Recipient"
+        data-testid="recipient-address-input"
+        type="text"
+        placeholder="Enter the recipient's address"
+        onChange={(event) => setToAddress(event.target.value)}
+        value={toAddress}
+        disabled={xArkSwap}
+        onScan={async () => {
+          const scanned = await scanQr();
+          console.log({ scanned });
+          if (scanned) {
+            try {
+              const decoded = bip21.decode(scanned);
+              if (decoded?.address) setToAddress(decoded.address);
+              if (decoded?.options?.amount) setAmount(String(decoded.options.amount));
+            } catch (_) {
+              setToAddress(scanned);
+            }
+          }
+        }}
+      />
+
+      <SendAmount
+        label="Amount"
+        type="number"
+        data-testid="amount-input"
+        placeholder="0.00"
+        onChange={(event) => setAmount(event.target.value)}
+        value={amount}
+        ticker={ticker}
+        hint={
+          <>
+            Available balance: {balance ? formatBalance(balance, getDecimalsByNetwork(network), 8) : ''} {ticker}
+          </>
+        }
+      />
+
+      {sendState === 'idle' ? (
+        <SendFee
+          label="Network Fee"
+          value={
+            <>
+              {feeRate} sats/vbyte{feeRateOptions[feeRate] && <> ({feeRateOptions[feeRate]} sats)</>}
+            </>
+          }
+          action={
             <Button data-testid="change-fee-button" onClick={() => setShowFeeModal(true)}>
               Change Fee
             </Button>
-          </div>
-        ) : null}
+          }
+        />
+      ) : null}
 
-        {showFeeModal && (
-          <Modal onClose={() => setShowFeeModal(false)}>
-            <div style={{ padding: '20px' }}>
-              <h3 style={{ marginTop: 0, marginBottom: '20px' }}>Select Network Fee</h3>
+      {sendState === 'prepared' ? (
+        <>
+          <SendFee label="Actual fee for this transaction" value={`${formatBalance(String(actualFee), getDecimalsByNetwork(network), 8)} ${ticker}`} />
+          <ClipboardBackdoor text={txhex} />
+        </>
+      ) : null}
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                {estimateFees && (
-                  <>
-                    <RadioButton
-                      data-testid="fee-economy-radio"
-                      label={`Economy (${estimateFees.slow} sat/vbyte)` + (feeRateOptions[estimateFees.slow] ? ` ≈ ${feeRateOptions[estimateFees.slow]} sats` : '')}
-                      name="feeOption"
-                      checked={feeRate === estimateFees.slow}
-                      onChange={() => setCustomFeeRate(estimateFees.slow)}
-                    />
+      {showFeeModal && (
+        <Modal onClose={() => setShowFeeModal(false)}>
+          <h3 className="lz-sheet-title">Select Network Fee</h3>
 
-                    <RadioButton
-                      data-testid="fee-standard-radio"
-                      label={`Standard (${estimateFees.medium} sat/vbyte)` + (feeRateOptions[estimateFees.medium] ? ` ≈ ${feeRateOptions[estimateFees.medium]} sats` : '')}
-                      name="feeOption"
-                      checked={feeRate === estimateFees.medium}
-                      onChange={() => setCustomFeeRate(estimateFees.medium)}
-                    />
+          {estimateFees && (
+            <div className="send-fee-options">
+              <RadioButton
+                data-testid="fee-economy-radio"
+                label={`Economy (${estimateFees.slow} sat/vbyte)` + (feeRateOptions[estimateFees.slow] ? ` ≈ ${feeRateOptions[estimateFees.slow]} sats` : '')}
+                name="feeOption"
+                checked={feeRate === estimateFees.slow}
+                onChange={() => setCustomFeeRate(estimateFees.slow)}
+              />
 
-                    <RadioButton
-                      data-testid="fee-priority-radio"
-                      label={`Priority (${estimateFees.fast} sat/vbyte)` + (feeRateOptions[estimateFees.fast] ? ` ≈ ${feeRateOptions[estimateFees.fast]} sats` : '')}
-                      name="feeOption"
-                      checked={feeRate === estimateFees.fast}
-                      onChange={() => setCustomFeeRate(estimateFees.fast)}
-                    />
-                  </>
-                )}
+              <RadioButton
+                data-testid="fee-standard-radio"
+                label={`Standard (${estimateFees.medium} sat/vbyte)` + (feeRateOptions[estimateFees.medium] ? ` ≈ ${feeRateOptions[estimateFees.medium]} sats` : '')}
+                name="feeOption"
+                checked={feeRate === estimateFees.medium}
+                onChange={() => setCustomFeeRate(estimateFees.medium)}
+              />
 
-                <div style={{ marginTop: '10px' }}>
-                  <div style={{ marginBottom: '5px' }}>Custom (sat/vbyte)</div>
-                  <Input data-testid="custom-fee-input" type="number" value={feeRate} min={1} onChange={handleChangeCustom} style={{ width: '100px' }} />
-                </div>
-              </div>
-
-              <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <Button data-testid="fee-done-button" disabled={!customFeeRate} onClick={() => setShowFeeModal(false)}>
-                  Done
-                </Button>
-              </div>
+              <RadioButton
+                data-testid="fee-priority-radio"
+                label={`Priority (${estimateFees.fast} sat/vbyte)` + (feeRateOptions[estimateFees.fast] ? ` ≈ ${feeRateOptions[estimateFees.fast]} sats` : '')}
+                name="feeOption"
+                checked={feeRate === estimateFees.fast}
+                onChange={() => setCustomFeeRate(estimateFees.fast)}
+              />
             </div>
-          </Modal>
-        )}
+          )}
 
-        {sendState === 'idle' ? (
-          <WideButton data-testid="send-screen-send-button" onClick={prepareTransaction} disabled={!sendData}>
-            <SendIcon />
-            Send
+          <label className="send-fee-custom">
+            <span className="lz-label">Custom (sat/vbyte)</span>
+            <Input data-testid="custom-fee-input" type="number" value={feeRate} min={1} onChange={handleChangeCustom} />
+          </label>
+
+          <WideButton data-testid="fee-done-button" disabled={!customFeeRate} onClick={() => setShowFeeModal(false)}>
+            Done
           </WideButton>
-        ) : null}
-
-        {sendState === 'prepared' ? (
-          <div>
-            <span style={{ color: 'gray', fontSize: '16px' }}>
-              Actual fee for this transaction: {formatBalance(String(actualFee), getDecimalsByNetwork(network), 8)} {getTickerByNetwork(network)}
-            </span>
-            <HodlButton onHold={actualSend}>
-              <SendIcon />
-              Hold to confirm send
-            </HodlButton>
-
-            <button
-              onClick={() => {
-                setSendState('idle');
-                setTxhex('');
-              }}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'gray',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                fontSize: '16px',
-                marginTop: '10px',
-              }}
-            >
-              Cancel
-            </button>
-
-            <ClipboardBackdoor text={txhex} />
-          </div>
-        ) : null}
-      </div>
-    </div>
+        </Modal>
+      )}
+    </SendScreen>
   );
 };
 

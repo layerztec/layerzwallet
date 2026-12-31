@@ -1,4 +1,4 @@
-import { ArrowDownRightIcon, SendIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import React, { useContext, useEffect, useImperativeHandle, useState, forwardRef } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -9,11 +9,13 @@ import { useTokenBalance } from '@shared/hooks/useTokenBalance';
 import { useTokenDiscovery } from '@shared/hooks/useTokenDiscovery';
 import { isRgbNetwork, NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
-import { getNetworkLabel } from '@shared/models/network-getters';
+import { getTokenIconColor } from '@shared/models/token-list';
 import { formatBalance } from '@shared/modules/string-utils';
 
 import { BackgroundCaller } from '../../../modules/background-caller';
 import { LayerzStorage } from '../../../class/layerz-storage';
+import { SectionContainer } from '../../../components/home/SectionContainer';
+import '../../../components/home/HomeSections.css';
 
 const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => void }> = ({ token, setShow }) => {
   const { network } = useContext(NetworkContext);
@@ -51,58 +53,30 @@ const TokenRow: React.FC<{ token: CachedTokenInfo; setShow: (show: boolean) => v
   if (+formattedBalance === 0 && !pendingBalance) return null;
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 12,
-        border: '1px solid #e0e0e0',
-        borderRadius: 8,
-        margin: '4px 8px',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center' }}>
-        <span style={{ fontWeight: 700, fontSize: 14 }}>{token.name}</span>
-        <span style={{ marginLeft: 5, color: '#888', fontSize: 14 }}>({getNetworkLabel(network)})</span>
+    <div className="home-token-row" data-testid={`token-row-${token.id}`}>
+      <div className="home-token-icon" style={{ backgroundColor: getTokenIconColor(token.name) }}>
+        <span className="home-token-icon-fallback">{token.symbol?.charAt(0) || '?'}</span>
       </div>
-
-      <span style={{ fontSize: 14, marginLeft: 'auto', marginRight: 16 }}>
-        <span style={{ fontWeight: 'bold' }}>{token.symbol}</span> {balance ? formattedBalance : ''}
-        {pendingBalance ? <span style={{ color: '#888', marginLeft: 6 }}>+{pendingBalance} pending</span> : null}
-      </span>
-      <div style={{ display: 'flex', gap: 6 }}>
-        <button
-          onClick={navigateToSendToken}
-          title="Send"
-          style={{
-            border: 'none',
-            background: 'white',
-            padding: 6,
-            cursor: 'pointer',
-            color: '#666',
-            display: 'flex',
-            alignItems: 'center',
-            borderRadius: 4,
-          }}
-        >
-          <SendIcon size={16} />
+      <div className="home-token-names">
+        <span className="home-token-name">{token.name}</span>
+        {token.symbol !== token.name ? <span className="home-token-symbol">{token.symbol}</span> : null}
+      </div>
+      <div className="home-token-amounts">
+        <span className="home-token-balance">{balance ? formattedBalance : ''}</span>
+        {pendingBalance ? <span className="home-token-pending">+{pendingBalance} pending</span> : null}
+      </div>
+      <div className="home-token-actions">
+        <button type="button" className="home-token-action" onClick={navigateToSendToken} title="Send" aria-label={`Send ${token.name}`}>
+          <ArrowUpRight size={16} />
         </button>
         <button
+          type="button"
+          className="home-token-action"
           onClick={() => navigate(rgbState ? '/receive-rgb-token' : '/receive', { state: rgbState })}
           title="Receive"
-          style={{
-            border: 'none',
-            background: 'white',
-            padding: 6,
-            cursor: 'pointer',
-            color: '#666',
-            display: 'flex',
-            alignItems: 'center',
-            borderRadius: 4,
-          }}
+          aria-label={`Receive ${token.name}`}
         >
-          <ArrowDownRightIcon size={16} />
+          <ArrowDownLeft size={16} />
         </button>
       </div>
     </div>
@@ -128,10 +102,9 @@ const TokensView = forwardRef<{ refresh: () => void }>((props, ref) => {
 
   if (error) {
     return (
-      <div style={{ padding: 10, marginTop: 10 }}>
-        <h2 style={{ fontSize: 18, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' }}>Tokens</h2>
-        <div style={{ textAlign: 'center', padding: 20, color: 'red' }}>Error: {error.message}</div>
-      </div>
+      <SectionContainer title="Tokens">
+        <p className="home-section-error">Error: {error.message}</p>
+      </SectionContainer>
     );
   }
 
@@ -140,14 +113,13 @@ const TokensView = forwardRef<{ refresh: () => void }>((props, ref) => {
   }
 
   return (
-    <div style={{ padding: 10, marginTop: 10, display: !show ? 'none' : 'block' }}>
-      <h2 style={{ fontSize: 18, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' }}>Tokens</h2>
-      <div>
+    <SectionContainer title="Tokens" className={!show ? 'home-section-hidden' : undefined}>
+      <div className="home-tokens-list">
         {tokenList.map((token) => (
           <TokenRow key={token.id} token={token} setShow={setShow} />
         ))}
       </div>
-    </div>
+    </SectionContainer>
   );
 });
 

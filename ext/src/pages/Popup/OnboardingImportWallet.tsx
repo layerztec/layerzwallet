@@ -2,12 +2,12 @@ import { EStep, InitializationContext } from '@shared/hooks/InitializationContex
 import { Scan } from 'lucide-react';
 import React, { useContext, useState } from 'react';
 
+import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
 import { sanitizeAndValidateMnemonic } from '@shared/modules/wallet-utils';
-import { Button, TextArea } from './DesignSystem';
 
 export default function OnboardingImport() {
   const scanQr = useScanQR();
@@ -16,7 +16,6 @@ export default function OnboardingImport() {
   const { setStep } = useContext(InitializationContext);
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-    console.log(event.target.value);
     setValue(event.target.value);
   };
 
@@ -48,53 +47,41 @@ export default function OnboardingImport() {
   };
 
   return (
-    <>
-      <div>
-        <h1>Import your wallet</h1>
-        <p>Enter your secret recovery phrase or private key to import your wallet.</p>
+    <OnboardingShell
+      bodyAlign="top"
+      footer={
+        <OnboardingPrimaryButton onClick={handleSaveMnemonicSeed} showArrow>
+          Import
+        </OnboardingPrimaryButton>
+      }
+    >
+      <h1 className="onboarding-title onboarding-title--sm">Import your wallet</h1>
+      <p className="onboarding-subtitle">Enter your secret recovery phrase or private key to import your wallet.</p>
 
-        <div>
-          <TextArea name="textValue" onChange={handleChange} value={value} rows={6} placeholder="Type your secret recovery phrase" />
+      <div className="onboarding-field">
+        <textarea className="onboarding-textarea lz-scroll" name="textValue" onChange={handleChange} value={value} rows={6} placeholder="Type your secret recovery phrase" />
+        <div className="onboarding-field__tools">
+          <button
+            type="button"
+            className="lz-header-action"
+            aria-label="Scan QR code"
+            onClick={async () => {
+              const scanned = await scanQr();
+              if (scanned) {
+                setValue(scanned);
+              }
+            }}
+          >
+            <Scan size={20} />
+          </button>
         </div>
       </div>
 
-      <br />
       {error ? (
-        <span>
+        <p className="onboarding-error" role="alert">
           {error}
-          <br />
-          <br />
-        </span>
+        </p>
       ) : null}
-
-      <Button
-        style={{
-          marginBottom: '10px',
-          marginLeft: '5px',
-          border: '1px solid #282c34',
-          borderRadius: '5px',
-          width: '50px',
-          height: '40px',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: 'white',
-          color: 'black',
-          cursor: 'pointer',
-          paddingLeft: '25px',
-        }}
-        onClick={async () => {
-          const scanned = await scanQr();
-          if (scanned) {
-            setValue(scanned);
-          }
-        }}
-      >
-        <Scan />
-      </Button>
-      <br />
-
-      <Button onClick={handleSaveMnemonicSeed}>Import</Button>
-    </>
+    </OnboardingShell>
   );
 }

@@ -8,12 +8,11 @@ import { getTokenIconColor } from '@shared/models/token-list';
 import { NftInfo } from '@shared/types/token-info';
 
 import NftImage from '../../components/NftImage';
+import { Screen } from '../../components/Screen';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { LayerzStorage } from '../../class/layerz-storage';
-import { ThemedText } from '../../components/ThemedText';
-import { WideButton } from './DesignSystem';
 
-const ITEM_GAP = 14;
+import './NftGallery.css';
 
 function keyForNft(nft: NftInfo) {
   return `${nft.contractAddress}:${nft.tokenId}`;
@@ -23,34 +22,23 @@ function buildNftParam(nft: NftInfo) {
   return encodeURIComponent(JSON.stringify(nft));
 }
 
+/** The name the NFT's own screen shows. */
+function titleForNft(nft: NftInfo) {
+  if (nft.name) return nft.name;
+  const base = nft.collectionName || 'NFT';
+  return nft.tokenId ? `${base}-#${nft.tokenId}` : base;
+}
+
 const NftTile: React.FC<{ nft: NftInfo; onPress: (nft: NftInfo) => void }> = ({ nft, onPress }) => {
   const iconColor = getTokenIconColor(nft?.name);
   const fallbackText = nft?.name?.charAt(0) || '?';
 
   return (
-    <button
-      onClick={() => onPress(nft)}
-      style={{
-        border: 'none',
-        padding: 0,
-        background: 'transparent',
-        cursor: 'pointer',
-        width: '100%',
-      }}
-      aria-label="Open NFT"
-      title="Open NFT"
-    >
-      <div
-        style={{
-          width: '100%',
-          aspectRatio: '1 / 1',
-          borderRadius: 18,
-          overflow: 'hidden',
-          backgroundColor: iconColor,
-        }}
-      >
+    <button type="button" className="nft-gallery-tile" onClick={() => onPress(nft)} aria-label="Open NFT" title="Open NFT">
+      <div className="nft-gallery-tile-image" style={{ backgroundColor: iconColor }}>
         <NftImage src={nft.image} backgroundColor={iconColor} fallbackText={fallbackText} />
       </div>
+      <div className="nft-gallery-tile-title">{titleForNft(nft)}</div>
     </button>
   );
 };
@@ -71,34 +59,21 @@ const NftGallery: React.FC = () => {
   );
 
   return (
-    <div style={{ position: 'relative' }}>
-      <ThemedText type="headline">NFTs</ThemedText>
-
+    <Screen title="NFT Gallery">
       {error ? (
-        <div style={{ textAlign: 'center', padding: 20, color: 'red' }}>Error: {error.message}</div>
+        <p className="lz-empty lz-error">Error: {error.message}</p>
       ) : isLoading && data.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 20, color: '#666' }}>Loading…</div>
+        <p className="lz-empty">Loading…</p>
       ) : data.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 20, color: '#666' }}>No NFTs</div>
+        <p className="lz-empty">No NFTs</p>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: ITEM_GAP,
-            padding: '12px 18px 18px 18px',
-          }}
-        >
+        <div className="nft-gallery-grid">
           {data.map((nft) => (
             <NftTile key={keyForNft(nft)} nft={nft} onPress={handleOpenNft} />
           ))}
         </div>
       )}
-
-      <WideButton onClick={() => navigate('/')} style={{ marginTop: 6 }}>
-        Back to Wallet
-      </WideButton>
-    </div>
+    </Screen>
   );
 };
 
