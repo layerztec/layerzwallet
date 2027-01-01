@@ -4,6 +4,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { MnemonicWordGrid } from '../../components/onboarding/MnemonicWordGrid';
 import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
+import { closeOtherWalletPages } from '../../modules/wallet-pages';
 
 const OnboardingCreateWallet: React.FC = () => {
   const [recoveryPhrase, setRecoveryPhrase] = useState<string>('');
@@ -15,6 +16,7 @@ const OnboardingCreateWallet: React.FC = () => {
 
   useEffect(() => {
     (async () => {
+      await closeOtherWalletPages();
       const hasMnemonic = await BackgroundCaller.hasMnemonic();
 
       if (!hasMnemonic) {

@@ -37,7 +37,7 @@ RGB assets on Bitcoin L1 through UTEXO's SDKs (rgb-lib). The asset that matters 
 - iOS: the SDK ships no binaries. Its setup script downloads a rgb-lib-swift release and builds the bindings at install time. `mobile/scripts/ensure-rgb-lib-ios-bindings.js` runs that script again after `patch-package` (our patch makes it compile the bindings in Swift 5 mode) and keeps a copy of the built bindings in `~/Library/Caches/layerzwallet/rgb-lib-ios/`, used when the download fails.
 - Android: rgb-lib comes from Maven Central and exists for `arm64-v8a` and `x86_64` only, so `mobile/app.json` builds those two (`buildArchs`). 32-bit Android devices are not supported by the app any more.
 - A bump of the mobile SDK usually changes the native bridge: the app needs a native rebuild, an over-the-air update is not enough.
-- Extension: the engine runs in the popup only. It keeps its state in two IndexedDB databases, `rgb_lib_wallet` and `@utexo/rgb-sdk-web`. The background script has no engine.
+- Extension: the engine runs in the side panel's page (`popup.html`) only. It keeps its state in two IndexedDB databases, `rgb_lib_wallet` and `@utexo/rgb-sdk-web`. The background script has no engine.
 - Desktop: the same web engine and the same two databases, in the app's webview. The app's pages come over `views://`, where a fetch answers without an HTTP status and the engine's own loader takes that for a failed download, so the adapter fetches the wasm itself and hands the bytes over (`loadWasm`). The testnet servers allow that origin (CORS). On macOS the state survives a restart; the webview does not grant `navigator.storage.persist()`. Linux and Windows have RGB too but were not tried: the wallet lives in the webview's IndexedDB, and whether that survives a restart there is not known (the cloud copy covers a loss up to the last upload).
 - Mobile keeps the engine's files under `Documents/rgb/l1/<network>/<seed fingerprint>`.
 
@@ -111,7 +111,7 @@ A link into the mobile app can open any screen with any parameters. `lazyInitWal
 
 - Mobile: `wipeAllRgbData()` removes the engine's files. It runs on "Clear All Data" and on "Clear & Import".
 - Both: `clearWalletCache()` forgets the seed held in memory and closes an RGB wallet that is still opening, so a poll that was under way cannot make the cleared wallet again.
-- Extension: "Clear storage" drops the cached wallets of the popup and the background, `chrome.storage.local`, `localStorage` and the engine's IndexedDB data (`wipeAllRgbData()` in `ext/src/modules/rgb-adapter.ts`), then reloads the page.
+- Extension: "Clear storage" drops the cached wallets of the popup and the background, `chrome.storage.local`, `localStorage` and the engine's IndexedDB data (`wipeAllRgbData()` in `ext/src/modules/rgb-adapter.ts`), then reloads the page. It closes the other open pages of the wallet first (`ext/src/modules/wallet-pages.ts`).
 - Desktop: "Clear storage" (`resetAppState()`) drops the cached wallets, the app's storage and the engine's IndexedDB data. If RGB was opened in that session it then reloads the page (otherwise it goes to onboarding in place, as before RGB). WebKit does not delete a database the page still holds open, so the reloaded page deletes once more before any wallet opens (`finishWipe` in the desktop adapter). The reload is of the address without its hash: with one, `views://` answers nothing.
 
 The cloud copy is not deleted by any of them.
@@ -123,8 +123,8 @@ The cloud copy is not deleted by any of them.
 
 ## Known limits
 
-- Extension: closing the popup stops the engine mid-operation. The queue and the ledger make this safe for funds, and the user may have to retry.
-- Extension: the engine holds its storage for one page. A second extension page (the popup and a tab) shows the wallet as not open, with the reason from `rgbOpenErrorText()`, and opens it by itself once the first page is closed.
+- Extension: closing the side panel stops the engine mid-operation. The queue and the ledger make this safe for funds, and the user may have to retry.
+- Extension: the engine holds its storage for one page. Chrome keeps a side panel per browser window, and the one that opens closes the other, and any tab with the wallet (`ext/src/modules/wallet-pages.ts`). A second page opened after the panel shows the wallet as not open, with the reason from `rgbOpenErrorText()`, and opens it by itself once the first page is closed.
 - No history of RGB transfers in the extension. On mobile the USDT layer lists the RGB transfers of mainnet (`useTransactions`).
 - A wallet that holds nothing yet (no asset, transfer, request or bitcoin) takes the cloud copy at every open, so it opens only while the backup server answers. Once it holds anything it opens from the local state. The notice says why and retries.
 - One RGB wallet for every pocket (account number): the engines have no account to pass, so `lazyInitWallet` pins RGB to account 0, as it does for Liquid. Switching the pocket shows the same RGB wallet.
@@ -146,7 +146,7 @@ The cloud copy is not deleted by any of them.
 1. The production VSS server (`RGB_MAINNET_VSS_URL`, named by UTEXO on 2026-12-30) has run only under the extension e2e suite. Still to run against it: the import step and the stop on a phone and on desktop, and the Maestro restore flows.
 2. Mainnet endpoints. The proxy (`rpcs://rgb-proxy.utexo.com/json-rpc`) and the indexer (`https://esplora-01.mint.utexo.com`) are UTEXO's and pinned in `rgb-engine.ts`, for the native engine too (its own default is an Electrum server of a third party). Open: a bitcoin indexer of our own, and an Arbitrum RPC that is not the public one (`RGB_EVM_RPC_URLS`).
 3. A way to see the extension's child phrase, so its wallet can be recovered without the extension.
-4. The extension's engine out of the popup, so an operation survives the popup closing.
+4. The extension's engine out of the side panel, so an operation survives the panel closing.
 5. Accept incoming transfers without an RGB screen open, and tell the user about them.
 6. UTEXO's Wallet UX Guide asks for USDT as a plain asset without the word "RGB" and without a network of its own in the default flows, for its seven transfer states by name, and for a "USDT · Bitcoin" tag with a "send only USDT" warning on Receive. None of this is done.
 7. Fees: a send pays the rate the user picks from the indexer's estimates (`feeRates()`, `useRgbFeeRate`: slow, medium, fast for 144, 18 and 1 blocks; medium unless changed; the extension also takes a typed rate), but the size is a typical one, to be checked against real transactions. What the wallet does on its own (outputs for assets) and a send while no estimate has come still pay the fixed `RgbWallet.feeRateFor` (1 sat/vB on testnet, 5 on mainnet). There is no way to raise the fee of a transaction that is already out. Amounts as `bigint` once the SDK takes them.

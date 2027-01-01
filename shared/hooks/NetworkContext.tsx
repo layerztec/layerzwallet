@@ -1,4 +1,4 @@
-import React, { createContext, ReactNode, useEffect, useState } from 'react';
+import React, { createContext, ReactNode, useCallback, useEffect, useState } from 'react';
 import { DEFAULT_NETWORK } from '../config';
 import { getChainIdByNetwork } from '../models/network-getters';
 import { IBackgroundCaller } from '../types/IBackgroundCaller';
@@ -9,11 +9,19 @@ import { IStorage } from '../types/IStorage';
 interface INetworkContext {
   network: Networks;
   setNetwork: React.Dispatch<React.SetStateAction<Networks>>;
+  /**
+   * Takes over the network selected outside of this page: a site asks for one with `wallet_switchEthereumChain`.
+   * `isWanted` has the last word, once the selected network is read.
+   */
+  reloadNetwork: (isWanted?: (selected: Networks) => boolean) => Promise<void>;
 }
 
 export const NetworkContext = createContext<INetworkContext>({
   network: DEFAULT_NETWORK,
   setNetwork: () => {
+    throw new Error('This should never happen');
+  },
+  reloadNetwork: () => {
     throw new Error('This should never happen');
   },
 });
@@ -31,20 +39,24 @@ export const NetworkContextProvider: React.FC<NetworkContextProviderProps> = (pr
   const [isLoaded, setIsLoaded] = useState(false);
   const [network, setNetwork] = useState<Networks>(DEFAULT_NETWORK);
 
+  const reloadNetwork = useCallback(
+    async (isWanted: (selected: Networks) => boolean = () => true) => {
+      const response = (await props.storage.getItem(STORAGE_SELECTED_NETWORK)) as Networks;
+
+      // checking types manually, in runtime:
+      if (getAvailableNetworks().includes(response) && isWanted(response)) setNetwork(response);
+    },
+    [props.storage]
+  );
+
   // initial load:
   useEffect(() => {
     (async () => {
       await props.backgroundCaller.log('loading selected network...');
-      const response = (await props.storage.getItem(STORAGE_SELECTED_NETWORK)) as Networks;
-
-      // checking types manually, in runtime:
-      if (getAvailableNetworks().includes(response)) {
-        await props.backgroundCaller.log('loaded ' + response);
-        setNetwork(response);
-      }
+      await reloadNetwork();
       setIsLoaded(true);
     })();
-  }, [props.storage, props.backgroundCaller]);
+  }, [reloadNetwork, props.backgroundCaller]);
 
   const setNetworkOverload = (value: ((prevState: Networks) => Networks) | Networks) => {
     if (value instanceof Function) {
@@ -68,5 +80,5 @@ export const NetworkContextProvider: React.FC<NetworkContextProviderProps> = (pr
     return null;
   }
 
-  return <NetworkContext.Provider value={{ network, setNetwork: setNetworkOverload }}>{props.children}</NetworkContext.Provider>;
+  return <NetworkContext.Provider value={{ network, setNetwork: setNetworkOverload, reloadNetwork }}>{props.children}</NetworkContext.Provider>;
 };

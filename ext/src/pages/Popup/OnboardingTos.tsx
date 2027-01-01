@@ -1,17 +1,35 @@
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
-import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
+import { InitializationContext, resolveInitialStep } from '@shared/hooks/InitializationContext';
+import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
 import { FileText } from 'lucide-react';
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { LayerzStorage } from '../../class/layerz-storage';
 import { OnboardingPrimaryButton, OnboardingSecondaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
+import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { BackgroundCaller } from '../../modules/background-caller';
+import { closeOtherWalletPages } from '../../modules/wallet-pages';
 
 const OnboardingIntro: React.FC = () => {
   const navigate = useNavigate();
   const { setStep } = useContext(InitializationContext);
   const { setAccountNumber } = useContext(AccountNumberContext);
+  const { askMnemonic } = useContext(AskMnemonicContext);
   const [showWarning, setShowWarning] = useState(false);
+
+  // A page opened anew in the middle of an import still goes through the check of the RGB backup. The check needs the seed,
+  // which the background script may have lost by now.
+  useEffect(() => {
+    (async () => {
+      if ((await LayerzStorage.getItem(STORAGE_KEY_RGB_JUST_IMPORTED)) !== '1') return;
+      const hasSeed = await BackgroundCaller.getMasterSeed().then(Boolean, () => false);
+      if (!hasSeed) await BackgroundCaller.setMasterSeed(await askMnemonic());
+      navigate('/onboarding-verifying-rgb-backup', { replace: true });
+    })().catch(console.error); // no password given: the terms stay
+    // once, when the screen opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <OnboardingShell
@@ -25,10 +43,12 @@ const OnboardingIntro: React.FC = () => {
           )}
           <OnboardingPrimaryButton
             onClick={async () => {
+              await closeOtherWalletPages();
               await BackgroundCaller.acceptTermsOfService();
               setAccountNumber(0);
 
-              setStep(EStep.READY);
+              // The seed may be gone since the password was set, with the background script: then the password comes first.
+              setStep(await resolveInitialStep(BackgroundCaller, LayerzStorage, 'EXT'));
               navigate('/');
             }}
           >

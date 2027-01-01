@@ -140,6 +140,21 @@ const SendBtc: React.FC = () => {
     })();
   }, []);
 
+  // The side panel can stay on this screen for hours: the fees and the coins are kept fresh until the transaction is made.
+  useEffect(() => {
+    if (sendState !== 'idle') return;
+    const refreshFees = async () => {
+      if (!BlueElectrum.mainConnected) await BlueElectrum.connectMain();
+      setEstimateFees(await BlueElectrum.estimateFees());
+    };
+    const refreshSendData = async () => setSendData(await BackgroundCaller.getBtcSendData(accountNumber));
+    const timer = setInterval(() => {
+      refreshFees().catch((e) => console.log('Failed to refresh fees', e));
+      refreshSendData().catch((e) => console.log('Failed to refresh UTXOs', e));
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [sendState, accountNumber]);
+
   useEffect(() => {
     (async () => {
       try {

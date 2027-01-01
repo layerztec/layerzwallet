@@ -1,4 +1,4 @@
-import { Dialog, Locator, Page } from '@playwright/test';
+import { BrowserContext, Dialog, Locator, Page } from '@playwright/test';
 
 import { expect } from './fixtures';
 
@@ -156,6 +156,15 @@ export const helperImportWallet = async (page: Page, extensionId: string, seed?:
 export const helperSelectNetwork = async (page: Page, network: string) => {
   await page.getByTestId('NetworkSwitcherTrigger').click();
   await page.getByTestId(`network-option-${network}`).click();
+};
+
+/** What Chrome does to a service worker that had nothing to do for half a minute. */
+export const stopServiceWorker = async (context: BrowserContext) => {
+  const browser = await context.browser()!.newBrowserCDPSession();
+  const { targetInfos } = await browser.send('Target.getTargets');
+  const worker = targetInfos.find((target) => target.type === 'service_worker');
+  await browser.send('Target.closeTarget', { targetId: worker!.targetId });
+  await expect.poll(async () => (await browser.send('Target.getTargets')).targetInfos.some((target) => target.targetId === worker!.targetId)).toBe(false);
 };
 
 export const sleep = async (ms: number) => {

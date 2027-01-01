@@ -2,10 +2,12 @@ import { CloudCheck, CloudOff, Loader2, AlertTriangle } from 'lucide-react';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { isRgbBackupServerUnreachable, rgbErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
+import { isRgbBackupServerUnreachable, rgbOpenErrorText, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
+import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
 import { NETWORK_RGB } from '@shared/types/networks';
 
+import { LayerzStorage } from '../../class/layerz-storage';
 import { OnboardingPrimaryButton, OnboardingSecondaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
 
@@ -27,10 +29,12 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
   const [isSlow, setIsSlow] = useState(false);
   const leftRef = useRef(false);
 
-  const proceed = useCallback(() => {
+  const proceed = useCallback(async () => {
     // Once, and never after this screen is gone: a check that ends after the user went on must not bring them back.
     if (leftRef.current) return;
     leftRef.current = true;
+    // One-shot: clear so a later re-onboarding doesn't inherit the flag.
+    await LayerzStorage.setItem(STORAGE_KEY_RGB_JUST_IMPORTED, '');
     // Navigate first, then bump the EStep, so the new Routes block is mounted with the URL already at /onboarding-tos.
     navigate('/onboarding-tos', { replace: true });
     setStep(EStep.TOS);
@@ -53,7 +57,7 @@ const OnboardingVerifyingRgbBackup: React.FC = () => {
         setErrorMessage('Backup server is unreachable. We can’t verify your RGB backup right now.');
       } else {
         setErrorKind('other');
-        setErrorMessage(rgbErrorText(e, 'Could not verify your RGB backup.'));
+        setErrorMessage(rgbOpenErrorText(e));
       }
       setStatus('failed');
     } finally {

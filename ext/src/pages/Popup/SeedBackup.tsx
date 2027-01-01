@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import writeQR from '@paulmillr/qr';
 
@@ -17,6 +17,16 @@ const SeedBackup: React.FC = () => {
   const [mnemonic, setMnemonic] = useState<string>('');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
 
+  // The side panel stays open when the user turns to another page or window, and the phrase must not stay in view.
+  useEffect(() => {
+    const hide = () => {
+      setMnemonic('');
+      setQrCodeDataUrl('');
+    };
+    window.addEventListener('blur', hide);
+    return () => window.removeEventListener('blur', hide);
+  }, []);
+
   const generateQRCode = (text: string) => {
     const gifBytes = writeQR(text, 'gif', {
       scale: text.length > 43 ? 4 : 7,
@@ -32,6 +42,7 @@ const SeedBackup: React.FC = () => {
     try {
       // Use the existing askMnemonic function to get the decrypted mnemonic
       const decryptedMnemonic = await askMnemonic();
+      if (!document.hasFocus()) return; // the user turned away while it was being decrypted
       setMnemonic(decryptedMnemonic);
 
       // Generate QR code for the mnemonic

@@ -82,6 +82,8 @@ const AppContent: React.FC = () => {
           <Routes>
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/unlock-password" element={<UnlockPassword />} />
+            {/* a request of a site: its parameters are in the address, so it stays there until the wallet is unlocked */}
+            <Route path="/action" element={<UnlockPassword />} />
             <Route path="*" element={<Navigate to="/unlock-password" replace />} />
           </Routes>
         );

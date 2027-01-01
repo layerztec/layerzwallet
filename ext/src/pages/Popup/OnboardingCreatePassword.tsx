@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
 import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
+import { closeOtherWalletPages } from '../../modules/wallet-pages';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
 
@@ -25,13 +26,18 @@ export default function OnboardingCreatePassword() {
     setIsLoading(true);
 
     try {
-      await BackgroundCaller.encryptMnemonic(pass1);
+      await closeOtherWalletPages();
+      const { success } = await BackgroundCaller.encryptMnemonic(pass1);
+      if (!success) {
+        // Most likely the wallet has a password already, set before a step back or on another page. That one stays.
+        setValidationError('This password was not set. Close the wallet and open it again to go on.');
+        setIsLoading(false);
+        return;
+      }
       // On the import path (flag set in OnboardingImportWallet) the user passes a one-time check of the RGB backup
       // before the wallet opens. Create-wallet skips it: a new phrase has no backup to check. The gate route is registered in BOTH EStep.PASSWORD and
       // EStep.TOS Routes blocks, so this navigate matches without first transitioning EStep.
       const justImported = (await LayerzStorage.getItem(STORAGE_KEY_RGB_JUST_IMPORTED)) === '1';
-      // One-shot: clear so a later re-onboarding doesn't inherit the flag.
-      if (justImported) await LayerzStorage.setItem(STORAGE_KEY_RGB_JUST_IMPORTED, '');
       if (justImported) {
         navigate('/onboarding-verifying-rgb-backup');
       } else {
