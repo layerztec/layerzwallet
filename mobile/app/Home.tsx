@@ -351,6 +351,7 @@ export default function Home() {
             network={network}
             scroll={true}
             scrollGesture={scrollGesture}
+            noBottomScrollEdgeEffect
             onScroll={handleScroll}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} {...refreshOptions} />}
           >
