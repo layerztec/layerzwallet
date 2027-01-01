@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RgbUsedElsewhereError, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 
-import { buildBackend } from '../../features/walletconnect/modules/wc-provider';
+import { BackgroundExecutor } from '@/src/modules/background-executor';
+import { buildBackend, resolveAccount } from '../../features/walletconnect/modules/wc-provider';
 
 // The provider under the wrapper: every method is a spy, so a call that got
 // through the wrapper is seen. Like the real one it asks the user before it
@@ -256,5 +257,38 @@ describe('WalletConnect on an RGB wallet that is used elsewhere', () => {
 
     rgb.shown = true;
     expect(await backend.getAddress()).toBe('tb1q');
+  });
+});
+
+describe('WalletConnect gives a website one address for a connection', () => {
+  it("asks the engine once, again after a failure, and never takes the address of the wallet's own Receive", async () => {
+    const { w, sdk } = makeWallet({ usedElsewhere: false });
+    const getAddress = vi.fn().mockRejectedValueOnce(new Error('engine busy')).mockResolvedValueOnce('first').mockResolvedValue('another');
+    Object.assign(sdk, { getAddress });
+    const kept = vi.spyOn(w, 'getOffchainReceiveAddress');
+    await open();
+
+    await expect(engine.current.getAddress()).rejects.toThrow('engine busy');
+    expect([await engine.current.getAddress(), await engine.current.getAddress()]).toEqual(['first', 'first']);
+    expect(getAddress).toHaveBeenCalledTimes(2);
+    expect(kept).not.toHaveBeenCalled();
+  });
+});
+
+describe('WalletConnect serves the wallet of the network a website asked for', () => {
+  it.each([
+    ['mainnet', 'rgb'],
+    ['signet', 'rgb_testnet'],
+  ] as const)('a session on %s: the wallet of the network "%s", as the account and as the backend', async (network, wallet) => {
+    Object.assign(makeWallet({ usedElsewhere: false }).sdk, { getAccountId: () => 'id' });
+    vi.mocked(BackgroundExecutor.lazyInitWallet).mockClear();
+
+    expect(await resolveAccount(network)).toBe(`rgb:${network}:id`);
+    await buildBackend({ ...(context as object), network } as never, host);
+
+    expect(vi.mocked(BackgroundExecutor.lazyInitWallet).mock.calls).toEqual([
+      [wallet, 0],
+      [wallet, 0],
+    ]);
   });
 });

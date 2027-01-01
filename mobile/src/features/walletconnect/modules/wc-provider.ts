@@ -11,10 +11,11 @@ import type { WalletConnectBackend, WalletConnectWalletContext } from '@utexo/we
 import { BackgroundExecutor } from '@/src/modules/background-executor';
 import { RgbUsedElsewhereError, RgbWallet } from '@shared/class/wallets/rgb-wallet';
 import { proxyRgbFacade, RGB_TESTNET_ENGINE_NETWORK } from '@shared/modules/rgb-engine';
-import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
+import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 
-/** The SDK chain name for our RGB testnet (public signet). */
-export const WC_NETWORK = RGB_TESTNET_ENGINE_NETWORK;
+/** The RGB wallets a website can ask for, by the engine's name of their network: a session's chain is `rgb:<name>`. */
+export const WC_NETWORKS = { mainnet: NETWORK_RGB, [RGB_TESTNET_ENGINE_NETWORK]: NETWORK_RGB_TESTNET } as const;
+export type WcNetwork = keyof typeof WC_NETWORKS;
 
 /**
  * Method surface (WebRGB names). `witnessReceive`: the Mint console creates the receiving invoice with it and offers only
@@ -46,19 +47,19 @@ const REFRESHING_METHODS: readonly string[] = ['getTransferStatus', 'getReceived
 /** Same set as wire RPC names, for session validation. */
 export const WC_RPC_METHODS = WC_METHODS.map((m) => `rgb_${m}`);
 
-async function getRgbWallet(): Promise<RgbWallet> {
-  const wallet = await BackgroundExecutor.lazyInitWallet(NETWORK_RGB_TESTNET, 0); // account 0, like the rest of RGB
+async function getRgbWallet(network: WcNetwork): Promise<RgbWallet> {
+  const wallet = await BackgroundExecutor.lazyInitWallet(WC_NETWORKS[network], 0); // account 0, like the rest of RGB
   if (!(wallet instanceof RgbWallet)) throw new Error('RGB wallet is unavailable');
   return wallet;
 }
 
 /** `rgb:<network>:<account id>`: the account identity the transport binds sessions to. */
-export async function resolveAccount(): Promise<string> {
-  const wallet = await getRgbWallet();
+export async function resolveAccount(network: WcNetwork): Promise<string> {
+  const wallet = await getRgbWallet(network);
   // Provided by the mobile adapter's proxy (hash of the RGB account xpub); the shared IRgbWallet type doesn't declare it.
   const sdk = wallet.sdk() as unknown as { getAccountId?: () => string };
   if (typeof sdk.getAccountId !== 'function') throw new Error('RGB wallet does not expose an account id');
-  return `rgb:${WC_NETWORK}:${sdk.getAccountId()}`;
+  return `rgb:${network}:${sdk.getAccountId()}`;
 }
 
 // The provider insists on a burn journal even though no burn method is served. Nothing is ever written to this store.
@@ -66,13 +67,13 @@ const NO_BURN_STORE = { readAll: async () => [], write: async () => {} };
 
 type Host = {
   enqueue<T>(action: () => Promise<T>): Promise<T>;
-  /** Whether the user can reach the RGB wallet this serves (test networks shown). */
+  /** Whether the user can reach the RGB wallet this serves (the test one: only with test networks shown). */
   rgbShown(): Promise<boolean>;
   confirm(title: string, origin: string, details: string, expiresAt: number, signal?: AbortSignal): Promise<boolean>;
 };
 
 export async function buildBackend(context: WalletConnectWalletContext, host: Host): Promise<WalletConnectBackend> {
-  const rgbWallet = await getRgbWallet();
+  const rgbWallet = await getRgbWallet(context.network as WcNetwork);
   // Looked up at each call: "Restore from cloud backup" closes the engine and opens another one in the same wallet.
   const rawSdk = new Proxy({} as ReturnType<RgbWallet['sdk']>, { get: (_, prop) => Reflect.get(rgbWallet.sdk(), prop) });
   // The provider turns any engine failure into a bare INTERNAL_ERROR for the dApp; report the real one here or it is lost.
@@ -91,7 +92,12 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
   // only when its upload went through: losing the blinding data of an invoice that is not backed up is permanent funds
   // loss, and the website pays it at once and shows no notice. The website gets the provider's bare internal error;
   // the wallet's own notice says that the backup is due.
+  // One address for a connection, for as long as the app runs. The engine's call gives a new one each time and scans
+  // every address it gave out for good: a website that asks in a loop, which needs no consent, would slow the wallet
+  // down. Not the address of the wallet's own Receive: payments to that one are not a website's to watch.
+  let address: Promise<string> | undefined;
   const sdk = proxyRgbFacade(rawSdk, {
+    getAddress: reported('getAddress', () => (address ??= Promise.resolve(rawSdk.getAddress()).catch((e) => ((address = undefined), Promise.reject(e))))),
     blindReceive: reported('blindReceive', (params: Parameters<typeof rawSdk.blindReceive>[0]) => rgbWallet.runChange(() => rawSdk.blindReceive(params), 'required')),
     witnessReceive: reported('witnessReceive', (params: Parameters<typeof rawSdk.witnessReceive>[0]) => rgbWallet.runChange(() => rawSdk.witnessReceive(params), 'required')),
   }) as unknown as WebRgbWallet;
@@ -108,7 +114,7 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
           `Invoice type: ${request.method === 'witnessReceive' ? 'witness (to a new address of this wallet)' : 'blinded (to a prepared UTXO)'}`,
           `Asset: ${request.params.assetId ?? 'Any asset (including a new one)'}`,
           `Amount: ${request.params.amount ?? 'Any amount'} base units`,
-          `Network: ${WC_NETWORK}`,
+          `Network: ${context.network}`,
           `Confirmations: ${request.params.minConfirmations}`,
           `Expires in: ${request.params.durationSeconds} seconds`,
         ].join('\n');
@@ -127,8 +133,7 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
     (...args: A): Promise<R> =>
       host.enqueue(async () => {
         context.assertAuthorized();
-        // The session was approved while RGB was shown. Hidden since, the wallet is not served: the list of connected
-        // websites is hidden with it, and the user could not even disconnect this one.
+        // The session was approved while the test wallet was shown. Hidden since, that wallet is not served.
         if (!(await host.rgbShown())) throw new Error('RGB is turned off in this wallet.');
         // These refresh inside the engine (not all through `refreshWallet`, so wrapping that is not enough), which
         // answers senders and can broadcast a transfer: the whole call on its own turn in the queue, after any transfer
