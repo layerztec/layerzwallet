@@ -1,13 +1,13 @@
 import { RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-engine';
 
 import { expect, test } from './fixtures';
-import { helperImportWallet, helperSelectRgbTestnet } from './helpers';
+import { helperImportWallet, helperOpenRgbTestnet, helperSelectRgbTestnet } from './helpers';
 import { RGB_E2E_TWO_INSTALLS_SEED } from './rgb-e2e-seeds';
 
 // One seed in two installs. The seed gives both the same keys, but the RGB
 // state lives in each install and cannot be merged, so the one that fell
 // behind must stop and take the cloud copy. Runs against the real web engine
-// and UTEXO's VSS server; the seed is used for nothing else.
+// and UTEXO's VSS server.
 //
 // The second install is this same browser with the engine's IndexedDB records
 // set aside: it restores from the cloud, uploads, and the first install's
@@ -15,7 +15,10 @@ import { RGB_E2E_TWO_INSTALLS_SEED } from './rgb-e2e-seeds';
 test('an rgb wallet changed by another install stops here and restores from the cloud', async ({ page, extensionId, context }) => {
   test.setTimeout(300_000);
   await helperImportWallet(page, extensionId, RGB_E2E_TWO_INSTALLS_SEED);
-  // A new document: the mainnet wallet the import opened is closed with the old one.
+  // The seed is new: the test wallet gets its cloud copy here.
+  await helperOpenRgbTestnet(page, extensionId);
+  // A new document on another network: the wallets opened so far are closed with the old one.
+  await page.evaluate(() => chrome.storage.local.set({ STORAGE_SELECTED_NETWORK: 'bitcoin' }));
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
 
   const moved = await page.evaluate(async (mnemonic) => {

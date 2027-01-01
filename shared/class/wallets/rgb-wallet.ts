@@ -9,7 +9,7 @@ import { CommonTokenTransfer, CommonTransaction } from '../../types/common-trans
 import { Networks, NETWORK_RGB, NETWORK_RGB_TESTNET } from '../../types/networks';
 import { CachedTokenInfo } from '../../types/token-info';
 import { IRgbAdapter, IRgbWallet, RgbNetwork } from '../../types/rgb-adapter';
-import { getRgbBackupStateStorageKey, getRgbInitializedStorageKey, getRgbOwnRequestStorageKey, IStorage } from '../../types/IStorage';
+import { getRgbBackupStateStorageKey, getRgbInitializedStorageKey, getRgbOwnRequestStorageKey, getRgbReceiveAddressStorageKey, IStorage } from '../../types/IStorage';
 import { AbstractWallet } from './abstract-wallet';
 import { InterfaceAccountBasedWallet } from './interface-account-based-wallet';
 import { InterfaceCanHaveTokens } from './interface-can-have-tokens';
@@ -198,7 +198,8 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
   private _accountNumber: number = 0;
   private _sdkWallet: IRgbWallet | undefined;
   private _tokens: CachedTokenInfo[] = [];
-  private _receiveAddress: string | undefined;
+  /** One lookup of the receive address for callers that ask at the same time. */
+  private _receiveAddressLookup: Promise<string> | undefined;
   public _lastTokensFetch: number = 0;
   /** Dedupes concurrent `fetchTokenBalances` calls from different hooks. */
   private _tokensFetchInFlight: Promise<void> | undefined;
@@ -303,6 +304,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     }
     if (this._disposed) await disposeQuiet(this._sdkWallet);
     this.assertNotClosed();
+    if (this._sdkWallet.restoredFromCloud) await this.forgetReceiveAddress();
 
     // A wallet created just now has no backup yet, and an empty one looks to the engine like a new install: with the
     // flag set, the next open would report its backup as lost. So upload first; every successful backup sets the flag.
@@ -467,16 +469,17 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
       } catch (e) {
         // Open again on whatever state is there, so the wallet stays readable.
         this._sdkWallet = await this.adapter.restoreFromVss(params).catch(() => undefined);
+        await this.forgetReceiveAddress();
         throw e;
       }
       this._tokens = [];
       this._lastTokensFetch = 0;
       this._tokensFetchInFlight = undefined;
       this._usdtContractKnown = false;
-      this._receiveAddress = undefined;
       this._lastSync = 0;
       this._syncInFlight = undefined;
       this._lastSyncPromise = Promise.resolve();
+      await this.forgetReceiveAddress();
       await this.adoptCloudCopy({ announce: true });
       await this.markRgbInitialized();
       this.schedulePrepareWallet();
@@ -610,9 +613,43 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
     return true;
   }
 
-  async getOffchainReceiveAddress(): Promise<string> {
-    if (!this._receiveAddress) this._receiveAddress = await this.sdk().getAddress();
-    return this._receiveAddress;
+  /**
+   * The wallet's bitcoin address: the same one, also in the next session, until bitcoin comes in. The engine scans every
+   * address it has given out on each sync, so a new one for every session that shows Receive slows the wallet for good.
+   */
+  getOffchainReceiveAddress(): Promise<string> {
+    this._receiveAddressLookup ??= this.keptOrNewReceiveAddress().finally(() => (this._receiveAddressLookup = undefined));
+    return this._receiveAddressLookup;
+  }
+
+  private async keptOrNewReceiveAddress(): Promise<string> {
+    const sdk = this.sdk();
+    const key = getRgbReceiveAddressStorageKey(this._network, this._accountNumber);
+    let now: { wallet: string; incoming: number };
+    try {
+      // As the last sync left it: a payment the wallet has not seen yet keeps its address until it is seen.
+      const txs: BtcTransaction[] = await sdk.listTransactions({ skipSync: true });
+      const { id } = await sdk.getWalletIdentity();
+      assert(id, 'The engine did not say which wallet this is.');
+      now = { wallet: id, incoming: txs.filter((tx) => tx.received > tx.sent).length };
+      // An address another wallet kept (a storage not cleared between two seeds) is not this wallet's.
+      const kept = JSON.parse((await this._storage!.getItem(key)) || 'null');
+      if (kept?.wallet === now.wallet && kept.incoming === now.incoming && typeof kept.address === 'string') return kept.address;
+    } catch (e) {
+      // Nothing to compare with: a new address that is not kept.
+      globalThis.handleError?.(e, 'rgb-wallet.ts:keptOrNewReceiveAddress');
+      return sdk.getAddress();
+    }
+    const address = await sdk.getAddress();
+    // A closed wallet writes nothing: the storage may already be the next wallet's.
+    if (!this._disposed) await this._storage!.setItem(key, JSON.stringify({ ...now, address })).catch((e) => globalThis.handleError?.(e, 'rgb-wallet.ts:keptOrNewReceiveAddress'));
+    return address;
+  }
+
+  /** The engine's state is another one now (the cloud copy, a backup file): it gives the next address itself. */
+  private async forgetReceiveAddress(): Promise<void> {
+    if (this._disposed || !this._storage || typeof this._storage.setItem !== 'function') return;
+    await this._storage.setItem(getRgbReceiveAddressStorageKey(this._network, this._accountNumber), '').catch((e) => globalThis.handleError?.(e, 'rgb-wallet.ts:forgetReceiveAddress'));
   }
 
   /**
@@ -1457,6 +1494,7 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
         try {
           return await action();
         } finally {
+          await this.forgetReceiveAddress();
           this.dispose();
         }
       },
