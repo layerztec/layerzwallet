@@ -1,5 +1,5 @@
 import React, { createContext, ReactNode, useState } from 'react';
-import { Button, Input, Modal } from '../pages/Popup/DesignSystem';
+import { Input, Modal, WideButton } from '../pages/Popup/DesignSystem';
 
 interface IAskPasswordContext {
   askPassword: () => Promise<string>;
@@ -53,21 +53,22 @@ export const AskPasswordContextProvider: React.FC<{ children: ReactNode }> = (pr
       {props.children}
       {isAskingPassword && (
         <Modal closable={false}>
-          <h2>Unlock your wallet:</h2>
-          <div style={{ width: '90%' }}>
-            <Input
-              id="password-provider-input"
-              data-testid="password-provider-input"
-              type="password"
-              name="password"
-              placeholder="Type password"
-              onChange={handlePasswordChange}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onOkClick();
-              }}
-            />
-          </div>
-          <Button onClick={onOkClick}>OK</Button>
+          <h2 className="lz-sheet-title" id="overlay-password-title">
+            Unlock your wallet:
+          </h2>
+          <Input
+            id="password-provider-input"
+            data-testid="password-provider-input"
+            aria-labelledby="overlay-password-title"
+            type="password"
+            name="password"
+            placeholder="Type password"
+            onChange={handlePasswordChange}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') onOkClick();
+            }}
+          />
+          <WideButton onClick={onOkClick}>OK</WideButton>
         </Modal>
       )}
     </AskPasswordContext.Provider>

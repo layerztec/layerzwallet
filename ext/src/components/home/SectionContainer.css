@@ -1,0 +1,49 @@
+.home-section {
+  margin-bottom: 32px;
+}
+
+.home-scroll > .home-section:last-child {
+  margin-bottom: 0;
+}
+
+.home-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.home-section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.home-section-card {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  padding: 8px 0;
+}
+
+.home-section-hidden {
+  position: absolute;
+  opacity: 0;
+  height: 0;
+  width: 0;
+  margin-bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.home-section-error {
+  margin: 8px 0 0;
+  padding: 0 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #f87171;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

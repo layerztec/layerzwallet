@@ -1,0 +1,124 @@
+.dropdown-select {
+  position: relative;
+  display: inline-block;
+}
+
+.dropdown-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+.dropdown-select-trigger:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.dropdown-select-menu {
+  position: fixed;
+  z-index: 10000;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0a0a0a;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.dropdown-select-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.dropdown-select-option:has(.dropdown-account-option) {
+  padding: 8px 10px;
+}
+
+.dropdown-select-option:hover,
+.dropdown-select-option:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dropdown-select-option:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: -2px;
+}
+
+.dropdown-select-option--selected {
+  background: rgba(255, 255, 255, 0.14);
+  font-weight: 600;
+}
+
+.dropdown-select-menu--accent {
+  border-color: color-mix(in srgb, var(--dropdown-accent) 45%, transparent);
+  background: linear-gradient(180deg in srgb, color-mix(in srgb, var(--dropdown-accent) 32%, #000000) 0%, #050505 88%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.55),
+    0 0 0 1px color-mix(in srgb, var(--dropdown-accent) 12%, transparent);
+}
+
+.dropdown-select-menu--accent .dropdown-select-option--selected {
+  background: color-mix(in srgb, var(--dropdown-accent) 42%, rgba(0, 0, 0, 0.55));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dropdown-accent) 55%, transparent);
+}
+
+.dropdown-select-menu--accent .dropdown-select-option:hover,
+.dropdown-select-menu--accent .dropdown-select-option:focus-visible {
+  background: color-mix(in srgb, var(--dropdown-accent) 28%, rgba(255, 255, 255, 0.06));
+}
+
+.dropdown-network-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dropdown-network-option-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dropdown-network-option-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.dropdown-network-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

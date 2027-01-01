@@ -1,17 +1,20 @@
 import writeQR from '@paulmillr/qr';
+import { Check } from 'lucide-react';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { ThemedText } from '../../components/ThemedText';
 
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
 import { capitalizeFirstLetter, formatBalance } from '@shared/modules/string-utils';
 import { NETWORK_ARK, NETWORK_SPARK } from '@shared/types/networks';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { AddressBubble, Input, WideButton } from './DesignSystem';
+import { Screen } from '../../components/Screen';
+import { AddressBubble, Button, Input, WideButton } from './DesignSystem';
 import { TLightningWallet } from '@shared/types/TWallet';
 import assert from 'assert';
 import { walletSupportsLightning } from '@shared/class/wallets/interface-lightning-wallet';
+
+import './Receive.css';
 
 export interface ReceiveLightningProps {
   network: typeof NETWORK_SPARK | typeof NETWORK_ARK;
@@ -192,128 +195,95 @@ const ReceiveLightning: React.FC = () => {
     }
   };
 
+  const title = `Receive Lightning on ${capitalizeFirstLetter(network)}`;
+  const backToWallet = <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>;
+
   if (isInvoicePaid) {
     return (
-      <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">Receive Lightning on {network.charAt(0).toUpperCase() + network.slice(1)}</ThemedText>
-
-        <div style={{ textAlign: 'center', padding: '20px' }}>
-          <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-          <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
-            <ThemedText type="headline">
-              Received: +{formatBalance(String(+amount - (feesSat || 0)), getDecimalsByNetwork(network), 8)} {getTickerByNetwork(network)}
-            </ThemedText>
+      <Screen title={title} network={network} bodyClassName="receive-body receive-body--done" footer={backToWallet}>
+        <div className="lz-result">
+          <div className="lz-result-icon" aria-hidden="true">
+            <Check size={28} />
+          </div>
+          <h2 className="lz-result-title">
+            Received:{' '}
+            <span className="receive-amount">
+              +{formatBalance(String(+amount - (feesSat || 0)), getDecimalsByNetwork(network), 8)} {getTickerByNetwork(network)}
+            </span>
           </h2>
-          <WideButton onClick={() => navigate('/')}>
-            <ThemedText>Back to Wallet</ThemedText>
-          </WideButton>
         </div>
-      </div>
+      </Screen>
+    );
+  }
+
+  if (!invoice) {
+    return (
+      <Screen
+        title={title}
+        network={network}
+        bodyClassName="receive-body"
+        footer={
+          <WideButton onClick={generateInvoice} disabled={isGenerating || !isWalletInitialized}>
+            {isGenerating ? 'Generating...' : !isWalletInitialized ? 'Initializing...' : 'Generate Invoice'}
+          </WideButton>
+        }
+      >
+        <label className="lz-text receive-prompt" htmlFor="receive-lightning-amount">
+          Enter amount to receive in sats
+        </label>
+        {limits && (
+          <div className="lz-muted">
+            Min: {limits.min} sats | Max: {limits.max} sats
+          </div>
+        )}
+
+        <Input
+          id="receive-lightning-amount"
+          className="receive-amount-input"
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          placeholder="Amount (sats)"
+          value={amount}
+          onChange={handleAmountChange}
+        />
+
+        {error && <div className="lz-error receive-error">{error}</div>}
+      </Screen>
     );
   }
 
   return (
-    <div style={{ position: 'relative' }}>
-      <ThemedText type="headline">Receive Lightning on {capitalizeFirstLetter(network)}</ThemedText>
+    <Screen title={title} network={network} bodyClassName="receive-body" footer={backToWallet}>
+      <p className="lz-text receive-hint">Scan the QR code or copy the invoice below</p>
 
-      {!invoice ? (
-        <>
-          <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-            <ThemedText style={{ color: 'gray', fontSize: '18px' }}>Enter amount to receive in sats</ThemedText>
-            {limits && (
-              <ThemedText style={{ color: 'gray', fontSize: '14px' }}>
-                Min: {limits.min} sats | Max: {limits.max} sats
-              </ThemedText>
-            )}
+      <div className="lz-qr receive-qr receive-qr--large">{imgSrc && <img id="lnInvoiceQr" src={imgSrc} alt="lightning invoice qr" />}</div>
+
+      <AddressBubble address={invoice} showCopyButton={true} />
+
+      <div className="lz-card">
+        <div className="lz-row">
+          <span className="lz-row-label">Amount:</span>
+          <span className="lz-row-value">{amount} sats</span>
+        </div>
+        {feesSat !== null && (
+          <div className="lz-row">
+            <span className="lz-row-label">Network Fee:</span>
+            <span className="lz-row-value">{feesSat} sats</span>
           </div>
+        )}
+      </div>
 
-          <div style={{ margin: '20px 0' }}>
-            <Input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Amount (sats)" value={amount} onChange={handleAmountChange} style={{ fontSize: '18px', textAlign: 'center' }} />
-          </div>
-
-          {error && <ThemedText style={{ color: 'red', textAlign: 'center', margin: '10px 0' }}>{error}</ThemedText>}
-
-          <WideButton onClick={generateInvoice} disabled={isGenerating || !isWalletInitialized}>
-            <ThemedText>{isGenerating ? 'Generating...' : !isWalletInitialized ? 'Initializing...' : 'Generate Invoice'}</ThemedText>
-          </WideButton>
-        </>
-      ) : (
-        <>
-          <div
-            style={{
-              color: 'gray',
-              textAlign: 'center',
-              width: '100%',
-              marginBottom: '15px',
-            }}
-          >
-            <ThemedText style={{ fontSize: 18 }}>Scan the QR code or copy the invoice below</ThemedText>
-          </div>
-
-          <div
-            style={{
-              width: '300px',
-              height: '300px',
-              backgroundColor: '#e0e0e0',
-              margin: '0 auto',
-              borderRadius: '10px',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            {imgSrc && <img id="lnInvoiceQr" src={imgSrc} alt="lightning invoice qr" />}
-          </div>
-
-          <div style={{ margin: '20px 0' }}>
-            <AddressBubble address={invoice} showCopyButton={true} />
-          </div>
-
-          <div style={{ margin: '20px 0', textAlign: 'center' }}>
-            <ThemedText style={{ color: 'gray', fontSize: '16px' }}>Amount: {amount} sats</ThemedText>
-            {feesSat !== null && <ThemedText style={{ color: 'gray', fontSize: '14px' }}>Network Fee: {feesSat} sats</ThemedText>}
-          </div>
-
-          <WideButton
-            onClick={() => {
-              setInvoice('');
-              setImgSrc('');
-              setFeesSat(null);
-            }}
-            style={{ marginBottom: '10px' }}
-          >
-            <ThemedText>Generate New Invoice</ThemedText>
-          </WideButton>
-
-          <WideButton onClick={() => navigate('/')}>
-            <ThemedText>Back to Wallet</ThemedText>
-          </WideButton>
-        </>
-      )}
-
-      <style>
-        {`
-          @keyframes fadeInOut {
-            0% {
-              opacity: 0;
-              transform: scale(0.8);
-            }
-            20% {
-              opacity: 1;
-              transform: scale(1);
-            }
-            80% {
-              opacity: 1;
-              transform: scale(1);
-            }
-            100% {
-              opacity: 0;
-              transform: scale(0.8);
-            }
-          }
-        `}
-      </style>
-    </div>
+      <Button
+        onClick={() => {
+          setInvoice('');
+          setImgSrc('');
+          setFeesSat(null);
+        }}
+      >
+        Generate New Invoice
+      </Button>
+    </Screen>
   );
 };
 

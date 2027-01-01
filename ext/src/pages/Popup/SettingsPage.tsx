@@ -14,11 +14,13 @@ import { clearWalletCache } from '@shared/modules/wallet-utils';
 import { networkAfterSetting } from '@shared/models/network-getters';
 import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { Csprng } from '../../class/rng';
-import { ThemedText } from '../../components/ThemedText';
+import { Screen } from '../../components/Screen';
 import { decrypt, encrypt } from '../../modules/encryption';
 import { exportRgbBackup, importRgbBackup, wipeAllRgbData } from '../../modules/rgb-adapter';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { Button, Select } from './DesignSystem';
+
+import './SettingsPage.css';
 
 const pck = require('../../../package.json');
 // showRgbTools is for mobile: there are no such screens here.
@@ -36,8 +38,9 @@ const SettingsPage: React.FC = () => {
     if (!condition) throw new Error('Assertion failed: ' + message);
   };
 
-  const log = async (text: string) => {
+  const log = async (text: string, tone?: 'ok' | 'fail') => {
     const messageDiv = document.createElement('div');
+    messageDiv.className = tone ? `diagnostics-row diagnostics-row--${tone}` : 'diagnostics-row';
     messageDiv.textContent = text;
     document.getElementById('messages')?.appendChild(messageDiv);
     await new Promise((resolve) => setTimeout(resolve, 100)); // sleep to propagate
@@ -77,9 +80,9 @@ const SettingsPage: React.FC = () => {
       a.download = `layerz-rgb-${sdkNetwork}.rgbbackup`;
       a.click();
       URL.revokeObjectURL(url);
-      await log('RGB backup file saved. Export again after every receive or send.');
+      await log('RGB backup file saved. Export again after every receive or send.', 'ok');
     } catch (err: any) {
-      await log('RGB backup export failed: ' + err.message);
+      await log('RGB backup export failed: ' + err.message, 'fail');
     } finally {
       setRgbBusy(false);
     }
@@ -105,33 +108,104 @@ const SettingsPage: React.FC = () => {
     window.location.reload();
   };
 
+  const runSelfTest = async () => {
+    await log('starting...');
+    try {
+      const w = new SparkWallet();
+      w.setSecret('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+      await w.init(LayerzStorage);
+      assert(
+        (await w.getOffchainReceiveAddress()) === 'spark1pgss9qfk8ygtphqqzkj2yhn43k3s7r3g8z822ffvpcm38ym094800574x5numh',
+        'unexpected spark wallet getOffchainReceiveAddress(): ' + (await w.getOffchainReceiveAddress())
+      );
+
+      const data2encrypt = 'really long data string bla bla really long data string bla bla really long data string bla bla';
+      const start = +new Date();
+      const crypted = await encrypt(Csprng, data2encrypt, 'password', '53B63311-D2D5-4C62-9F7F-28F25447B825');
+      const end = +new Date();
+      console.log('encryption took', (end - start) / 1000, 'sec');
+      const decrypted = await decrypt(crypted, 'password', '53B63311-D2D5-4C62-9F7F-28F25447B825');
+      assert(decrypted === data2encrypt, 'decryption failed');
+
+      if (!BlueElectrum.mainConnected) {
+        await BlueElectrum.connectMain();
+      }
+      const balance = await BlueElectrum.getBalanceByAddress('3GCvDBAktgQQtsbN6x5DYiQCMmgZ9Yk8BK');
+      assert(balance.confirmed === 51432, 'Incorrect balance from electrum');
+      console.log('electrum response:', balance);
+
+      await log('OK', 'ok');
+    } catch (err: any) {
+      await log(err.message, 'fail');
+    }
+  };
+
+  const checkHdWallet = async () => {
+    await log('starting...');
+    try {
+      if (!BlueElectrum.mainConnected) {
+        await BlueElectrum.connectMain();
+      }
+
+      const w = new HDSegwitBech32Wallet();
+      w.setSecret('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+      await w.fetchBalance();
+      await w.fetchTransactions();
+      assert(w.getTransactions().length > 0, 'could not fetch transactions');
+
+      await log('OK', 'ok');
+    } catch (err: any) {
+      await log(err.message, 'fail');
+    } finally {
+      BlueElectrum.forceDisconnect();
+    }
+  };
+
+  const handleClearStorage = async () => {
+    if (!window.confirm('Remove this wallet and all of its data from this browser? Without the recovery phrase the funds are lost. RGB assets also need their cloud backup or a backup file.')) return;
+    await BackgroundCaller.clear();
+    // This page keeps wallets of its own (RGB runs here, not in the background): stop them before the storage they write to goes.
+    await clearWalletCache();
+    await chrome.storage.local.clear();
+    localStorage.clear();
+    await wipeAllRgbData().catch(() => window.alert('The RGB data of this wallet could not be removed. Uninstall the extension to remove it.'));
+    // A new document: nothing of the old wallet is left in memory, and a seed imported next cannot be handed the previous one's wallets.
+    navigate('/');
+    window.location.reload();
+  };
+
   return (
-    <div>
-      <ThemedText type="headline">Settings</ThemedText>
-
-      <div style={{ textAlign: 'left', fontSize: '16px' }}>
-        <ThemedText>Switch pocket:</ThemedText>
-        <div style={{ marginBottom: '20px', marginTop: '5px' }}>
-          <Select value={accountNumber} id="account-select" onChange={(e) => setSelectedAccount(e.target.value)}>
-            <option value={0}>Pocket 0</option>
-            <option value={1}>Pocket 1</option>
-            <option value={2}>Pocket 2</option>
-            <option value={3}>Pocket 3</option>
-            <option value={4}>Pocket 4</option>
-          </Select>
+    <Screen title="Settings">
+      <section className="settings-group">
+        <h2 className="settings-group-title">Pocket</h2>
+        <div className="lz-card settings-card">
+          <div className="settings-field">
+            <label className="lz-label" htmlFor="account-select">
+              Switch pocket:
+            </label>
+            <Select value={accountNumber} id="account-select" onChange={(e) => setSelectedAccount(e.target.value)}>
+              <option value={0}>Pocket 0</option>
+              <option value={1}>Pocket 1</option>
+              <option value={2}>Pocket 2</option>
+              <option value={3}>Pocket 3</option>
+              <option value={4}>Pocket 4</option>
+            </Select>
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* App Settings Section */}
-      <div style={{ textAlign: 'left', fontSize: '16px', marginBottom: '20px' }}>
-        {SETTING_KEYS.map((key) => {
-          const config = SETTINGS_CONFIG[key as keyof typeof SETTINGS_CONFIG];
-          const currentValue = settings[key as keyof typeof SETTINGS_CONFIG];
+      <section className="settings-group">
+        <h2 className="settings-group-title">App settings</h2>
+        <div className="lz-card settings-card">
+          {SETTING_KEYS.map((key) => {
+            const config = SETTINGS_CONFIG[key as keyof typeof SETTINGS_CONFIG];
+            const currentValue = settings[key as keyof typeof SETTINGS_CONFIG];
 
-          return (
-            <div key={key} style={{ marginBottom: '15px' }}>
-              <ThemedText>{key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')}:</ThemedText>
-              <div style={{ marginTop: '5px' }}>
+            return (
+              <div key={key} className="settings-field">
+                <label className="lz-label" htmlFor={`setting-${key}`}>
+                  {key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')}:
+                </label>
                 <Select id={`setting-${key}`} value={currentValue} onChange={(e) => handleSettingChange(key, e.target.value)}>
                   {config.options.map((option: string) => (
                     <option key={option} value={option}>
@@ -140,127 +214,63 @@ const SettingsPage: React.FC = () => {
                   ))}
                 </Select>
               </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={{ fontSize: '12px' }}>
-        <ThemedText>{pck.name + ' v' + pck.version}</ThemedText>
-      </div>
-
-      <br />
-      <hr />
-      <br />
-
-      <Button
-        onClick={async () => {
-          await log('starting...');
-          try {
-            const w = new SparkWallet();
-            w.setSecret('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
-            await w.init(LayerzStorage);
-            assert(
-              (await w.getOffchainReceiveAddress()) === 'spark1pgss9qfk8ygtphqqzkj2yhn43k3s7r3g8z822ffvpcm38ym094800574x5numh',
-              'unexpected spark wallet getOffchainReceiveAddress(): ' + (await w.getOffchainReceiveAddress())
             );
+          })}
+        </div>
+      </section>
 
-            const data2encrypt = 'really long data string bla bla really long data string bla bla really long data string bla bla';
-            const start = +new Date();
-            const crypted = await encrypt(Csprng, data2encrypt, 'password', '53B63311-D2D5-4C62-9F7F-28F25447B825');
-            const end = +new Date();
-            console.log('encryption took', (end - start) / 1000, 'sec');
-            const decrypted = await decrypt(crypted, 'password', '53B63311-D2D5-4C62-9F7F-28F25447B825');
-            assert(decrypted === data2encrypt, 'decryption failed');
+      <section className="settings-group">
+        <h2 className="settings-group-title">Backup</h2>
+        <div className="lz-card settings-card">
+          <Button className="lz-btn--block" onClick={() => navigate('/seed-backup')}>
+            Seed Backup
+          </Button>
 
-            if (!BlueElectrum.mainConnected) {
-              await BlueElectrum.connectMain();
-            }
-            const balance = await BlueElectrum.getBalanceByAddress('3GCvDBAktgQQtsbN6x5DYiQCMmgZ9Yk8BK');
-            assert(balance.confirmed === 51432, 'Incorrect balance from electrum');
-            console.log('electrum response:', balance);
+          <Button className="lz-btn--block" onClick={handleExportRgbBackup} disabled={rgbBusy} data-testid="export-rgb-backup">
+            Export RGB backup file
+          </Button>
+          <Button className="lz-btn--block" onClick={() => rgbFileInput.current?.click()} disabled={rgbBusy} data-testid="import-rgb-backup">
+            Import RGB backup file
+          </Button>
+          <input
+            ref={rgbFileInput}
+            type="file"
+            data-testid="import-rgb-backup-input"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Emptied at once: the same file picked again, after a "no" to the question, must count as a new pick.
+              e.target.value = '';
+              void handleImportRgbBackup(file);
+            }}
+          />
+        </div>
+      </section>
 
-            await log('OK');
-          } catch (err: any) {
-            await log(err.message);
-          }
-        }}
-      >
-        test
-      </Button>
-      <span> </span>
-      <Button
-        onClick={async () => {
-          await log('starting...');
-          try {
-            if (!BlueElectrum.mainConnected) {
-              await BlueElectrum.connectMain();
-            }
+      <section className="settings-group">
+        <h2 className="settings-group-title">Self-diagnostics</h2>
+        <div className="lz-card settings-card">
+          <Button className="lz-btn--block" onClick={runSelfTest}>
+            test
+          </Button>
+          <Button className="lz-btn--block" onClick={checkHdWallet}>
+            check HD wallet
+          </Button>
+          <div id="messages" data-testid="messages" className="diagnostics"></div>
+        </div>
+      </section>
 
-            const w = new HDSegwitBech32Wallet();
-            w.setSecret('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
-            await w.fetchBalance();
-            await w.fetchTransactions();
-            assert(w.getTransactions().length > 0, 'could not fetch transactions');
+      <section className="settings-group">
+        <h2 className="settings-group-title">Danger zone</h2>
+        <div className="lz-card settings-card">
+          <Button className="lz-btn--block lz-btn--danger" data-testid="clear-storage" onClick={handleClearStorage}>
+            Clear storage
+          </Button>
+        </div>
+      </section>
 
-            await log('OK');
-          } catch (err: any) {
-            await log(err.message);
-          } finally {
-            BlueElectrum.forceDisconnect();
-          }
-        }}
-      >
-        check HD wallet
-      </Button>
-      <span> </span>
-
-      <Button
-        data-testid="clear-storage"
-        onClick={async () => {
-          if (!window.confirm('Remove this wallet and all of its data from this browser? Without the recovery phrase the funds are lost. RGB assets also need their cloud backup or a backup file.'))
-            return;
-          await BackgroundCaller.clear();
-          // This page keeps wallets of its own (RGB runs here, not in the background): stop them before the storage they write to goes.
-          await clearWalletCache();
-          await chrome.storage.local.clear();
-          localStorage.clear();
-          await wipeAllRgbData().catch(() => window.alert('The RGB data of this wallet could not be removed. Uninstall the extension to remove it.'));
-          // A new document: nothing of the old wallet is left in memory, and a seed imported next cannot be handed the previous one's wallets.
-          navigate('/');
-          window.location.reload();
-        }}
-      >
-        Clear storage
-      </Button>
-
-      <Button onClick={() => navigate('/seed-backup')} style={{ marginBottom: '10px' }}>
-        Seed Backup
-      </Button>
-      <span> </span>
-
-      <Button onClick={handleExportRgbBackup} disabled={rgbBusy} data-testid="export-rgb-backup" style={{ marginBottom: '10px' }}>
-        Export RGB backup file
-      </Button>
-      <span> </span>
-      <Button onClick={() => rgbFileInput.current?.click()} disabled={rgbBusy} data-testid="import-rgb-backup" style={{ marginBottom: '10px' }}>
-        Import RGB backup file
-      </Button>
-      <input
-        ref={rgbFileInput}
-        type="file"
-        data-testid="import-rgb-backup-input"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          // Emptied at once: the same file picked again, after a "no" to the question, must count as a new pick.
-          e.target.value = '';
-          void handleImportRgbBackup(file);
-        }}
-      />
-
-      <div id="messages" data-testid="messages"></div>
-    </div>
+      <p className="settings-version">{pck.name + ' v' + pck.version}</p>
+    </Screen>
   );
 };
 

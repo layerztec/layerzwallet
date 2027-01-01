@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
+import './NftImage.css';
+
 const DEFAULT_IPFS_PROXY_BASE_URL = 'https://gamma.mypinata.cloud/ipfs/';
 
 function joinUrl(base: string, path: string) {
@@ -44,7 +46,7 @@ export type NftImageProps = Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src
  * - Renders an <img> with object-fit cover when src is valid
  * - Falls back to a colored block with text on error / missing src
  */
-const NftImage: React.FC<NftImageProps> = ({ src, fallbackText = '?', backgroundColor = 'rgba(0,0,0,0.12)', style, ...rest }) => {
+const NftImage: React.FC<NftImageProps> = ({ src, fallbackText = '?', backgroundColor = 'rgba(0,0,0,0.12)', style, className, ...rest }) => {
   const [failed, setFailed] = useState(false);
 
   const resolvedSrc = useMemo(() => {
@@ -58,21 +60,7 @@ const NftImage: React.FC<NftImageProps> = ({ src, fallbackText = '?', background
 
   if (!resolvedSrc || failed) {
     return (
-      <div
-        style={{
-          width: '100%',
-          height: '100%',
-          backgroundColor,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: 'rgba(255,255,255,0.9)',
-          fontWeight: 700,
-          userSelect: 'none',
-          ...((style as React.CSSProperties) ?? {}),
-        }}
-        aria-label="NFT image fallback"
-      >
+      <div className="nft-image-fallback" style={{ backgroundColor, ...style }} aria-label="NFT image fallback">
         {fallbackText}
       </div>
     );
@@ -86,13 +74,8 @@ const NftImage: React.FC<NftImageProps> = ({ src, fallbackText = '?', background
         setFailed(true);
         rest.onError?.(e);
       }}
-      style={{
-        width: '100%',
-        height: '100%',
-        objectFit: 'cover',
-        display: 'block',
-        ...((style as React.CSSProperties) ?? {}),
-      }}
+      className={['nft-image', className].filter(Boolean).join(' ')}
+      style={style}
       alt={rest.alt ?? 'NFT image'}
       loading={rest.loading ?? 'lazy'}
       referrerPolicy={rest.referrerPolicy ?? 'no-referrer'}

@@ -11,7 +11,8 @@ import { getSwapPairs, getSwapProvidersList, getSwapTargetName } from '@shared/m
 import { NETWORK_LIQUID, NETWORK_STACKS, Networks } from '@shared/types/networks';
 import { SwapPair, SwapPlatform, SwapOptions, SO_LIQUID_USDT, SO_ROOTSTOCK_USDT, SO_STACKS_STX } from '@shared/types/swap';
 import { BackgroundCaller } from '../../../modules/background-caller';
-import { Button, Input } from '../DesignSystem';
+import { Input, Select, WideButton } from '../DesignSystem';
+import '../../../components/home/HomeSections.css';
 
 interface SwapInterfaceViewProps {
   fromNetwork: SwapOptions;
@@ -85,57 +86,41 @@ const SwapInterfaceView: React.FC<SwapInterfaceViewProps> = ({ fromNetwork }) =>
   };
 
   return (
-    <div>
-      <div style={{ marginBottom: '20px', display: 'flex', gap: '10px' }}>
-        <span>Swap</span>
-        <Input type="number" data-testid="swap-amount-input" style={{ width: '25%' }} placeholder="0.000" onChange={(event) => setAmount(event.target.value)} value={amount} />
-        <div style={{ flex: 1 }}>
-          <span style={{ fontSize: '0.8em' }}>
-            <b>{ticker}</b>
-          </span>
-        </div>
-
-        <span>to</span>
-
-        <div style={{ flex: 1 }}>
-          <select
-            value={targetNetwork}
-            onChange={(e) => setTargetNetwork(e.target.value as SwapOptions)}
-            style={{
-              width: '100%',
-              padding: '8px',
-              borderRadius: '4px',
-              border: '1px solid #ccc',
-            }}
-          >
-            <option value="">Select target network</option>
-            {swapPairs
-              .map((pair) => pair.to)
-              .map((target) => (
-                <option key={`to-${target}`} value={target}>
-                  {getSwapTargetName(target)}
-                </option>
-              ))}
-          </select>
-        </div>
-
-        {targetNetwork && !isLoading && (
-          <Button
-            onClick={() => {
-              setIsLoading(true);
-              handleSwap()
-                .catch((e) => setError(e.message))
-                .finally(() => setIsLoading(false));
-            }}
-          >
-            Go
-          </Button>
-        )}
-
-        {isLoading && <Loader2 className="animate-spin" size={24} />}
+    <div className="home-swap-form lz-card">
+      <span className="lz-label">Swap</span>
+      <div className="home-swap-form-amount">
+        <Input type="number" data-testid="swap-amount-input" placeholder="0.000" onChange={(event) => setAmount(event.target.value)} value={amount} />
+        <span className="home-swap-form-ticker">{ticker}</span>
       </div>
 
-      {error && <div style={{ color: 'red' }}>{error}</div>}
+      <span className="lz-label">to</span>
+      <Select value={targetNetwork ?? ''} onChange={(e) => setTargetNetwork(e.target.value as SwapOptions)} aria-label="Swap target">
+        <option value="">Select target network</option>
+        {swapPairs
+          .map((pair) => pair.to)
+          .map((target) => (
+            <option key={`to-${target}`} value={target}>
+              {getSwapTargetName(target)}
+            </option>
+          ))}
+      </Select>
+
+      {targetNetwork && !isLoading ? (
+        <WideButton
+          onClick={() => {
+            setIsLoading(true);
+            handleSwap()
+              .catch((e) => setError(e.message))
+              .finally(() => setIsLoading(false));
+          }}
+        >
+          Go
+        </WideButton>
+      ) : null}
+
+      {isLoading ? <Loader2 className="animate-spin" size={24} /> : null}
+
+      {error ? <div className="lz-error">{error}</div> : null}
     </div>
   );
 };

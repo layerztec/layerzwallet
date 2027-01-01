@@ -20,6 +20,7 @@ import { NETWORK_ARK, NETWORK_BITCOIN, NETWORK_LIGHTNING, NETWORK_LIQUID, NETWOR
 import { CachedTokenInfo } from '@shared/types/token-info';
 import { LayerzStorage } from '../../../class/layerz-storage';
 import { Button } from '../DesignSystem';
+import '../Home.css';
 
 interface BalanceProps {
   network: Networks;
@@ -28,6 +29,24 @@ interface BalanceProps {
 }
 
 type TTokenBalances = Record<string, string>;
+
+const TestnetWarning: React.FC<{ network: Networks }> = ({ network }) => (getIsTestnet(network) ? <div className="home-testnet-warning">Testnet. Coins have no value</div> : null);
+
+/** The big number. It shrinks as it gets longer (see `.home-balance-value`). */
+const BalanceAmount: React.FC<{ value: string; ticker: string }> = ({ value, ticker }) => (
+  <div className="home-balance-amount">
+    <span id="home-balance" className="home-balance-value" style={{ ['--balance-chars' as string]: Math.max(value.length, 6) }}>
+      {value}
+    </span>{' '}
+    <span className="home-balance-ticker">{ticker}</span>
+  </div>
+);
+
+const PocketBalance: React.FC<{ accountBalance?: string }> = ({ accountBalance }) => (
+  <div id="pocket-balance" className="home-pocket-balance">
+    Pocket balance: {accountBalance ? formatBalance(accountBalance, getDecimalsByNetwork(NETWORK_BITCOIN), 8) : ''} {getTickerByNetwork(NETWORK_BITCOIN)}
+  </div>
+);
 type TTokenMap = Record<string, CachedTokenInfo>;
 
 // Default balance component for regular networks
@@ -63,29 +82,17 @@ const BalanceDefault = forwardRef<{ refresh: () => void }, BalanceProps>(({ netw
   };
 
   return (
-    <>
-      {getIsTestnet(network) ? (
-        <div style={{ color: 'darkred', width: '100%', marginBottom: '15px' }}>
-          <span style={{ fontSize: 14 }}>Testnet. Coins have no value</span>
-        </div>
+    <div className="home-balance">
+      <TestnetWarning network={network} />
+      <BalanceAmount value={displayBalance} ticker={ticker} />
+      <div className="home-balance-fiat">{displaySubBalance !== '—' ? `$${displaySubBalance}` : '—'}</div>
+      <PocketBalance accountBalance={accountBalance} />
+      {canBuyWithFiat ? (
+        <Button className="home-balance-buy" onClick={handleBuyClick}>
+          <ShoppingCartIcon size={18} /> Buy
+        </Button>
       ) : null}
-
-      <h1>
-        <span id="home-balance">{displayBalance}</span> {ticker}
-        &nbsp;<span style={{ fontSize: 14 }}>{displaySubBalance !== '—' ? `$${displaySubBalance}` : ''}</span>
-        {canBuyWithFiat ? (
-          <span style={{ paddingLeft: '15px' }}>
-            <Button onClick={handleBuyClick}>
-              <ShoppingCartIcon /> Buy
-            </Button>
-          </span>
-        ) : null}
-      </h1>
-
-      <span id="pocket-balance" style={{ position: 'absolute', top: 0, left: 20, fontSize: 14 }}>
-        Pocket balance: {accountBalance ? formatBalance(accountBalance, getDecimalsByNetwork(NETWORK_BITCOIN), 8) : ''} {getTickerByNetwork(NETWORK_BITCOIN)}
-      </span>
-    </>
+    </div>
   );
 });
 
@@ -125,7 +132,7 @@ const BalanceLightning = forwardRef<{ refresh: () => void }, BalanceProps>(({ ne
   const rows = useMemo(() => {
     const networks = [NETWORK_SPARK, NETWORK_ARK];
 
-    return networks.map((net, index) => {
+    return networks.map((net) => {
       let balance: string | undefined;
       let exchangeRate: number | undefined;
       if (net === NETWORK_ARK) {
@@ -142,13 +149,12 @@ const BalanceLightning = forwardRef<{ refresh: () => void }, BalanceProps>(({ ne
       const networkName = getNetworkLabel(net);
 
       return (
-        <tr key={net} style={{ borderBottom: index < networks.length - 1 ? '1px solid #eee' : 'none' }}>
-          <td style={{ padding: '8px', fontSize: '14px' }}>{networkName}</td>
-          <td style={{ textAlign: 'right', padding: '8px', fontSize: '14px' }}>
-            {formattedBalance} {networkTicker}
-          </td>
-          <td style={{ textAlign: 'right', padding: '8px', fontSize: '14px' }}>{formattedFiatBalance} USD</td>
-        </tr>
+        <div key={net} className="lz-row">
+          <span className="lz-row-label">{networkName}</span>
+          <span className="lz-row-value">
+            {formattedBalance} {networkTicker} · {formattedFiatBalance} USD
+          </span>
+        </div>
       );
     });
   }, [sparkBalance, arkBalance, sparkExchangeRate, arkExchangeRate]);
@@ -162,37 +168,18 @@ const BalanceLightning = forwardRef<{ refresh: () => void }, BalanceProps>(({ ne
   };
 
   return (
-    <>
-      {getIsTestnet(network) ? (
-        <div style={{ color: 'darkred', width: '100%', marginBottom: '15px' }}>
-          <span style={{ fontSize: 14 }}>Testnet. Coins have no value</span>
-        </div>
+    <div className="home-balance">
+      <TestnetWarning network={network} />
+      <BalanceAmount value={displayBalance} ticker={ticker} />
+      <div className="home-balance-fiat">{displaySubBalance !== '—' ? `$${displaySubBalance}` : '—'}</div>
+      <PocketBalance accountBalance={accountBalance} />
+      <div className="home-balance-parts lz-card">{rows}</div>
+      {fiatOnRamp?.[network]?.canBuyWithFiat ? (
+        <Button className="home-balance-buy" onClick={handleBuyClick}>
+          <ShoppingCartIcon size={18} /> Buy
+        </Button>
       ) : null}
-
-      <h1>
-        <span id="home-balance">{displayBalance}</span> {ticker}
-        <div style={{ width: '100%', marginBottom: '15px' }}>
-          <span style={{ fontSize: 14 }}>{displaySubBalance !== '—' ? `$${displaySubBalance}` : ''}</span>
-        </div>
-      </h1>
-
-      <div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '15px' }}>
-          <tbody>{rows}</tbody>
-        </table>
-        {fiatOnRamp?.[network]?.canBuyWithFiat ? (
-          <div style={{ marginBottom: '15px' }}>
-            <Button onClick={handleBuyClick}>
-              <ShoppingCartIcon /> Buy
-            </Button>
-          </div>
-        ) : null}
-      </div>
-
-      <span id="pocket-balance" style={{ position: 'absolute', top: 0, left: 20, fontSize: 14 }}>
-        Pocket balance: {accountBalance ? formatBalance(accountBalance, getDecimalsByNetwork(NETWORK_BITCOIN), 8) : ''} {getTickerByNetwork(NETWORK_BITCOIN)}
-      </span>
-    </>
+    </div>
   );
 });
 
@@ -216,13 +203,13 @@ const USDTTokenRow: React.FC<{
   }, [balance, token.id, setTokenBalances]);
 
   return (
-    <tr style={{ borderBottom: '1px solid #eee' }}>
-      <td style={{ padding: '8px', fontSize: '14px' }}>{token.name}</td>
-      <td style={{ textAlign: 'right', padding: '8px', fontSize: '14px' }}>
+    <div className="lz-row">
+      <span className="lz-row-label">{token.name}</span>
+      <span className="lz-row-value">
         {token.symbol}
         {formattedBalance}
-      </td>
-    </tr>
+      </span>
+    </div>
   );
 };
 
@@ -287,27 +274,12 @@ const BalanceUsdt = forwardRef<{ refresh: () => void }, BalanceProps>(({ network
   }, [tokenMap, BackgroundCaller]);
 
   return (
-    <>
-      {getIsTestnet(network) ? (
-        <div style={{ color: 'darkred', width: '100%', marginBottom: '15px' }}>
-          <span style={{ fontSize: 14 }}>Testnet. Coins have no value</span>
-        </div>
-      ) : null}
-
-      <h1>
-        <span id="home-balance">{displayBalance}</span> {ticker}
-      </h1>
-
-      <div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '15px' }}>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-
-      <span id="pocket-balance" style={{ position: 'absolute', top: 0, left: 20, fontSize: 14 }}>
-        Pocket balance: {accountBalance ? formatBalance(accountBalance, getDecimalsByNetwork(NETWORK_BITCOIN), 8) : ''} {getTickerByNetwork(NETWORK_BITCOIN)}
-      </span>
-    </>
+    <div className="home-balance">
+      <TestnetWarning network={network} />
+      <BalanceAmount value={displayBalance} ticker={ticker} />
+      <PocketBalance accountBalance={accountBalance} />
+      {rows.length > 0 ? <div className="home-balance-parts lz-card">{rows}</div> : null}
+    </div>
   );
 });
 

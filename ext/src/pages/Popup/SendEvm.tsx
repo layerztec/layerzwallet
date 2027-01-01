@@ -1,6 +1,6 @@
 import assert from 'assert';
 import BigNumber from 'bignumber.js';
-import { Scan, SendIcon } from 'lucide-react';
+import { SendIcon } from 'lucide-react';
 import React, { useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -11,11 +11,11 @@ import { useBalance } from '@shared/hooks/useBalance';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
 import { StringNumber } from '@shared/types/string-number';
-import { ThemedText } from '../../components/ThemedText';
+import { SendActions, SendAmount, SendError, SendFee, SendField, SendProgress, SendScreen } from '../../components/send/SendParts';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button, HodlButton, Input, SelectFeeSlider, WideButton } from './DesignSystem';
+import { Button, HodlButton, SelectFeeSlider, WideButton } from './DesignSystem';
 import { TransactionSuccessProps } from './TransactionSuccessEvm';
 
 const SendEvm: React.FC = () => {
@@ -115,133 +115,97 @@ const SendEvm: React.FC = () => {
     }
   };
 
+  const ticker = getTickerByNetwork(network);
+
   return (
-    <div>
-      <h2>Send {getTickerByNetwork(network)}</h2>
-      <div style={{ textAlign: 'left' }}>
-        <b>Recipient</b>
-        <div style={{ marginBottom: '10px' }}></div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Input data-testid="recipient-address-input" type="text" placeholder="Enter the recipient's address" onChange={(event) => setToAddress(event.target.value)} value={toAddress} />
-          <Button
-            style={{
-              marginBottom: '10px',
-              marginLeft: '5px',
-              border: '1px solid #282c34',
-              borderRadius: '5px',
-              width: '50px',
-              height: '40px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'white',
-              color: 'black',
-              cursor: 'pointer',
-              paddingLeft: '25px',
-            }}
-            onClick={async () => {
-              const scanned = await scanQr();
-              console.log({ scanned });
-              if (scanned) {
-                setToAddress(scanned);
-              }
-            }}
-          >
-            <Scan />
-          </Button>
-        </div>
-      </div>
-      <hr />
-      <div style={{ textAlign: 'left' }}>
-        <b>Amount</b>
-        <div style={{ marginBottom: '10px' }}></div>
-        <Input type="numbers" data-testid="amount-input" placeholder="0.00" onChange={(event) => setAmount(event.target.value)} />
-        <div style={{ color: 'gray', width: '100%', marginBottom: '15px' }}>
-          <ThemedText style={{ fontSize: 16 }}>
-            Available balance: {balance ? formatBalance(balance, getDecimalsByNetwork(network)) : ''} {getTickerByNetwork(network)}
-          </ThemedText>
-        </div>
-      </div>
+    <SendScreen
+      title={`Send ${ticker}`}
+      footer={
+        <>
+          {error ? <SendError>{error}</SendError> : null}
 
-      <br />
-      <div style={{ width: '100%' }}>
-        {fees && maxFees ? (
-          <div style={{ color: 'gray', width: '100%', marginBottom: '15px' }}>
-            <ThemedText style={{ fontSize: 16 }}>
-              Fees between {formatBalance(fees, getDecimalsByNetwork(network))} {getTickerByNetwork(network)} and {formatBalance(maxFees, getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
-            </ThemedText>
-          </div>
-        ) : null}
+          {isPreparing ? <SendProgress>loading...</SendProgress> : null}
 
-        {error ? (
-          <div style={{ color: 'red', width: '100%', marginBottom: '15px' }}>
-            <ThemedText style={{ fontSize: 16 }}>{error}</ThemedText>
-          </div>
-        ) : null}
-
-        {isPreparing ? <ThemedText>loading...</ThemedText> : null}
-
-        {!bytes && !isPreparing ? (
-          <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 20 }}>
-            <table>
-              <tbody>
-                <tr>
-                  <td>
-                    <span style={{ color: 'gray', fontSize: '16px' }}>Fee priority:</span>
-                  </td>
-                  <td>
-                    <SelectFeeSlider
-                      defaultValue={overpayMultiplier}
-                      onChange={(v) => {
-                        setOverpayMultiplier(v);
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <span style={{ color: 'gray', fontSize: '16px' }}>{overpayMultiplier}x</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-
-        {!isPreparing && !bytes ? (
-          <WideButton data-testid="send-screen-send-button" onClick={prepareTransaction}>
-            <SendIcon />
-            Send
-          </WideButton>
-        ) : null}
-
-        {bytes ? (
-          <div>
-            <HodlButton onHold={broadcastTransaction}>
+          {!isPreparing && !bytes ? (
+            <WideButton data-testid="send-screen-send-button" onClick={prepareTransaction}>
               <SendIcon />
-              Hold to confirm send
-            </HodlButton>
+              Send
+            </WideButton>
+          ) : null}
 
-            <button
-              onClick={() => {
-                setBytes('');
-                setFees(undefined);
-                setMaxFees(undefined);
-              }}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: 'gray',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                fontSize: '16px',
-                marginTop: '10px',
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </div>
+          {bytes ? (
+            <SendActions>
+              <HodlButton onHold={broadcastTransaction}>
+                <SendIcon />
+                Hold to confirm send
+              </HodlButton>
+              <Button
+                className="lz-btn--ghost"
+                onClick={() => {
+                  setBytes('');
+                  setFees(undefined);
+                  setMaxFees(undefined);
+                }}
+              >
+                Cancel
+              </Button>
+            </SendActions>
+          ) : null}
+        </>
+      }
+    >
+      <SendField
+        label="Recipient"
+        data-testid="recipient-address-input"
+        type="text"
+        placeholder="Enter the recipient's address"
+        onChange={(event) => setToAddress(event.target.value)}
+        value={toAddress}
+        onScan={async () => {
+          const scanned = await scanQr();
+          console.log({ scanned });
+          if (scanned) {
+            setToAddress(scanned);
+          }
+        }}
+      />
+
+      <SendAmount
+        label="Amount"
+        type="numbers"
+        data-testid="amount-input"
+        placeholder="0.00"
+        onChange={(event) => setAmount(event.target.value)}
+        ticker={ticker}
+        hint={
+          <>
+            Available balance: {balance ? formatBalance(balance, getDecimalsByNetwork(network)) : ''} {ticker}
+          </>
+        }
+      />
+
+      {fees && maxFees ? (
+        <SendFee
+          value={
+            <>
+              Fees between {formatBalance(fees, getDecimalsByNetwork(network))} {ticker} and {formatBalance(maxFees, getDecimalsByNetwork(network))} {ticker}
+            </>
+          }
+        />
+      ) : null}
+
+      {!bytes && !isPreparing ? (
+        <SendFee label="Fee priority" value={`${overpayMultiplier}x`}>
+          <SelectFeeSlider
+            aria-label="Fee priority"
+            defaultValue={overpayMultiplier}
+            onChange={(v) => {
+              setOverpayMultiplier(v);
+            }}
+          />
+        </SendFee>
+      ) : null}
+    </SendScreen>
   );
 };
 

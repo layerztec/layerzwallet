@@ -1,0 +1,82 @@
+/* The address and its Copy button: the button drops under an address that leaves it no room. */
+.wallet-address-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin-top: 28px;
+  margin-bottom: 20px;
+  gap: 10px;
+}
+
+.wallet-address-bubble {
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  word-break: break-word;
+  text-align: left;
+  box-sizing: border-box;
+  display: inline-block;
+}
+
+.wallet-address-bubble-line {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.wallet-address-bubble-strong {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.wallet-address-bubble-strong--start {
+  margin-right: 1ch;
+}
+
+.wallet-address-bubble-strong--end {
+  margin-left: 1ch;
+}
+
+.wallet-address-copied-tooltip {
+  position: absolute;
+  top: -25px;
+  right: 50%;
+  background-color: #333333;
+  color: #ffffff;
+  padding: 3px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  transform: translateX(50%);
+  box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.2);
+  opacity: 1;
+  animation: wallet-address-copied-fade 4s ease forwards;
+  transition: all 0.5s ease;
+  transform-origin: center;
+}
+
+@keyframes wallet-address-copied-fade {
+  0% {
+    opacity: 0;
+    transform: translateX(50%) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translateX(50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(50%) scale(0.8);
+  }
+}

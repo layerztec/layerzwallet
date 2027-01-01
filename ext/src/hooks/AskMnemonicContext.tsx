@@ -6,9 +6,10 @@ import { ENCRYPTED_PREFIX, STORAGE_KEY_MNEMONIC } from '@shared/types/IStorage';
 import { LayerzStorage } from '../class/layerz-storage';
 import { Csprng } from '../class/rng';
 import { SecureStorage } from '../class/secure-storage';
-import { ThemedText } from '../components/ThemedText';
 import { decrypt } from '../modules/encryption';
-import { Button, Input, Modal } from '../pages/Popup/DesignSystem';
+import { Button, Input, Modal, WideButton } from '../pages/Popup/DesignSystem';
+
+import './overlays.css';
 
 interface IAskMnemonicContext {
   askMnemonic: () => Promise<string>;
@@ -100,46 +101,38 @@ export const AskMnemonicContextProvider: React.FC<{ children: ReactNode }> = (pr
       {props.children}
       {isAskingPassword && (
         <Modal closable={false}>
-          <div style={{ textAlign: 'center', minWidth: '300px' }}>
-            <ThemedText type="subHeadline" style={{ marginBottom: '20px' }}>
-              Unlock your wallet
-            </ThemedText>
+          <h2 className="lz-sheet-title" id="overlay-mnemonic-title">
+            Unlock your wallet
+          </h2>
 
-            {error && (
-              <div style={{ marginBottom: '15px' }}>
-                <ThemedText style={{ color: '#dc3545', fontSize: '14px' }}>{error}</ThemedText>
-              </div>
-            )}
+          {error && (
+            <p className="lz-error overlay-status" role="alert">
+              {error}
+            </p>
+          )}
 
-            <div style={{ width: '90%', marginBottom: '20px' }}>
-              <Input
-                id="password-provider-input2"
-                data-testid="password-provider-input2"
-                autoFocus
-                type="password"
-                name="password"
-                placeholder="Enter your password"
-                onChange={handlePasswordChange}
-                onKeyDown={handleKeyDown}
-                disabled={isLoading}
-                style={{ width: '100%' }}
-              />
-            </div>
+          <Input
+            id="password-provider-input2"
+            data-testid="password-provider-input2"
+            aria-labelledby="overlay-mnemonic-title"
+            autoFocus
+            type="password"
+            name="password"
+            placeholder="Enter your password"
+            onChange={handlePasswordChange}
+            onKeyDown={handleKeyDown}
+            disabled={isLoading}
+          />
 
-            {isLoading && (
-              <div style={{ marginBottom: '15px' }}>
-                <ThemedText style={{ color: '#666', fontSize: '14px' }}>Decrypting wallet...</ThemedText>
-              </div>
-            )}
+          {isLoading && <p className="lz-muted overlay-status">Decrypting wallet...</p>}
 
-            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-              <Button onClick={onCancelClick} disabled={isLoading} style={{ backgroundColor: '#6c757d' }}>
-                Cancel
-              </Button>
-              <Button onClick={onOkClick} disabled={isLoading} id="unlock-wallet-button" data-testid="unlock-wallet-button">
-                {isLoading ? 'Unlocking...' : 'Unlock'}
-              </Button>
-            </div>
+          <div className="lz-btn-pair">
+            <Button onClick={onCancelClick} disabled={isLoading}>
+              Cancel
+            </Button>
+            <WideButton onClick={onOkClick} disabled={isLoading} id="unlock-wallet-button" data-testid="unlock-wallet-button">
+              {isLoading ? 'Unlocking...' : 'Unlock'}
+            </WideButton>
           </div>
         </Modal>
       )}

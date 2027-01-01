@@ -1,7 +1,11 @@
 import assert from 'assert';
+import { Camera, Check } from 'lucide-react';
 import React, { useContext, useEffect } from 'react';
+
+import { NETWORK_BITCOIN } from '@shared/types/networks';
+import { RadialGradientScreen } from '../../components/home/RadialGradientScreen';
 import { ScanQrContext } from '../../hooks/ScanQrContext';
-import { Button } from '../Popup/DesignSystem';
+import { WideButton } from '../Popup/DesignSystem';
 import './Options.css';
 
 interface Props {
@@ -58,34 +62,28 @@ const Options: React.FC<Props> = ({ title }: Props) => {
   }, [setCameraPermissionGranted]);
 
   return (
-    <div className="OptionsContainer">
-      <div>
-        <h1>{title}</h1>
-        <br />
+    <RadialGradientScreen network={NETWORK_BITCOIN}>
+      <main className="lz-screen-body lz-screen-body--centered options-body">
+        <h1 className="lz-title">{title}</h1>
 
-        <span id="cameraPermissionsSection" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-          To allow reading QR codes via built-in
-          <br />
-          webcam please grant permissions:
-          <br />
-          <br />
-          <Button id="requestPermissionButton">Allow Camera access</Button>
-        </span>
+        <div id="cameraPermissionsSection" className="lz-card options-section">
+          <Camera className="options-icon" size={32} strokeWidth={1.5} aria-hidden />
+          <p className="lz-text">To allow reading QR codes via built-in webcam please grant permissions:</p>
+          <WideButton id="requestPermissionButton">Allow Camera access</WideButton>
+        </div>
 
-        <span id="cameraPermissionGranted" style={{ display: 'none' }}>
-          You are all set! It is safe to close this page
-        </span>
+        <div id="cameraPermissionGranted" className="options-result">
+          <div className="lz-result-icon">
+            <Check size={32} aria-hidden />
+          </div>
+          <p className="lz-text lz-success">You are all set! It is safe to close this page</p>
+        </div>
 
-        <span id="cameraPermissionDenied" style={{ display: 'none', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-          <br />
-          Camera permission was denied. You will have to
-          <br />
-          manually open browser's permissions settings
-          <br />
-          and allow "Camera" for this extension.
-        </span>
-      </div>
-    </div>
+        <p id="cameraPermissionDenied" className="lz-alert options-result">
+          Camera permission was denied. You will have to manually open browser's permissions settings and allow "Camera" for this extension.
+        </p>
+      </main>
+    </RadialGradientScreen>
   );
 };
 

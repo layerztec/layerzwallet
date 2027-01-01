@@ -4,7 +4,10 @@ import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NETWORK_ROOTSTOCK } from '@shared/types/networks';
 import { BackgroundCaller } from '../../../modules/background-caller';
 import { Messenger } from '../../../modules/messenger';
-import { AddressBubble, Button } from '../DesignSystem';
+import { Screen } from '../../../components/Screen';
+import { AddressBubble, Button, WideButton } from '../DesignSystem';
+
+import '../Action.css';
 
 interface EthRequestAccountsArgs {
   params: any[];
@@ -51,18 +54,21 @@ export function EthRequestAccounts(args: EthRequestAccountsArgs) {
   };
 
   return (
-    <>
-      <span>
-        Dapp <b>{args.from}</b> wants your permission to access your account
-      </span>
+    <Screen
+      title="Action required"
+      showBackButton={false}
+      footer={
+        <div className="lz-btn-pair">
+          <WideButton onClick={() => onAllowClick()}>Allow</WideButton>
+          <Button onClick={() => onDenyClick()}>Deny</Button>
+        </div>
+      }
+    >
+      <p className="lz-text">
+        Dapp <b className="action-origin-inline">{args.from}</b> wants your permission to access your account
+      </p>
 
       <AddressBubble address={address} showCopyButton={false} />
-
-      <div>
-        <Button onClick={() => onAllowClick()}>Allow</Button>
-        <span> </span>
-        <Button onClick={() => onDenyClick()}>Deny</Button>
-      </div>
-    </>
+    </Screen>
   );
 }

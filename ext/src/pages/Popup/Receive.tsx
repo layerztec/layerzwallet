@@ -10,9 +10,12 @@ import { StringNumber } from '@shared/types/string-number';
 import BigNumber from 'bignumber.js';
 import { useNavigate } from 'react-router';
 import { formatBalance } from '@shared/modules/string-utils';
-import { ThemedText } from '../../components/ThemedText';
+import { Check, ExternalLink } from 'lucide-react';
+import { Screen } from '../../components/Screen';
 import { NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
 import { walletCanHaveTokens } from '@shared/class/wallets/interface-can-have-tokens';
+
+import './Receive.css';
 
 const Receive: React.FC = () => {
   const navigate = useNavigate();
@@ -125,164 +128,68 @@ const Receive: React.FC = () => {
     };
   }, [accountNumber, network]);
 
+  const title = `Receive on ${network.charAt(0).toUpperCase() + network.slice(1)}`;
+  const explorerUrl = getExplorerUrlByNetwork(network);
+  const explorerLink = explorerUrl ? (
+    <a className="lz-link receive-link" href={`${explorerUrl}/address/${address}`} target="_blank" rel="noopener noreferrer">
+      <ExternalLink size={14} />
+      View on Explorer
+    </a>
+  ) : null;
+  const backToWallet = <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>;
+
   // If an account-based token was received, show dedicated success block (separate from native balance success)
   if ((network === NETWORK_STACKS || network === NETWORK_SPARK || network === NETWORK_ARK || network === NETWORK_ARK_MUTINYNET) && stacksTokenReceiveInfo) {
     return (
-      <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">Receive on {network.charAt(0).toUpperCase() + network.slice(1)}</ThemedText>
-
-        <div style={{ textAlign: 'center', padding: '20px' }}>
-          <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-          <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
-            <ThemedText type="headline">
-              Received: +{formatBalance(String(stacksTokenReceiveInfo.amountDelta), stacksTokenReceiveInfo.decimals, 8)} {stacksTokenReceiveInfo.symbol}
-            </ThemedText>
+      <Screen title={title} bodyClassName="receive-body receive-body--done" footer={backToWallet}>
+        <div className="lz-result">
+          <div className="lz-result-icon" aria-hidden="true">
+            <Check size={28} />
+          </div>
+          <h2 className="lz-result-title">
+            Received:{' '}
+            <span className="receive-amount">
+              +{formatBalance(String(stacksTokenReceiveInfo.amountDelta), stacksTokenReceiveInfo.decimals, 8)} {stacksTokenReceiveInfo.symbol}
+            </span>
           </h2>
-          <div style={{ color: '#666', fontSize: '14px', marginBottom: '4px' }}>{stacksTokenReceiveInfo.name}</div>
-          {getExplorerUrlByNetwork(network) ? (
-            <a
-              href={`${getExplorerUrlByNetwork(network)}/address/${address}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                color: '#808080',
-                fontSize: '0.7em',
-                textDecoration: 'none',
-                display: 'block',
-                textAlign: 'center',
-                margin: '15px 0',
-                padding: '8px',
-                borderRadius: '5px',
-                transition: 'background-color 0.2s',
-              }}
-              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#f0f0f0')}
-              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            >
-              <ThemedText>View on Explorer</ThemedText>
-            </a>
-          ) : null}
-          <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
+          <div className="lz-muted receive-success-name">{stacksTokenReceiveInfo.name}</div>
+          {explorerLink}
         </div>
-      </div>
+      </Screen>
     );
   }
 
   if (isNewBalanceGT()) {
     return (
-      <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">Receive on {network.charAt(0).toUpperCase() + network.slice(1)}</ThemedText>
-
-        <div style={{ textAlign: 'center', padding: '20px' }}>
-          <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-          <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>
-            <ThemedText type="headline">
-              Received: +{isNewBalanceGT() ? formatBalance(String(isNewBalanceGT()), getDecimalsByNetwork(network), 8) : ''} {getTickerByNetwork(network)}
-            </ThemedText>
+      <Screen title={title} bodyClassName="receive-body receive-body--done" footer={backToWallet}>
+        <div className="lz-result">
+          <div className="lz-result-icon" aria-hidden="true">
+            <Check size={28} />
+          </div>
+          <h2 className="lz-result-title">
+            Received:{' '}
+            <span className="receive-amount">
+              +{isNewBalanceGT() ? formatBalance(String(isNewBalanceGT()), getDecimalsByNetwork(network), 8) : ''} {getTickerByNetwork(network)}
+            </span>
           </h2>
-          {getExplorerUrlByNetwork(network) ? (
-            <a
-              href={`${getExplorerUrlByNetwork(network)}/address/${address}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                color: '#808080',
-                fontSize: '0.7em',
-                textDecoration: 'none',
-                display: 'block',
-                textAlign: 'center',
-                margin: '15px 0',
-                padding: '8px',
-                borderRadius: '5px',
-                transition: 'background-color 0.2s',
-              }}
-              onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#f0f0f0')}
-              onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-            >
-              <ThemedText>View on Explorer</ThemedText>
-            </a>
-          ) : null}
-          <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
+          {explorerLink}
         </div>
-      </div>
+      </Screen>
     );
   }
 
   return (
-    <div style={{ position: 'relative' }}>
-      <ThemedText type="headline">Receive on {network.charAt(0).toUpperCase() + network.slice(1)}</ThemedText>
-      <div
-        style={{
-          color: 'gray',
-          textAlign: 'center',
-          width: '100%',
-          marginBottom: '15px',
-        }}
-      >
-        <ThemedText style={{ fontSize: 18 }}>Scan the QR code or copy the address below</ThemedText>
-      </div>
-      <div
-        style={{
-          width: '200px',
-          height: '200px',
-          backgroundColor: '#e0e0e0',
-          margin: '0 auto',
-          borderRadius: '10px',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-        }}
-      >
-        {imgSrc && <img id="encResultQr" src={imgSrc} alt="encoded qr" />}
-      </div>
+    <Screen title={title} bodyClassName="receive-body receive-body--scan">
+      <p className="lz-text receive-hint">Scan the QR code or copy the address below</p>
+      <div className={imgSrc ? 'lz-qr receive-qr' : 'lz-qr receive-qr receive-qr--empty'}>{imgSrc ? <img id="encResultQr" src={imgSrc} alt="encoded qr" /> : <span className="lz-spinner" />}</div>
 
-      {getExplorerUrlByNetwork(network) ? (
-        <a
-          href={`${getExplorerUrlByNetwork(network)}/address/${address}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            color: '#808080',
-            fontSize: '0.7em',
-            textDecoration: 'none',
-            display: 'block',
-            textAlign: 'center',
-            margin: '15px 0',
-            padding: '8px',
-            borderRadius: '5px',
-            transition: 'background-color 0.2s',
-          }}
-          onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#f0f0f0')}
-          onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-        >
-          <ThemedText>View on Explorer</ThemedText>
-        </a>
+      {address ? (
+        <>
+          <AddressBubble address={address} showCopyButton={true} />
+          {explorerLink}
+        </>
       ) : null}
-
-      <AddressBubble address={address} showCopyButton={true} />
-
-      <style>
-        {`
-          @keyframes fadeInOut {
-            0% {
-              opacity: 0;
-              transform: scale(0.8);
-            }
-            20% {
-              opacity: 1;
-              transform: scale(1);
-            }
-            80% {
-              opacity: 1;
-              transform: scale(1);
-            }
-            100% {
-              opacity: 0;
-              transform: scale(0.8);
-            }
-          }
-        `}
-      </style>
-    </div>
+    </Screen>
   );
 };
 

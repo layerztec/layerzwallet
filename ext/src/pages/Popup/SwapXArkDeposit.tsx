@@ -12,6 +12,9 @@ import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { ArkWallet } from '@shared/class/wallets/ark-wallet';
 
 import { BackgroundCaller } from '../../modules/background-caller';
+import { Screen } from '../../components/Screen';
+
+import './Swap.css';
 
 export type SwapXArkDepositParams = {
   amountIn: string;
@@ -54,19 +57,15 @@ export default function SwapXArkDeposit() {
   }, [navigate, amountIn, accountNumber, network, to]);
 
   return (
-    <div>
-      <div style={{ marginBottom: '20px' }}>
-        <h2>{to === NETWORK_SPARK ? 'Spark' : 'Arkade'} Swap</h2>
-      </div>
-
+    <Screen title={`${to === NETWORK_SPARK ? 'Spark' : 'Arkade'} Swap`} network={to}>
       {isLoading && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px' }}>
+        <div className="lz-loading">
           <Loader2 className="animate-spin" size={24} />
-          <span style={{ marginLeft: '10px' }}>Preparing swap...</span>
+          <span>Preparing swap...</span>
         </div>
       )}
 
-      {error && <div style={{ color: 'red', padding: '10px', backgroundColor: '#ffe6e6', borderRadius: '4px' }}>{error}</div>}
-    </div>
+      {error && <div className="lz-alert">{error}</div>}
+    </Screen>
   );
 }

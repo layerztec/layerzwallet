@@ -2,11 +2,10 @@ import React, { useContext, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
-import { ThemedText } from '../../components/ThemedText';
+import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
-import { Button, Input } from './DesignSystem';
 
 export default function OnboardingCreatePassword() {
   const navigate = useNavigate();
@@ -46,41 +45,45 @@ export default function OnboardingCreatePassword() {
   };
 
   const onPass1Change = (value: React.ChangeEvent<HTMLInputElement>) => {
-    console.log(value.target.value);
     setPass1(value.target.value);
   };
 
   const onPass2Change = (value: any) => {
-    console.log(value.target.value);
     setPass2(value.target.value);
   };
 
   return (
-    <div>
-      <ThemedText type="headline">Create your password</ThemedText>
-      <ThemedText type="paragraph">Enter password to secure & lock your wallet</ThemedText>
-      <br />
+    <OnboardingShell
+      bodyAlign="top"
+      footer={
+        isLoading ? null : (
+          <OnboardingPrimaryButton onClick={handleSavePassword} disabled={!arePasswordsEqual || isLoading} showArrow>
+            Set password
+          </OnboardingPrimaryButton>
+        )
+      }
+    >
+      <h1 className="onboarding-title">Create your password</h1>
+      <p className="onboarding-subtitle">Enter password to secure & lock your wallet</p>
 
       {isLoading ? (
-        <div>
-          <ThemedText>Loading...</ThemedText>
+        <div className="onboarding-loading">
+          <span className="onboarding-spinner" aria-hidden />
+          <span>Loading...</span>
         </div>
       ) : (
-        <div>
-          <Input type="password" name="password" placeholder="Type password" onChange={onPass1Change} />
-          <Input type="password" name="password_repeat" placeholder="Confirm password" onChange={onPass2Change} />
+        <>
+          <div className="onboarding-input-stack">
+            <input className="onboarding-input" type="password" name="password" placeholder="Type password" aria-label="Password" onChange={onPass1Change} />
+            <input className="onboarding-input" type="password" name="password_repeat" placeholder="Confirm password" aria-label="Confirm password" onChange={onPass2Change} />
+          </div>
           {!!validationError && (
-            <div>
-              <ThemedText style={{ color: 'red' }}>{validationError}</ThemedText>
-            </div>
+            <p className="onboarding-error" role="alert">
+              {validationError}
+            </p>
           )}
-          <br />
-          <br />
-          <Button onClick={handleSavePassword} disabled={!arePasswordsEqual || isLoading}>
-            <ThemedText>Set password</ThemedText>
-          </Button>
-        </div>
+        </>
       )}
-    </div>
+    </OnboardingShell>
   );
 }

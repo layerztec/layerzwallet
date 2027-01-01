@@ -1,28 +1,31 @@
-body {
-  width: 800px;
-  height: 600px;
+html,
+body,
+#app-container {
+  height: 100%;
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+}
+
+html {
+  background: #000000;
+  color-scheme: dark;
+}
+
+body {
+  overflow: hidden;
+  position: relative;
+  font-family: Inter-Regular, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  color: #ffffff;
+}
 
-  position: relative;
+/* Chrome sizes the toolbar popup from the document; a tab or a window brings its own size. */
+html.lz-toolbar-popup,
+html.lz-toolbar-popup body {
+  width: 400px;
+  height: 600px;
 }
 
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
-}
-
-h1 {
-  text-align: 'left';
-  font-size: 30px;
-  margin-bottom: 10px;
-}
-
-h2 {
-  font-size: 24px;
-}
-
-h3 {
-  font-size: 20px;
 }

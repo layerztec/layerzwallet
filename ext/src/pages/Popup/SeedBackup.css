@@ -1,0 +1,13 @@
+.seed-backup-qr {
+  image-rendering: pixelated;
+}
+
+/* Whole words only: a recovery phrase is never broken inside a word unless the word alone is wider than the card. */
+.lz-card.seed-backup-phrase {
+  padding: 16px;
+  font-family: monospace;
+  font-size: 16px;
+  line-height: 1.6;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
