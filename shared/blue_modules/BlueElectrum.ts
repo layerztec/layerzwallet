@@ -153,24 +153,47 @@ async function getSavedPeer(): Promise<Peer | null> {
   return null;
 }
 
-export async function connectMain(): Promise<void> {
+let connecting: Promise<void> | undefined;
+
+/**
+ * Connects to the server. Callers that arrive while a connection is being made share that one: each call used to
+ * replace `mainClient` with a new socket, so two callers closed each other's sockets and both ended up without a
+ * connection (a screen that asks for fee rates while the wallet is still loading, for one).
+ */
+export function connectMain(): Promise<void> {
+  if (!connecting) {
+    connecting = connectMainOnce().finally(() => {
+      connecting = undefined;
+    });
+  }
+  return connecting;
+}
+
+async function connectMainOnce(): Promise<void> {
   let usingPeer = getNextPeer();
   const savedPeer = await getSavedPeer();
   if (savedPeer && savedPeer.host && savedPeer.port) {
     usingPeer = savedPeer;
   }
 
+  // The client of this attempt. `mainClient` is whichever attempt came last: an event of an old socket, and the
+  // cleanup of a failed attempt, must not touch the client that replaced it.
+  let client: WsElectrumClient | undefined;
+
   try {
     console.log('begin connection:', JSON.stringify(usingPeer));
-    mainClient = new WsElectrumClient(usingPeer.host, usingPeer.port, usingPeer.path);
+    const thisClient = new WsElectrumClient(usingPeer.host, usingPeer.port, usingPeer.path);
+    client = thisClient;
+    mainClient = thisClient;
 
-    mainClient.onError(function (e: { message: string }) {
+    thisClient.onError(function (e: { message: string }) {
       console.log('electrum mainClient.onError():', JSON.stringify(e));
-      if (mainConnected) {
+      if (mainConnected && mainClient === thisClient) {
         // most likely got a timeout from electrum ping. lets reconnect
         // but only if we were previously connected (mainConnected), otherwise theres other
         // code which does connection retries
-        mainClient?.close();
+        // closing also fails the requests that wait for a reply, a handshake still in progress among them
+        thisClient.close();
         mainConnected = false;
         // dropping `mainConnected` flag ensures there wont be reconnection race condition if several
         // errors triggered
@@ -179,16 +202,17 @@ export async function connectMain(): Promise<void> {
       }
     });
 
-    mainClient.onClose((e) => {
+    thisClient.onClose((e) => {
       // same as onError, just more straight forward
       console.log('electrum mainClient.onClose():', JSON.stringify(e));
+      if (mainClient !== thisClient) return;
       mainConnected = false;
       // do NOT reconnect. if some code needs a connection - it should ask for it
     });
 
-    await mainClient.waitTillConnected();
+    await thisClient.waitTillConnected();
 
-    const ver = await mainClient.initElectrum('layerzwallet', '1.4');
+    const ver = await thisClient.initElectrum('layerzwallet', '1.4');
     if (ver && ver[0]) {
       console.log('connected to ', ver);
       serverName = ver[0];
@@ -216,7 +240,7 @@ export async function connectMain(): Promise<void> {
             break;
         }
       }
-      const header = await mainClient.blockchainHeaders_subscribe();
+      const header = await thisClient.blockchainHeaders_subscribe();
       if (header && header.height) {
         latestBlock = {
           height: header.height,
@@ -233,13 +257,14 @@ export async function connectMain(): Promise<void> {
   if (!mainConnected) {
     console.log('retry');
     connectionAttempt = connectionAttempt + 1;
-    mainClient.close();
+    client?.close();
     if (connectionAttempt >= 5) {
       // presentNetworkErrorAlert(usingPeer);
     } else {
       console.log('reconnection attempt #', connectionAttempt);
       await new Promise((resolve) => setTimeout(resolve, 500)); // sleep
-      return connectMain();
+      // not connectMain(): that would wait for the very attempt it is part of
+      return connectMainOnce();
     }
   }
 }

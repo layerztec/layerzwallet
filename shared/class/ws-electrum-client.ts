@@ -260,6 +260,14 @@ export class WsElectrumClient {
     }
     this.socket.close();
     this.isConnected = false;
+
+    // No reply can come any more. Without this every waiting request would sit out its own timeout.
+    for (const id of Object.keys(this.callbackMessageQueue)) {
+      const [, reject, timeout] = this.callbackMessageQueue[id];
+      clearTimeout(timeout);
+      delete this.callbackMessageQueue[id];
+      reject(new Error('Electrum socket closed'));
+    }
   }
 
   onError(callback: (error: any) => void): void {
