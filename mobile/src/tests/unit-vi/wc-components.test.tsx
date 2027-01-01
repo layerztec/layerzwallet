@@ -196,7 +196,7 @@ describe('the start at app launch', () => {
       await settle();
     };
     await start();
-    expect(wcService.snapshot()).toMatchObject({ status: 'idle', error: 'offline' });
+    expect(wcService.snapshot()).toMatchObject({ status: 'idle', error: 'mainnet: offline' });
 
     await appIs('background');
     expect(mocks.resolveAccount).toHaveBeenCalledTimes(1);

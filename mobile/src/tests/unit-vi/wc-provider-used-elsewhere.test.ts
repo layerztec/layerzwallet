@@ -260,6 +260,18 @@ describe('WalletConnect on an RGB wallet that is used elsewhere', () => {
   });
 });
 
+describe("WalletConnect gives a website the address of the wallet's own Receive", () => {
+  it('and takes no new one from the engine for it', async () => {
+    const { w, sdk } = makeWallet({ usedElsewhere: false });
+    Object.assign(sdk, { getAddress: vi.fn(async () => 'a new one') });
+    vi.spyOn(w, 'getOffchainReceiveAddress').mockResolvedValue('the kept one');
+    await open();
+
+    expect(await engine.current.getAddress()).toBe('the kept one');
+    expect((sdk as any).getAddress).not.toHaveBeenCalled();
+  });
+});
+
 describe('WalletConnect serves the wallet of the network a website asked for', () => {
   it.each([
     ['mainnet', 'rgb'],

@@ -155,7 +155,8 @@ class WcService {
           try {
             accounts.set(network, await resolveAccount(network));
           } catch (e) {
-            failed = e;
+            // Shown beside a pairing that went well with the other wallet: say whose failure it is.
+            failed = new Error(`${network}: ${messageOf(e)}`);
           }
           assertNotReset();
         }

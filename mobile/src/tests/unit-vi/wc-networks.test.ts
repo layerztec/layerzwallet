@@ -165,7 +165,7 @@ describe('WalletConnect with test networks shown', () => {
 
     expect(Object.keys(mocks.adapters)).toEqual([up]);
     expect(mocks.pair).toHaveBeenCalledWith(WC_URI);
-    expect(wcService.snapshot()).toMatchObject({ status: 'ready', error: 'its servers are down' });
+    expect(wcService.snapshot()).toMatchObject({ status: 'ready', error: `${down}: its servers are down` });
     // What names no served network still gets its one refusal, from the adapter there is.
     const heard = vi.fn();
     mocks.adapters[up].client.on('session_proposal', heard);
@@ -183,7 +183,7 @@ describe('WalletConnect with test networks shown', () => {
     await wcService.ensureStarted();
 
     expect(mocks.walletKitInit).not.toHaveBeenCalled();
-    expect(wcService.snapshot()).toMatchObject({ status: 'idle', error: 'offline' });
+    expect(wcService.snapshot()).toMatchObject({ status: 'idle', error: 'signet: offline' });
   });
 
   it('shows the name a website gives itself as one short line, above the network', async () => {
