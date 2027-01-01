@@ -8,7 +8,7 @@ import Button from '@/components/Button';
 import DetachedSheet from '@/components/DetachedSheet';
 import { ThemedText } from '@/components/ThemedText';
 import { wcService } from '@/src/features/walletconnect/modules/wc-service';
-import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
+import { NETWORK_RGB } from '@shared/types/networks';
 
 /**
  * One approval sheet for every WalletConnect prompt (session connect and receive-invoice consent), pushed as a
@@ -35,7 +35,7 @@ export default function WalletConnectApproveModal() {
   if (!prompt || prompt !== state.prompt) return null;
 
   return (
-    <DetachedSheet variant={NETWORK_RGB_TESTNET} onClose={() => prompt.resolve(false)} accessible={false}>
+    <DetachedSheet variant={NETWORK_RGB} onClose={() => prompt.resolve(false)} accessible={false}>
       <SafeAreaView style={styles.safe} edges={Platform.OS === 'ios' ? ['left', 'right', 'bottom'] : ['left', 'right']}>
         <View style={styles.body}>
           <MaterialCommunityIcons name="link-variant" size={44} color="rgba(255,255,255,0.95)" style={styles.icon} />

@@ -58,7 +58,12 @@ vi.mock('@utexo/webrgb-walletconnect', () => ({ createWalletConnectWallet: () =>
 vi.mock('@/src/class/layerz-storage', () => ({
   LayerzStorage: { getItem: async (key: string) => mocks.storage.get(key) ?? '', setItem: async (key: string, value: string) => void mocks.storage.set(key, value) },
 }));
-vi.mock('../../features/walletconnect/modules/wc-provider', () => ({ resolveAccount: mocks.resolveAccount, WC_NETWORK: 'signet', WC_METHODS: [], WC_RPC_METHODS: [] }));
+vi.mock('../../features/walletconnect/modules/wc-provider', () => ({
+  resolveAccount: mocks.resolveAccount,
+  WC_NETWORKS: { mainnet: 'rgb', signet: 'rgb_testnet' },
+  WC_METHODS: [],
+  WC_RPC_METHODS: [],
+}));
 vi.mock('@/src/features/walletconnect/modules/wc-service', () => import('../../features/walletconnect/modules/wc-service'));
 vi.mock('@/src/hooks/AuthStateContext', () => ({ AuthStateContext: createContext({ isAuthenticated: true }) }));
 
@@ -184,7 +189,7 @@ describe('the approval sheet', () => {
 
 describe('the start at app launch', () => {
   it('that failed is tried again when the app returns to the front, and not once it runs', async () => {
-    mocks.storage.set('@layerz/wc-had-sessions', 'true').set('STORAGE_KEY_SETTINGS', JSON.stringify({ showTestnets: 'ON' }));
+    mocks.storage.set('@layerz/wc-had-sessions', 'true');
     mocks.resolveAccount.mockRejectedValueOnce(new Error('offline'));
     const appIs = async (state: string) => {
       mocks.appState.forEach((listener) => listener(state));

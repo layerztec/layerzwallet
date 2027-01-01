@@ -10,12 +10,12 @@ import ScreenHeader from '@/components/navigation/ScreenHeader';
 import { ThemedText } from '@/components/ThemedText';
 import { ScanQrContext } from '@/src/hooks/ScanQrContext';
 import { wcService } from '@/src/features/walletconnect/modules/wc-service';
-import { NETWORK_RGB_TESTNET } from '@shared/types/networks';
+import { NETWORK_RGB } from '@shared/types/networks';
 
 /**
  * "Connected dApps": pair with a WebRGB dApp over WalletConnect (scan or
- * paste a wc: URI) and manage active sessions. v1 serves the RGB testnet
- * wallet; the dApp sees read methods + the receive-invoice methods, every invoice asks
+ * paste a wc: URI) and manage active sessions. Serves the RGB wallet of the
+ * network the dApp asks for; the dApp sees read methods + the receive-invoice methods, every invoice asks
  * for confirmation.
  */
 export default function WalletConnectSessionsScreen() {
@@ -44,11 +44,9 @@ export default function WalletConnectSessionsScreen() {
   };
 
   const unconfigured = state.status === 'unconfigured' || !wcService.hasProjectId();
-  // The service refused to start: the wallet it serves is on a hidden network.
-  const testnetsOff = state.status === 'testnets-off';
 
   return (
-    <RadialGradientScreen network={NETWORK_RGB_TESTNET}>
+    <RadialGradientScreen network={NETWORK_RGB}>
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title="Connected dApps" />
       <View style={styles.body}>
@@ -60,11 +58,6 @@ export default function WalletConnectSessionsScreen() {
                 ? 'Set EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID in the build environment (create a free project at cloud.reown.com) and rebuild the app.'
                 : 'Connecting to dApps is not available in this version of the app.'}
             </ThemedText>
-          </View>
-        ) : testnetsOff ? (
-          <View style={styles.card} testID="wc-testnets-off">
-            <ThemedText style={styles.cardTitle}>Test networks are hidden</ThemedText>
-            <ThemedText style={styles.cardText}>Connected dApps work with RGB Testnet. Turn on Show Testnets in Settings → Tools to use them.</ThemedText>
           </View>
         ) : (
           <>
