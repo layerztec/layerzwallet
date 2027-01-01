@@ -16,7 +16,6 @@ export default function OnboardingImport() {
   const { setStep } = useContext(InitializationContext);
 
   const handleChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
-    console.log(event.target.value);
     setValue(event.target.value);
   };
 

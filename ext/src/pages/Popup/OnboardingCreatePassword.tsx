@@ -46,12 +46,10 @@ export default function OnboardingCreatePassword() {
   };
 
   const onPass1Change = (value: React.ChangeEvent<HTMLInputElement>) => {
-    console.log(value.target.value);
     setPass1(value.target.value);
   };
 
   const onPass2Change = (value: any) => {
-    console.log(value.target.value);
     setPass2(value.target.value);
   };
 
