@@ -5,6 +5,7 @@ import React, { useContext, useState } from 'react';
 import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
+import { closeOtherWalletPages } from '../../modules/wallet-pages';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { STORAGE_KEY_RGB_JUST_IMPORTED } from '@shared/types/IStorage';
 import { sanitizeAndValidateMnemonic } from '@shared/modules/wallet-utils';
@@ -29,6 +30,7 @@ export default function OnboardingImport() {
       return;
     }
 
+    await closeOtherWalletPages();
     const response = await BackgroundCaller.saveMnemonic(sanitizedSeed);
 
     if (!response) {

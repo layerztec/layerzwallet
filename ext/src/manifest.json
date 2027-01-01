@@ -5,7 +5,7 @@
   "description": "Manage your Bitcoin across multiple Layer 2 solutions",
   "homepage_url": "https://layerzwallet.com",
   "options_page": "options.html",
-  "permissions": ["activeTab", "storage"],
+  "permissions": ["activeTab", "sidePanel", "storage"],
   "background": {
     "service_worker": "lz.background.bundle.js"
   },
@@ -19,6 +19,9 @@
       "64": "icon-64.png",
       "128": "icon-128.png"
     }
+  },
+  "side_panel": {
+    "default_path": "popup.html?view=panel"
   },
   "icons": {
     "16": "icon-16.png",

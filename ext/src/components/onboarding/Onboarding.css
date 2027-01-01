@@ -390,6 +390,13 @@
   }
 }
 
+/* The side panel: narrow and as tall as the browser. The buttons sit at the bottom edge, as on the wallet screens. */
+@media (max-width: 520px) {
+  .onboarding-shell__frame {
+    min-height: 100%;
+  }
+}
+
 /* The toolbar popup (400x600) and lower windows: less air, so that a step fits without scrolling. */
 @media (max-height: 640px) {
   .onboarding-shell__body--top::before {

@@ -1,5 +1,5 @@
 import { Messenger } from './messenger';
-import { GetBtcSendDataResponse, IBackgroundCaller, MessageType, GetCommonTransactionsResponse } from '@shared/types/IBackgroundCaller';
+import { GetBtcSendDataResponse, IBackgroundCaller, MessageType, MessageTypeMap, GetCommonTransactionsResponse } from '@shared/types/IBackgroundCaller';
 import { ENCRYPTED_PREFIX, STORAGE_KEY_MNEMONIC, STORAGE_KEY_SEED_VERIFIED } from '@shared/types/IStorage';
 import { LayerzStorage } from '../class/layerz-storage';
 import { SecureStorage } from '../class/secure-storage';
@@ -17,6 +17,16 @@ import assert from 'assert';
 
 const STORAGE_KEY_WHITELIST = 'STORAGE_KEY_WHITELIST';
 const STORAGE_KEY_ACCEPTED_TOS = 'STORAGE_KEY_ACCEPTED_TOS';
+
+/**
+ * For the calls that may need the seed. Chrome stops an idle background script and the seed it held is gone, while the
+ * side panel stays open, so the seed goes along every time.
+ */
+const callBackgroundWithSeed = async <T extends keyof MessageTypeMap>(type: T, params: MessageTypeMap[T]['params']): Promise<MessageTypeMap[T]['response']> => {
+  const masterSeed = getMasterSeedOrig();
+  if (masterSeed) await Messenger.sendGenericMessageToBackground(MessageType.SET_MASTER_SEED, [masterSeed]);
+  return await Messenger.sendGenericMessageToBackground(type, params);
+};
 
 /**
  * Makes calls to the background script and handles responses. The background script executes sensitive operations
@@ -79,7 +89,7 @@ export const BackgroundCaller: IBackgroundCaller = {
       return await rw.getOffchainReceiveAddress();
     }
 
-    return await Messenger.sendGenericMessageToBackground(MessageType.GET_ADDRESS, params);
+    return await callBackgroundWithSeed(MessageType.GET_ADDRESS, params);
   },
 
   async acceptTermsOfService() {
@@ -113,7 +123,7 @@ export const BackgroundCaller: IBackgroundCaller = {
   },
 
   async getBtcBalance(...params) {
-    return await Messenger.sendGenericMessageToBackground(MessageType.GET_BTC_BALANCE, params);
+    return await callBackgroundWithSeed(MessageType.GET_BTC_BALANCE, params);
   },
 
   async whitelistDapp(dapp) {
@@ -150,7 +160,7 @@ export const BackgroundCaller: IBackgroundCaller = {
   },
 
   async getBtcSendData(...params): Promise<GetBtcSendDataResponse> {
-    return await Messenger.sendGenericMessageToBackground(MessageType.GET_BTC_SEND_DATA, params);
+    return await callBackgroundWithSeed(MessageType.GET_BTC_SEND_DATA, params);
   },
 
   async getCommonTransactions(...params): Promise<GetCommonTransactionsResponse> {

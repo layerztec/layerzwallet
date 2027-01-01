@@ -4,9 +4,9 @@ import { useNavigate } from 'react-router';
 
 import { getNetworkPrimaryColor } from '@shared/constants/Colors';
 import { accountItems, AccountNumberContext, MCP_BALANCE_ACCOUNT_NUMBER } from '@shared/hooks/AccountNumberContext';
-import { NetworkContext } from '@shared/hooks/NetworkContext';
+import { NetworkContext, STORAGE_SELECTED_NETWORK } from '@shared/hooks/NetworkContext';
 import { useAvailableNetworks } from '@shared/hooks/useAvailableNetworks';
-import { getKnowMoreUrl, getNetworkLabel } from '@shared/models/network-getters';
+import { getIsEVM, getKnowMoreUrl, getNetworkLabel } from '@shared/models/network-getters';
 import { RGB_USDT_MAINNET } from '@shared/models/rgb-usdt';
 import { RGB_SEPARATE_WALLETS_NOTE } from '@shared/modules/rgb-keys';
 import { getSwapPairs } from '@shared/models/swap-providers-list';
@@ -55,7 +55,7 @@ const pockets = accountItems.filter((item) => item.accountNumber !== MCP_BALANCE
 const Home: React.FC = () => {
   const navigate = useNavigate();
 
-  const { network, setNetwork } = useContext(NetworkContext);
+  const { network, setNetwork, reloadNetwork } = useContext(NetworkContext);
   const { accountNumber, setAccountNumber } = useContext(AccountNumberContext);
   const [menu, setMenu] = useState<{ title: string; actions: ActionSheetAction[] } | null>(null);
   const [swapPairs, setSwapPairs] = useState<SwapPair[]>([]);
@@ -73,6 +73,23 @@ const Home: React.FC = () => {
     setShowSwapInterface(false);
     setSwapFromNetwork(network);
   }, [network]);
+
+  // A site can switch the network while the side panel is open. Only Home follows it: a send or a swap under way keeps its
+  // network. Sites know EVM networks only, so any other network stays as the user picked it, and a hidden one stays hidden.
+  useEffect(() => {
+    if (!getIsEVM(network) || showSwapInterface) return;
+    let isActive = true;
+    const follow = () => void reloadNetwork((selected) => isActive && getIsEVM(selected) && availableNetworks.includes(selected));
+    const onStorageChanged = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (STORAGE_SELECTED_NETWORK in changes) follow();
+    };
+    follow();
+    chrome.storage.local.onChanged.addListener(onStorageChanged);
+    return () => {
+      isActive = false;
+      chrome.storage.local.onChanged.removeListener(onStorageChanged);
+    };
+  }, [network, reloadNetwork, showSwapInterface, availableNetworks]);
 
   const handleReceive = () => {
     if (network === NETWORK_RGB || network === NETWORK_RGB_TESTNET) {

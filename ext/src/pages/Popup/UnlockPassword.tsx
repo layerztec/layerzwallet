@@ -1,6 +1,6 @@
 import { Settings } from 'lucide-react';
 import React, { useContext, useEffect } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { RadialGradientScreen } from '../../components/home/RadialGradientScreen';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
@@ -13,16 +13,17 @@ import './UnlockPassword.css';
 
 export default function UnlockPassword() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { setStep } = useContext(InitializationContext);
   const { askMnemonic } = useContext(AskMnemonicContext);
 
   const triggerUnlock = async () => {
     const mnemonic = await askMnemonic();
     if (mnemonic) {
-      console.log('have mnemonic, going home');
+      console.log('have mnemonic, unlocked');
       await BackgroundCaller.setMasterSeed(mnemonic);
       setStep(EStep.READY);
-      navigate('/');
+      if (pathname !== '/action') navigate('/');
     }
   };
 

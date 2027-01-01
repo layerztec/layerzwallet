@@ -17,6 +17,7 @@ import { Csprng } from '../../class/rng';
 import { Screen } from '../../components/Screen';
 import { decrypt, encrypt } from '../../modules/encryption';
 import { exportRgbBackup, importRgbBackup, wipeAllRgbData } from '../../modules/rgb-adapter';
+import { closeOtherWalletPages } from '../../modules/wallet-pages';
 import { LayerzStorage } from '../../class/layerz-storage';
 import { Button, Select } from './DesignSystem';
 
@@ -163,9 +164,11 @@ const SettingsPage: React.FC = () => {
 
   const handleClearStorage = async () => {
     if (!window.confirm('Remove this wallet and all of its data from this browser? Without the recovery phrase the funds are lost. RGB assets also need their cloud backup or a backup file.')) return;
-    await BackgroundCaller.clear();
+    await closeOtherWalletPages();
     // This page keeps wallets of its own (RGB runs here, not in the background): stop them before the storage they write to goes.
+    // It goes before the background: a balance poll hands the seed of this page over to it.
     await clearWalletCache();
+    await BackgroundCaller.clear();
     await chrome.storage.local.clear();
     localStorage.clear();
     await wipeAllRgbData().catch(() => window.alert('The RGB data of this wallet could not be removed. Uninstall the extension to remove it.'));

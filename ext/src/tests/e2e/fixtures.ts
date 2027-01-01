@@ -17,6 +17,7 @@ export const test = base.extend<{
         `--headless=new`, // experimental // comment out for headed mode
         `--disable-extensions-except=${pathToExtension}`,
         `--load-extension=${pathToExtension}`,
+        `--enable-unsafe-extension-debugging`, // lets a test click the toolbar icon
       ],
     });
     await use(context_);

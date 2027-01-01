@@ -33,6 +33,7 @@ const setCameraPermissionRemoved = async (): Promise<void> => {
 
 let camera: Awaited<ReturnType<typeof frontalCamera>>;
 let loopStarted = false;
+let scanId = 0;
 let canvasQr: QRCanvas;
 const fps = 20;
 
@@ -54,13 +55,19 @@ export const ScanQrContextProvider: React.FC<{ children: ReactNode }> = (props) 
   const [shouldStartScanning, setShouldStartScanning] = useState(false);
   const [error, setError] = useState<string>('');
 
-  const _startReadingFromCamera = async () => {
+  const _startReadingFromCamera = async (id: number) => {
     const player = document.querySelector('video');
     const overlay = document.querySelector('#overlay') as HTMLCanvasElement;
     assert(overlay, 'Internal error: overlay is null');
     assert(player, 'Internal error: video is null');
 
-    camera = await frontalCamera(player);
+    const started = await frontalCamera(player);
+    if (id !== scanId) {
+      // cancelled while the camera was starting
+      started.stop();
+      return;
+    }
+    camera = started;
     canvasQr = new QRCanvas(
       {
         overlay,
@@ -78,13 +85,16 @@ export const ScanQrContextProvider: React.FC<{ children: ReactNode }> = (props) 
   // react internals; maybe theres a better way to do this
   useEffect(() => {
     if (shouldStartScanning) {
-      _startReadingFromCamera().catch(async (reason) => {
+      const id = ++scanId;
+      _startReadingFromCamera(id).catch(async (reason) => {
+        if (id !== scanId) return; // cancelled meanwhile
         if (String(reason).startsWith('NotAllowed')) {
           // most likely, camera permission was granted only once, or plain revoked.
           // lets open Options page again where user can try to obtain permissions
           await setCameraPermissionRemoved();
           await chrome.runtime.openOptionsPage();
-          window.close();
+          setIsScanningQr(false);
+          resolverFunc('');
         } else {
           setError(String(reason));
         }
@@ -102,11 +112,10 @@ export const ScanQrContextProvider: React.FC<{ children: ReactNode }> = (props) 
       // since its impossible to ask for camera permissions from within the popup,
       // we have to do it from an actual browser tab for some reason, thus, opening Options page where its implemented
       await chrome.runtime.openOptionsPage();
-      // Close the current popup
-      window.close();
       return '';
     }
 
+    setError('');
     setIsScanningQr(true);
 
     return new Promise((resolve) => {
@@ -139,6 +148,7 @@ export const ScanQrContextProvider: React.FC<{ children: ReactNode }> = (props) 
   };
 
   const onCancelClick = async () => {
+    scanId++;
     loopStarted = false;
     camera?.stop();
 

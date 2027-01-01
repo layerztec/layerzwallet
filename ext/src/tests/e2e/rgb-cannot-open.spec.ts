@@ -6,7 +6,7 @@ import { RGB_MAINNET_VSS_URL, RGB_TESTNET_VSS_URL } from '@shared/modules/rgb-en
 import type { Route } from '@playwright/test';
 
 import { expect, test } from './fixtures';
-import { assertHome, helperImportWallet, helperRgbUploadSettled, helperSelectRgbTestnet } from './helpers';
+import { assertHome, helperImportWallet, helperRgbUploadSettled, helperSelectRgbTestnet, stopServiceWorker } from './helpers';
 
 // The backup server does not answer when the wallet is opened for the first
 // time. A new, empty wallet must not be made over a backup that may be there,
@@ -59,6 +59,19 @@ test('an import with the backup server away says so on its check screen, and can
   await expect(page.getByTestId('VerifyingRgbBackup.Retry')).toBeVisible({ timeout: 120_000 });
   await expect(page.locator('body')).toContainText('Backup server is unreachable. We can’t verify your RGB backup right now.');
   await expect(page.locator('body')).not.toContainText(/Backup store error|Failed to fetch/);
+
+  // A page opened anew is not let past the check.
+  await page.goto('about:blank');
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+  await expect(page.getByTestId('VerifyingRgbBackup.Retry')).toBeVisible({ timeout: 120_000 });
+
+  // Nor when the background script has lost the seed: the password comes first.
+  await page.goto('about:blank');
+  await stopServiceWorker(context);
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+  await page.getByPlaceholder('Enter your password').fill('qwerty');
+  await page.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await expect(page.getByTestId('VerifyingRgbBackup.Retry')).toBeVisible({ timeout: 120_000 });
 
   await page.getByTestId('VerifyingRgbBackup.Skip').click();
   await expect(page.getByRole('button', { name: 'Accept Terms' })).toBeVisible({ timeout: 60_000 });

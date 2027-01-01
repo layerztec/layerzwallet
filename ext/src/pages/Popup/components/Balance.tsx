@@ -34,8 +34,8 @@ const TestnetWarning: React.FC<{ network: Networks }> = ({ network }) => (getIsT
 
 /** The big number. It shrinks as it gets longer (see `.home-balance-value`). */
 const BalanceAmount: React.FC<{ value: string; ticker: string }> = ({ value, ticker }) => (
-  <div className="home-balance-amount">
-    <span id="home-balance" className="home-balance-value" style={{ ['--balance-chars' as string]: Math.max(value.length, 6) }}>
+  <div className="home-balance-amount" style={{ ['--balance-chars' as string]: Math.max(value.length, 6), ['--ticker-chars' as string]: ticker.length }}>
+    <span id="home-balance" className="home-balance-value">
       {value}
     </span>{' '}
     <span className="home-balance-ticker">{ticker}</span>

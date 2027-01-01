@@ -188,10 +188,10 @@
   max-width: 100%;
 }
 
-/* The more digits, the smaller: the number keeps to one line while it can, then breaks. */
+/* The more digits, the smaller: the number and the ticker keep to one line while they can, then break. */
 .home-balance-value {
   max-width: 100%;
-  font-size: clamp(22px, calc(100cqw / (var(--balance-chars, 8) * 0.62)), 56px);
+  font-size: clamp(22px, calc((100cqw - 19px - var(--ticker-chars, 3) * 17px) / (var(--balance-chars, 8) * 0.55)), 56px);
   font-weight: 600;
   line-height: 1.1;
   color: #ffffff;
