@@ -1,6 +1,11 @@
 name: Build iOS simulator app
 description: Builds the Release simulator app and packs it into layerz-ios-app.tar.gz in the workspace root. Reads the EXPO_PUBLIC_* build keys, EAS_BUILD_GIT_COMMIT_HASH and BREEZ_ARTIFACTS from the caller's environment.
 
+inputs:
+  save-compiler-cache:
+    description: Save the compiler cache (ccache) after the build. For runs on master, whose cache every pull request can restore. A cache saved on another branch is visible to that branch alone.
+    default: 'false'
+
 runs:
   using: composite
   steps:
@@ -41,8 +46,28 @@ runs:
         restore-keys: |
           ${{ runner.os }}-pods-
 
+    # The C, C++ and Objective-C files of the pods (about a thousand, each for two architectures) are most of the
+    # build. ccache keeps their object files, so a build after a small change compiles only what changed.
+    - name: Install ccache
+      shell: bash
+      run: brew install ccache || brew install ccache
+
+    # The newest cache of master: the key below is never there, so the newest one with the prefix is restored.
+    # A cache saved by a pull request is visible to that pull request alone, so pull requests only restore.
+    # To drop a bad cache raise "v1" in all three keys of this file.
+    - name: Restore the compiler cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.ccache
+        key: ${{ runner.os }}-ccache-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ${{ runner.os }}-ccache-v1-
+
+    # USE_CCACHE makes React Native's Podfile hook point CC and CXX of every target at its ccache wrapper.
     - name: Install CocoaPods dependencies
       working-directory: mobile/ios
+      env:
+        USE_CCACHE: '1'
       shell: bash
       run: pod install || pod install
 
@@ -50,9 +75,14 @@ runs:
       working-directory: mobile/ios
       env:
         RCT_NO_LAUNCH_PACKAGER: '1'
+        CCACHE_DIR: /Users/runner/.ccache
+        CCACHE_MAXSIZE: 2G
       shell: bash
       run: |
         set -eo pipefail
+        # React Native's wrapper runs "$CCACHE_BINARY clang": with the variable unset that is plain clang, and nothing is cached.
+        export CCACHE_BINARY="$(command -v ccache)"
+        ccache -z || true
         WORKSPACE=$(find . -maxdepth 1 -name '*.xcworkspace' | head -1)
         SCHEME=$(basename "$WORKSPACE" .xcworkspace)
         echo "workspace: $WORKSPACE, scheme: $SCHEME"
@@ -64,9 +94,23 @@ runs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
+            CLANG_ENABLE_EXPLICIT_MODULES=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO \
             build | xcbeautify --renderer github-actions
         }
+        # Explicit modules are off: with them Xcode compiles through its own driver and never calls the wrapper.
         build || build
+        # the numbers are for the log: a build that passed must not fail on them
+        ccache -s || true
+
+    # A key of its own for every run: an existing key is never overwritten, and a run started by hand on a commit
+    # that already has a cache (after the runner's Xcode changed, say) has to be able to save a new one.
+    - name: Save the compiler cache
+      if: inputs.save-compiler-cache == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.ccache
+        key: ${{ runner.os }}-ccache-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Package simulator app
       working-directory: mobile/ios

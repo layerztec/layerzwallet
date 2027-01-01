@@ -2,13 +2,25 @@ name: Tests e2e Android
 
 on:
   pull_request:
+  # A run on master only builds: it saves the caches (Gradle is 2.3 GB) that pull requests restore. A cache saved
+  # by a pull request is visible to that pull request alone, so every pull request used to save a copy of its own.
+  push:
+    branches: [master]
+    paths:
+      - 'mobile/package-lock.json'
+      - 'mobile/app.json'
+      - 'mobile/scripts/ensure-breez-artifacts.js'
+      - '.github/workflows/e2e-android.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer run stops the older one of the same kind: a push to a pull request stops the run of its earlier commit,
+# a merge stops the cache build of the merge before it (the newest one is the one worth saving). A run started by
+# hand and a cache build on the same branch are different kinds and leave each other alone.
 concurrency:
-  group: e2e-android-${{ github.ref }}
+  group: e2e-android-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -86,7 +98,9 @@ jobs:
         timeout-minutes: 45
         run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g"
 
+      # Not from a run on master: nothing there uses the apk.
       - name: Upload apk
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: layerz-android-apk
@@ -96,6 +110,7 @@ jobs:
           if-no-files-found: error
 
   test:
+    if: github.event_name != 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -173,7 +188,7 @@ jobs:
   appetize:
     # Off by default. To turn it on, add the APPETIZE_API_KEY and EXPO_EAS_BUILD_UPLOADED_ENDPOINT secrets
     # and set the repository variable E2E_APPETIZE_UPLOAD to `true`.
-    if: vars.E2E_APPETIZE_UPLOAD == 'true'
+    if: vars.E2E_APPETIZE_UPLOAD == 'true' && github.event_name != 'push'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15

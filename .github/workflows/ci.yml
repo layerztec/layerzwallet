@@ -335,17 +335,24 @@ jobs:
         working-directory: desktop
         run: bun run e2e:build
 
+      # The seed with funds goes to these steps alone, not to the install and the build before them.
+      # Its test signs a payment and does not broadcast it, so the three systems do not spend each other's coins.
       - name: Run e2e tests
         if: runner.os == 'Linux'
         working-directory: desktop
+        env:
+          TEST_MNEMONIC: ${{ secrets.TEST_MNEMONIC }}
         run: xvfb-run -a bun run e2e
 
       - name: Run e2e tests
         if: runner.os != 'Linux'
         working-directory: desktop
+        env:
+          TEST_MNEMONIC: ${{ secrets.TEST_MNEMONIC }}
         run: bun run e2e
 
       # Only these: error-context.md in the same folders holds the page as text, seeds included.
+      # app.log is the copy the tests make with the secrets taken out, not what the app wrote (app.raw.log).
       - name: Upload screenshots and app logs
         if: failure()
         uses: actions/upload-artifact@v4

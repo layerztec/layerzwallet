@@ -2,13 +2,32 @@ name: Tests e2e iOS
 
 on:
   pull_request:
+  # A run on master only builds: it saves the caches that pull requests restore. A cache saved by a pull request
+  # is visible to that pull request alone. Only for what changes the native build: the caches hold nothing of the
+  # JavaScript, and a macOS runner is hard to get.
+  push:
+    branches: [master]
+    paths:
+      - 'mobile/package-lock.json'
+      - 'mobile/app.json'
+      - 'mobile/scripts/ensure-breez-artifacts.js'
+      - '.github/workflows/e2e-ios.yml'
+      - '.github/actions/build-ios-simulator-app/**'
   workflow_dispatch:
+    inputs:
+      build-only:
+        description: Only build and save the caches, as a run on master does
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# A newer run stops the older one of the same kind: a push to a pull request stops the run of its earlier commit,
+# a merge stops the cache build of the merge before it (the newest one is the one worth saving). A run started by
+# hand and a cache build on the same branch are different kinds and leave each other alone.
 concurrency:
-  group: e2e-ios-${{ github.ref }}
+  group: e2e-ios-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +45,7 @@ jobs:
       MAESTRO_CLI_NO_ANALYTICS: 1
       # the XCTest driver is slow to come up on CI VMs
       MAESTRO_DRIVER_STARTUP_TIMEOUT: 300000
+      BUILD_ONLY: ${{ github.event_name == 'push' || inputs.build-only == true }}
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -34,7 +54,8 @@ jobs:
       # "Re-run all jobs" deletes them: the download fails and the app is built again.
       - name: Reuse the simulator app of an earlier attempt
         id: reuse
-        if: github.run_attempt > 1
+        # a run that only builds uploads no app, so there is nothing to find
+        if: github.run_attempt > 1 && env.BUILD_ONLY != 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -43,6 +64,10 @@ jobs:
       - name: Build simulator app
         if: steps.reuse.outcome != 'success'
         uses: ./.github/actions/build-ios-simulator-app
+        with:
+          # Only from master: one cache per commit of every pull request or branch would fill the repository's
+          # 10 GB, and no other pull request could restore it.
+          save-compiler-cache: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
         env:
           EXPO_PUBLIC_BREEZ_API_KEY: ${{ secrets.EXPO_PUBLIC_BREEZ_API_KEY }}
           EXPO_PUBLIC_GARDEN_APP_ID: ${{ secrets.EXPO_PUBLIC_GARDEN_APP_ID }}
@@ -55,7 +80,7 @@ jobs:
 
       - name: Upload simulator app
         id: upload
-        if: steps.reuse.outcome != 'success'
+        if: steps.reuse.outcome != 'success' && env.BUILD_ONLY != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: layerz-ios-app
@@ -66,17 +91,20 @@ jobs:
           overwrite: true
 
       - name: Specify Java version
+        if: env.BUILD_ONLY != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Install Maestro
+        if: env.BUILD_ONLY != 'true'
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: Boot simulator and install the app
+        if: env.BUILD_ONLY != 'true'
         run: |
           set -euo pipefail
           mkdir app && tar -xzf layerz-ios-app.tar.gz -C app
@@ -100,6 +128,7 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
 
       - name: Run tests
+        if: env.BUILD_ONLY != 'true'
         env:
           # Maestro exposes MAESTRO_* env vars to the flows (restore / send-spark / send-token).
           # Scoped to this step so that the setup steps never see the funded wallet.

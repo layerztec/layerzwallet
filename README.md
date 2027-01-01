@@ -83,7 +83,7 @@ Playwright drives the real app (Bun process and native window), not a web page: 
 From `desktop/`:
 
 - `bun run e2e:build` builds the app with `LAYERZ_E2E=1`: an open debugging port and its own app identifier, `com.layerzwallet.desktop.e2e`, so the profile of a real wallet is never touched. The build gets no analytics key, so test runs are not reported.
-- `bun run e2e` runs the tests. Each one starts the app with an empty profile.
+- `bun run e2e` runs the tests. Each one starts the app with an empty profile. A test that asks for `relaunch` can stop the app and start it again on the profile it has filled.
 
 | OS      | Webview under test | Same as shipped                                               | Runs in CI                |
 | ------- | ------------------ | ------------------------------------------------------------- | ------------------------- |
@@ -96,6 +96,8 @@ Seeds with funds: run with `LAYERZ_E2E_HIDE_SECRETS=1 bun run e2e`, as CI does. 
 - Enter a seed with `typeSecret()` from `helpers.ts`, never with `fill()`: Playwright quotes the value in the log of a failed `fill()`, and the job log is public to everyone who can read the repository. In a run that hides seeds, `typeSecret()` also refuses to type into a field that would show the seed.
 - Never assert on a seed or locate an element by it, and never assert on or act on an element once it holds a seed: a failed assertion prints the value it was given and the start of the element's text. Read what you need out of the page with `evaluate()` and assert on that.
 - A new screen that shows a seed or a private key hides it only if its element has the class `secret-text`.
+- Take a seed with funds from `fundedMnemonic()`: it reads `TEST_MNEMONIC` and skips the test when the variable is missing or the run does not hide seeds. A test on that seed must not broadcast: the three systems run at once, and the extension's tests use the same seed. `send.spec.ts` shows how to make the page unable to.
+- The app writes its log to `app.raw.log`. When a test ends, a copy without what `typeSecret()` typed and without `TEST_MNEMONIC` becomes `app.log`, and the raw file is deleted: a seed is found as its words in a row, in any letter case. Not a seed printed word by word or encoded, and not what is derived from it. Never publish `app.raw.log`: it is what is left when a run was killed before the copy was made.
 - Never publish `error-context.md` of such a run. Playwright writes the page into it as text, seeds included, and has no switch that covers every case. The `desktop-e2e` job uploads only screenshots and the app's log.
 
 Notes:
@@ -110,6 +112,8 @@ Notes:
 We are using Maestro. Test flows are located in `mobile/.maestro/`.
 
 On every pull request the app is built and tested on free GitHub-hosted runners: `.github/workflows/e2e-android.yml` (release apk on an Android emulator) and `.github/workflows/e2e-ios.yml` (Release simulator build on an iOS simulator). Both can also be started manually (`workflow_dispatch`). Each workflow builds once, then a single job runs the flows one after another via `mobile/scripts/run-e2e.sh` (up to 5 attempts per flow); Maestro logs and screenshots (plus logcat on Android) of failed attempts are uploaded as an artifact, except for the flows that type the test mnemonic (restore, send-spark, send-token): the artifacts are public and that debug output contains the seed, so for those only the job log is available. Pull requests from forks are skipped, as they have no access to the secrets. On iOS the build and the flows share one macOS job, because GitHub often has no macOS runner to give; "Re-run failed jobs" reuses the app that run already built.
+
+Caches: a cache saved by a pull request is visible to that pull request alone, so both workflows also run on master when a merge changes what the caches are keyed on (the `paths` of the `push` trigger in each workflow: the lockfile, `mobile/app.json`, the Breez script, the workflow itself). Such a run only builds, and saves the caches that pull requests restore: npm, Gradle, CocoaPods, the Breez artifacts and, for iOS, the compiler cache (ccache), which is saved from master only. Nothing refreshes them on a schedule: GitHub drops a cache nobody restored for 7 days, and a new Xcode on the runner makes the compiler cache useless until the next such merge. Every such run saves a compiler cache of its own (about 250 MB) and nothing deletes the earlier ones: they are never restored again, so GitHub drops them first when the repository is over its 10 GB. To refresh by hand, run the build on master: `gh workflow run e2e-ios.yml -f build-only=true`. To drop a compiler cache that went bad, raise the `v1` in all three of its keys in `.github/actions/build-ios-simulator-app/action.yml`.
 
 To run the same thing locally:
 
