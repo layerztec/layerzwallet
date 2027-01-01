@@ -3,7 +3,10 @@ import React from 'react';
 import { DappPermissions, PermissionRequest } from '@shared/class/dapp-permissions';
 import { LayerzStorage } from '../../../class/layerz-storage';
 import { Messenger } from '../../../modules/messenger';
-import { Button } from '../DesignSystem';
+import { Screen } from '../../../components/Screen';
+import { Button, WideButton } from '../DesignSystem';
+
+import '../Action.css';
 
 interface WalletRequestPermissionsArgs {
   params: any[];
@@ -45,42 +48,25 @@ export function WalletRequestPermissions(args: WalletRequestPermissionsArgs) {
     window.close();
   };
 
-  const renderData = () => {
-    const params = args.params;
-    return (
-      <textarea
-        readOnly
-        value={JSON.stringify(params, null, 2)}
-        style={{
-          width: '100%',
-          height: '200px',
-          fontFamily: 'monospace',
-          fontSize: '14px',
-          padding: '8px',
-          border: '1px solid #ccc',
-          borderRadius: '4px',
-          resize: 'none',
-          overflowY: 'auto',
-          backgroundColor: '#f5f5f5',
-        }}
-      />
-    );
-  };
-
   return (
-    <>
-      <h1>Choose account</h1>
+    <Screen
+      title="Action required"
+      showBackButton={false}
+      bodyClassName="action-body"
+      footer={
+        <div className="lz-btn-pair">
+          <WideButton onClick={() => onAllowClick()}>Allow</WideButton>
+          <Button onClick={() => onDenyClick()}>Deny</Button>
+        </div>
+      }
+    >
+      <h2 className="lz-subtitle">Choose account</h2>
 
-      <span>
-        Dapp <b>{args.from}</b> wants your permission for:
-      </span>
+      <p className="lz-text">
+        Dapp <b className="action-origin-inline">{args.from}</b> wants your permission for:
+      </p>
 
-      {renderData()}
-
-      <div>
-        <Button onClick={() => onAllowClick()}>Allow</Button>
-        <Button onClick={() => onDenyClick()}>Deny</Button>
-      </div>
-    </>
+      <pre className="lz-data action-data">{JSON.stringify(args.params, null, 2)}</pre>
+    </Screen>
   );
 }

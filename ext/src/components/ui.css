@@ -1,0 +1,616 @@
+/* Screen frame: a full-bleed gradient, the content in a centred column, one scrolling body. */
+.lz-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background-color: #000000;
+  color: #ffffff;
+}
+
+.lz-screen-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.lz-screen-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 16px 24px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.lz-screen-body--centered {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.lz-screen-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  box-sizing: border-box;
+}
+
+.lz-screen-body,
+.home-scroll,
+.detached-sheet-content,
+.dropdown-select-menu,
+.lz-data,
+.lz-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+/* Header of a screen under Home: back, network mark, title. */
+.lz-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 16px 16px 20px;
+  box-sizing: border-box;
+}
+
+.lz-header-back,
+.lz-header-action {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.lz-header-back:hover,
+.lz-header-action:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.lz-header-network {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.lz-header-network img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.lz-header-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: 0.05px;
+  color: rgba(255, 255, 255, 0.8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Text */
+.lz-title {
+  margin: 0 0 12px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.lz-subtitle {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.lz-text {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.lz-muted {
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.lz-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.lz-error {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #f87171;
+}
+
+.lz-success {
+  color: #4ade80;
+}
+
+.lz-warning {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.15);
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f59e0b;
+}
+
+.lz-link {
+  color: rgba(255, 255, 255, 0.8);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+:where(button).lz-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+}
+
+.lz-link:hover {
+  color: #ffffff;
+}
+
+.lz-mono {
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 18px;
+  word-break: break-all;
+}
+
+/* Surfaces */
+.lz-card {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  box-sizing: border-box;
+}
+
+/* Long machine text (an invoice, call data, a signed message): wraps, and scrolls past a few lines. */
+.lz-data {
+  max-height: 160px;
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 18px;
+  color: rgba(255, 255, 255, 0.8);
+  white-space: pre-wrap;
+  word-break: break-all;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.lz-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.lz-row + .lz-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lz-row-label {
+  flex: 0 0 auto;
+  max-width: 45%;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.lz-row-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #ffffff;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.lz-row-value.lz-success {
+  color: #4ade80;
+}
+
+/* An error that is the content of a screen. */
+.lz-alert {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 12px;
+  background: rgba(248, 113, 113, 0.16);
+  font-size: 14px;
+  line-height: 1.4;
+  color: #f87171;
+  overflow-wrap: anywhere;
+}
+
+/* A line that stands for missing content: loading, nothing found. */
+.lz-empty {
+  margin: 0;
+  padding: 48px 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.6);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.lz-empty.lz-error {
+  color: #f87171;
+}
+
+.lz-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.lz-loading svg {
+  flex-shrink: 0;
+}
+
+/* The outcome of an action: a round badge, a headline, a note. Centred in a body that is a flex column. */
+.lz-result {
+  flex-shrink: 0;
+  min-width: 0;
+  margin: auto 0;
+  padding: 16px 0;
+  text-align: center;
+}
+
+.lz-result-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 20px;
+  border-radius: 50%;
+  background: rgba(74, 222, 128, 0.16);
+  color: #4ade80;
+}
+
+.lz-result-icon--pending {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+
+.lz-result-icon--failed {
+  background: rgba(248, 113, 113, 0.16);
+  color: #f87171;
+}
+
+.lz-result-title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: rgba(255, 255, 255, 0.95);
+  overflow-wrap: anywhere;
+}
+
+/* Buttons */
+.lz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.lz-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.lz-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lz-btn svg {
+  flex-shrink: 0;
+}
+
+.lz-btn--wide {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 24px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.3);
+  font-size: 16px;
+}
+
+.lz-btn--wide:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.38);
+}
+
+.lz-btn--block {
+  display: flex;
+  width: 100%;
+}
+
+/* Two answers side by side, equal in width. */
+.lz-btn-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.lz-btn-pair > .lz-btn {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 56px;
+  padding-right: 16px;
+  padding-left: 16px;
+  font-size: 16px;
+}
+
+.lz-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.lz-btn--ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.lz-btn--danger {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.16);
+  color: #ff8a8a;
+}
+
+.lz-btn--danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.24);
+}
+
+.lz-btn-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: #ffffff;
+}
+
+/* Fields */
+.lz-input,
+.lz-select {
+  display: block;
+  width: 100%;
+  margin: 0 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+  font-family: inherit;
+  font-size: 16px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease;
+}
+
+.lz-input {
+  height: 56px;
+  padding: 0 20px;
+}
+
+.lz-select {
+  height: 48px;
+  padding: 0 40px 0 16px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='rgba(255,255,255,0.8)' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.lz-input:focus,
+.lz-select:focus {
+  border-color: rgba(255, 255, 255, 0.8);
+}
+
+.lz-input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.lz-input:disabled,
+.lz-select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* A slider: the track is filled up to the thumb, --lz-range-progress (0..1) says how far. */
+.lz-range {
+  width: 100%;
+  height: 20px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+
+.lz-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #ffffff calc(10px + (100% - 20px) * var(--lz-range-progress, 0)), rgba(255, 255, 255, 0.16) 0);
+}
+
+.lz-range::-webkit-slider-thumb {
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border: none;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  appearance: none;
+}
+
+.lz-range:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 4px;
+}
+
+.lz-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.92);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lz-check input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+/* A QR code on its white plate: never wider than the screen. */
+.lz-qr {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0 auto 16px;
+  padding: 12px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.lz-qr > svg,
+.lz-qr > img,
+.lz-qr > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lz-spinner {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+/* The body and the title of a Modal. */
+.lz-sheet-body {
+  padding: 8px 20px 20px;
+  color: #ffffff;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.lz-sheet-title {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: #ffffff;
+  text-align: center;
+}

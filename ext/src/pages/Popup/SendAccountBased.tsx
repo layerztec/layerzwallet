@@ -1,6 +1,6 @@
 import assert from 'assert';
 import BigNumber from 'bignumber.js';
-import { Scan, SendIcon } from 'lucide-react';
+import { SendIcon } from 'lucide-react';
 import React, { useContext, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -10,13 +10,16 @@ import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { useBalance } from '@shared/hooks/useBalance';
 import { getDecimalsByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
 import { formatBalance } from '@shared/modules/string-utils';
+import { SendActions, SendAmount, SendError, SendField, SendProgress, SendResult, SendScreen } from '../../components/send/SendParts';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button, HodlButton, Input, WideButton } from './DesignSystem';
+import { Button, HodlButton, WideButton } from './DesignSystem';
 import { NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
 import { SparkWallet } from '@shared/class/wallets/spark-wallet';
 import { StacksWallet } from '@shared/class/wallets/stacks-wallet';
+
+import './Send.css';
 
 /**
  * This screen is used to send native-coin transactions for all
@@ -89,116 +92,89 @@ const SendAccountBased: React.FC = () => {
     }
   };
 
+  const ticker = getTickerByNetwork(network);
+
   if (isSuccess) {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-        <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>Sent!</h2>
-        <p style={{ color: '#666', marginBottom: '20px' }}>Your {getTickerByNetwork(network)} are on their way</p>
-        <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
-      </div>
+      <SendScreen title={`Send ${ticker}`} showBackButton={false} footer={<WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>}>
+        <SendResult tone="success" title="Sent!">
+          <p className="lz-text">Your {ticker} are on their way</p>
+        </SendResult>
+      </SendScreen>
     );
   }
 
   return (
-    <div>
-      <h2>Send {getTickerByNetwork(network)}</h2>
-      <div style={{ textAlign: 'left' }}>
-        <b>Recipient</b>
-        <div style={{ marginBottom: '10px' }}></div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Input data-testid="recipient-address-input" type="text" placeholder="Enter the recipient's address" onChange={(event) => setToAddress(event.target.value)} value={toAddress} />
-          <Button
-            style={{
-              marginBottom: '10px',
-              marginLeft: '5px',
-              border: '1px solid #282c34',
-              borderRadius: '5px',
-              width: '50px',
-              height: '40px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'white',
-              color: 'black',
-              cursor: 'pointer',
-              paddingLeft: '25px',
-            }}
-            onClick={async () => {
-              const scanned = await scanQr();
-              console.log({ scanned });
-              if (scanned) {
-                setToAddress(scanned);
-              }
-            }}
-          >
-            <Scan />
-          </Button>
-        </div>
-      </div>
-      <hr />
-      <div style={{ textAlign: 'left' }}>
-        <b>Amount</b>
-        <div style={{ marginBottom: '10px' }}></div>
-        <Input type="numbers" data-testid="amount-input" placeholder="0.00" onChange={(event) => setAmount(event.target.value)} />
-        <div style={{ color: 'gray', width: '100%', marginBottom: '15px' }}>
-          <span style={{ fontSize: 16 }}>
-            Available balance: {balance ? formatBalance(balance, getDecimalsByNetwork(network), 8) : ''} {getTickerByNetwork(network)}
-          </span>
-        </div>
-      </div>
+    <SendScreen
+      title={`Send ${ticker}`}
+      showBackButton={!isSending}
+      footer={
+        <>
+          {error ? <SendError>{error}</SendError> : null}
 
-      <br />
-      <div style={{ width: '100%' }}>
-        {error ? (
-          <div style={{ color: 'red', width: '100%', marginBottom: '15px' }}>
-            <span style={{ fontSize: 16 }}>{error}</span>
-          </div>
-        ) : null}
+          {isPreparing ? <SendProgress>loading...</SendProgress> : null}
 
-        {isPreparing ? <span>loading...</span> : null}
+          {!isPreparing && !isPrepared ? (
+            <WideButton data-testid="send-screen-send-button" onClick={prepareTransaction}>
+              <SendIcon />
+              Send
+            </WideButton>
+          ) : null}
 
-        {!isPreparing && !isPrepared ? (
-          <WideButton data-testid="send-screen-send-button" onClick={prepareTransaction}>
-            <SendIcon />
-            Send
-          </WideButton>
-        ) : null}
-
-        {isPrepared ? (
-          <div>
-            {isSending ? (
-              <span>Sending...</span>
+          {isPrepared ? (
+            isSending ? (
+              <SendProgress>Sending...</SendProgress>
             ) : (
-              <>
+              <SendActions>
                 <HodlButton onHold={actualSend}>
                   <SendIcon />
                   Hold to confirm send
                 </HodlButton>
-
-                <button
+                <Button
+                  className="lz-btn--ghost"
                   onClick={() => {
                     setIsPreparing(false);
                     setIsPrepared(false);
                   }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'gray',
-                    textDecoration: 'underline',
-                    cursor: 'pointer',
-                    fontSize: '16px',
-                    marginTop: '10px',
-                  }}
                 >
                   Cancel
-                </button>
-              </>
-            )}
-          </div>
-        ) : null}
-      </div>
-    </div>
+                </Button>
+              </SendActions>
+            )
+          ) : null}
+        </>
+      }
+    >
+      <SendField
+        label="Recipient"
+        data-testid="recipient-address-input"
+        type="text"
+        placeholder="Enter the recipient's address"
+        onChange={(event) => setToAddress(event.target.value)}
+        value={toAddress}
+        onScan={async () => {
+          const scanned = await scanQr();
+          console.log({ scanned });
+          if (scanned) {
+            setToAddress(scanned);
+          }
+        }}
+      />
+
+      <SendAmount
+        label="Amount"
+        type="numbers"
+        data-testid="amount-input"
+        placeholder="0.00"
+        onChange={(event) => setAmount(event.target.value)}
+        ticker={ticker}
+        hint={
+          <>
+            Available balance: {balance ? formatBalance(balance, getDecimalsByNetwork(network), 8) : ''} {ticker}
+          </>
+        }
+      />
+    </SendScreen>
   );
 };
 

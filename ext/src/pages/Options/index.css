@@ -1,0 +1,13 @@
+html,
+body,
+#app-container {
+  height: 100%;
+  margin: 0;
+  background: #000000;
+  color: #ffffff;
+  font-family: Inter-Regular, Arial, sans-serif;
+}
+
+html {
+  color-scheme: dark;
+}

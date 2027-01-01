@@ -1,11 +1,15 @@
+import { Settings } from 'lucide-react';
 import React, { useContext, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 
-import { ThemedText } from '../../components/ThemedText';
+import { RadialGradientScreen } from '../../components/home/RadialGradientScreen';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button } from './DesignSystem';
+import { WideButton } from './DesignSystem';
 import { EStep, InitializationContext } from '@shared/hooks/InitializationContext';
+import { NETWORK_BITCOIN } from '@shared/types/networks';
+
+import './UnlockPassword.css';
 
 export default function UnlockPassword() {
   const navigate = useNavigate();
@@ -29,11 +33,19 @@ export default function UnlockPassword() {
   }, []);
 
   return (
-    <div>
-      <ThemedText type="headline">Unlock your wallet</ThemedText>
-      <ThemedText type="paragraph">Enter password to unlock your wallet</ThemedText>
-
-      <Button onClick={triggerUnlock}>Unlock wallet</Button>
-    </div>
+    <RadialGradientScreen network={NETWORK_BITCOIN}>
+      <header className="unlock-header">
+        <button type="button" className="lz-header-action" aria-label="Settings" data-testid="settings-button" onClick={() => navigate('/settings')}>
+          <Settings size={20} />
+        </button>
+      </header>
+      <div className="unlock-scroll lz-scroll">
+        <main className="unlock-content">
+          <h1 className="lz-title">Unlock your wallet</h1>
+          <p className="unlock-subtitle">Enter password to unlock your wallet</p>
+          <WideButton onClick={triggerUnlock}>Unlock wallet</WideButton>
+        </main>
+      </div>
+    </RadialGradientScreen>
   );
 }

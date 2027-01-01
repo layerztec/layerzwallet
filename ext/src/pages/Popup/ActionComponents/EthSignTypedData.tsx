@@ -1,10 +1,14 @@
+import { Globe } from 'lucide-react';
 import React, { useContext, useState } from 'react';
 
 import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { AskMnemonicContext } from '../../../hooks/AskMnemonicContext';
 import { Messenger } from '../../../modules/messenger';
-import { Button } from '../DesignSystem';
+import { Screen } from '../../../components/Screen';
+import { Button, WideButton } from '../DesignSystem';
 import { EvmWallet } from '@shared/class/evm-wallet';
+
+import '../Action.css';
 
 interface SignTypedDataArgs {
   params: any[];
@@ -58,41 +62,32 @@ export function EthSignTypedData(args: SignTypedDataArgs) {
     window.close();
   };
 
-  const renderParams = () => {
-    return (
-      <textarea
-        readOnly
-        value={JSON.stringify(args.params, null, 2)}
-        style={{
-          width: '100%',
-          height: '200px',
-          fontFamily: 'monospace',
-          fontSize: '14px',
-          padding: '8px',
-          border: '1px solid #ccc',
-          borderRadius: '4px',
-          resize: 'none',
-          overflowY: 'auto',
-          backgroundColor: '#f5f5f5',
-        }}
-      />
-    );
-  };
-
   return (
-    <>
-      <h1>Signature request</h1>
+    <Screen
+      title="Action required"
+      showBackButton={false}
+      bodyClassName="action-body"
+      footer={
+        isLoading ? (
+          <span className="lz-muted action-loading">Loading...</span>
+        ) : (
+          <div className="lz-btn-pair">
+            <WideButton onClick={() => onAllowClick()}>Allow</WideButton>
+            <Button onClick={() => onDenyClick()}>Deny</Button>
+          </div>
+        )
+      }
+    >
+      <h2 className="lz-subtitle">Signature request</h2>
 
-      <span>{renderParams()}</span>
-
-      {isLoading ? (
-        <span>Loading...</span>
-      ) : (
-        <div>
-          <Button onClick={() => onAllowClick()}>Allow</Button>
-          <Button onClick={() => onDenyClick()}>Deny</Button>
+      {args.from ? (
+        <div className="action-origin">
+          <Globe size={16} aria-hidden />
+          <span className="action-origin-text">{args.from}</span>
         </div>
-      )}
-    </>
+      ) : null}
+
+      <pre className="lz-data action-data">{JSON.stringify(args.params, null, 2)}</pre>
+    </Screen>
   );
 }

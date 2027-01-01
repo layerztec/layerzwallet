@@ -1,6 +1,6 @@
 import assert from 'assert';
 import BigNumber from 'bignumber.js';
-import { Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -13,7 +13,10 @@ import { CommonSwap } from '@shared/types/common-swap';
 import { ArkWallet } from '@shared/class/wallets/ark-wallet';
 
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button } from './DesignSystem';
+import { Screen } from '../../components/Screen';
+import { Button, WideButton } from './DesignSystem';
+
+import './Swap.css';
 
 export type SwapXArkClaimParams = {
   swapJson: string;
@@ -102,207 +105,131 @@ const SwapXArkClaim: React.FC = () => {
     navigate('/');
   };
 
+  const title = `${swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} Swap Claim`;
+
   if (claimSuccess) {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ fontSize: '48px', marginBottom: '16px' }}>✅</div>
-        <div style={{ marginBottom: '20px' }}>
-          <h2>Swap Claimed Successfully!</h2>
+      <Screen title={title} network={swap.network} showBackButton={false} bodyClassName="swap-body--done" footer={<WideButton onClick={handleBack}>Back to Wallet</WideButton>}>
+        <div className="lz-result">
+          <div className="lz-result-icon" aria-hidden="true">
+            <Check size={28} />
+          </div>
+          <h2 className="lz-result-title">Swap Claimed Successfully!</h2>
+          <div className="lz-text swap-success-note">
+            {quote && wallet.current instanceof SparkWallet && (
+              <div>
+                <strong>{formatBalance(quote.creditAmountSats.toString(), decimals)} BTC</strong> has been added to your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance
+              </div>
+            )}
+            {wallet.current instanceof ArkWallet && (
+              <div>
+                <strong>{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</strong> has been added to your Arkade balance
+              </div>
+            )}
+          </div>
         </div>
-        <div style={{ padding: '20px', backgroundColor: '#e6f7e6', borderRadius: '8px', marginBottom: '20px' }}>
-          {quote && wallet.current instanceof SparkWallet && (
-            <div>
-              <strong>{formatBalance(quote.creditAmountSats.toString(), decimals)} BTC</strong> has been added to your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance
-            </div>
-          )}
-          {wallet.current instanceof ArkWallet && (
-            <div>
-              <strong>{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</strong> has been added to your Arkade balance
-            </div>
-          )}
-        </div>
-        <Button onClick={handleBack}>Back to Wallet</Button>
-      </div>
+      </Screen>
     );
   }
 
   if (refundSuccess) {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ fontSize: '48px', marginBottom: '16px' }}>✅</div>
-        <div style={{ marginBottom: '20px' }}>
-          <h2>Swap Refunded Successfully!</h2>
+      <Screen title={title} network={swap.network} showBackButton={false} bodyClassName="swap-body--done" footer={<WideButton onClick={handleBack}>Back to Wallet</WideButton>}>
+        <div className="lz-result">
+          <div className="lz-result-icon" aria-hidden="true">
+            <Check size={28} />
+          </div>
+          <h2 className="lz-result-title">Swap Refunded Successfully!</h2>
+          <div className="lz-text swap-success-note">Your Bitcoin has been sent back to your wallet</div>
         </div>
-        <div style={{ padding: '20px', backgroundColor: '#e6f7e6', borderRadius: '8px', marginBottom: '20px' }}>Your Bitcoin has been sent back to your wallet</div>
-        <Button onClick={handleBack}>Back to Wallet</Button>
-      </div>
+      </Screen>
     );
   }
 
+  const claimDisabled = disabled || (wallet.current instanceof SparkWallet && !quote);
+
   return (
-    <div>
-      <div style={{ marginBottom: '20px' }}>
-        <h2>{swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} Swap Claim</h2>
-      </div>
-
-      {isLoading && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '20px' }}>
-          <Loader2 className="animate-spin" size={24} />
-          <span style={{ marginLeft: '10px' }}>Loading swap details...</span>
-        </div>
-      )}
-
-      {error && <div style={{ color: 'red', padding: '10px', backgroundColor: '#ffe6e6', borderRadius: '4px', marginBottom: '20px' }}>{error}</div>}
-
-      {!isLoading && (
-        <div>
-          {/* Swap Details Card */}
-          <div
-            style={{
-              marginBottom: '24px',
-              padding: '20px',
-              backgroundColor: '#f8f9fa',
-              borderRadius: '12px',
-              border: '1px solid #e0e0e0',
-            }}
-          >
-            <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600' }}>Swap Details</h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  paddingBottom: '8px',
-                  borderBottom: '1px solid #e0e0e0',
-                }}
-              >
-                <span style={{ color: '#666', fontSize: '14px' }}>Amount In:</span>
-                <span style={{ fontSize: '14px', fontWeight: '500' }}>{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</span>
-              </div>
-
-              {/* Calculate and show network fee for Spark only */}
-              {quote && wallet.current instanceof SparkWallet && (
-                <>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      paddingBottom: '8px',
-                      borderBottom: '1px solid #e0e0e0',
-                    }}
-                  >
-                    <span style={{ color: '#666', fontSize: '14px' }}>Network Fee:</span>
-                    <span style={{ fontSize: '14px', fontWeight: '500' }}>
-                      {(() => {
-                        const amountInBN = new BigNumber(swap.amount.toString());
-                        const creditAmountBN = new BigNumber(quote.creditAmountSats.toString());
-                        const networkFee = amountInBN.minus(creditAmountBN);
-                        return formatBalance(networkFee.toString(), decimals);
-                      })()}{' '}
-                      BTC
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      paddingBottom: '8px',
-                      borderBottom: '1px solid #e0e0e0',
-                    }}
-                  >
-                    <span style={{ color: '#666', fontSize: '14px' }}>You will receive:</span>
-                    <span style={{ fontSize: '14px', fontWeight: '500', color: '#4CAF50' }}>{formatBalance(quote.creditAmountSats.toString(), decimals)} BTC</span>
-                  </div>
-                </>
-              )}
-
-              {/* For Ark, just show the amount */}
-              {wallet.current instanceof ArkWallet && (
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    paddingBottom: '8px',
-                    borderBottom: '1px solid #e0e0e0',
-                  }}
-                >
-                  <span style={{ color: '#666', fontSize: '14px' }}>You will receive:</span>
-                  <span style={{ fontSize: '14px', fontWeight: '500', color: '#4CAF50' }}>{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</span>
-                </div>
-              )}
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <span style={{ color: '#666', fontSize: '14px' }}>Destination:</span>
-                <span style={{ fontSize: '14px', fontWeight: '500' }}>{swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} Balance</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Info Text */}
-          <div
-            style={{
-              marginBottom: '24px',
-              padding: '16px',
-              backgroundColor: '#e3f2fd',
-              borderRadius: '8px',
-              border: '1px solid #bbdefb',
-            }}
-          >
-            <div style={{ fontSize: '14px', color: '#1976d2', lineHeight: '1.4' }}>
-              You can claim this swap to receive Bitcoin on your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance, or refund it to get your sats back to your Bitcoin wallet.
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <Button
-              onClick={handleClaim}
-              disabled={disabled || (wallet.current instanceof SparkWallet && !quote)}
-              style={{
-                backgroundColor: disabled || (wallet.current instanceof SparkWallet && !quote) ? '#ccc' : '#4CAF50',
-                color: 'white',
-                padding: '12px 24px',
-                fontSize: '16px',
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-              }}
-            >
+    <Screen
+      title={title}
+      network={swap.network}
+      footer={
+        !isLoading ? (
+          <div className="lz-btn-pair swap-actions">
+            <WideButton onClick={handleClaim} disabled={claimDisabled}>
               {isClaiming && <Loader2 className="animate-spin" size={16} />}
               {isClaiming ? 'Claiming...' : 'Claim Swap'}
-            </Button>
+            </WideButton>
 
-            <Button
-              onClick={handleRefund}
-              disabled={disabled}
-              style={{
-                backgroundColor: disabled ? '#ccc' : '#f44336',
-                color: 'white',
-                padding: '12px 24px',
-                fontSize: '16px',
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-              }}
-            >
+            <Button className="lz-btn--danger" onClick={handleRefund} disabled={disabled}>
               {isRefunding && <Loader2 className="animate-spin" size={16} />}
               {isRefunding ? 'Refunding...' : 'Refund Swap'}
             </Button>
           </div>
+        ) : undefined
+      }
+    >
+      {isLoading && (
+        <div className="lz-loading">
+          <Loader2 className="animate-spin" size={24} />
+          <span>Loading swap details...</span>
         </div>
       )}
-    </div>
+
+      {error && <div className="lz-alert">{error}</div>}
+
+      {!isLoading && (
+        <>
+          <div className="lz-card">
+            <h3 className="swap-card-title">Swap Details</h3>
+
+            <div className="lz-row">
+              <span className="lz-row-label">Amount In:</span>
+              <span className="lz-row-value">{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</span>
+            </div>
+
+            {/* Calculate and show network fee for Spark only */}
+            {quote && wallet.current instanceof SparkWallet && (
+              <>
+                <div className="lz-row">
+                  <span className="lz-row-label">Network Fee:</span>
+                  <span className="lz-row-value">
+                    {(() => {
+                      const amountInBN = new BigNumber(swap.amount.toString());
+                      const creditAmountBN = new BigNumber(quote.creditAmountSats.toString());
+                      const networkFee = amountInBN.minus(creditAmountBN);
+                      return formatBalance(networkFee.toString(), decimals);
+                    })()}{' '}
+                    BTC
+                  </span>
+                </div>
+
+                <div className="lz-row">
+                  <span className="lz-row-label">You will receive:</span>
+                  <span className="lz-row-value lz-success">{formatBalance(quote.creditAmountSats.toString(), decimals)} BTC</span>
+                </div>
+              </>
+            )}
+
+            {/* For Ark, just show the amount */}
+            {wallet.current instanceof ArkWallet && (
+              <div className="lz-row">
+                <span className="lz-row-label">You will receive:</span>
+                <span className="lz-row-value lz-success">{formatBalance(swap.amount.toString(), getDecimalsByNetwork(swap.network))} BTC</span>
+              </div>
+            )}
+
+            <div className="lz-row">
+              <span className="lz-row-label">Destination:</span>
+              <span className="lz-row-value">{swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} Balance</span>
+            </div>
+          </div>
+
+          <p className="lz-muted swap-info">
+            You can claim this swap to receive Bitcoin on your {swap.network === NETWORK_SPARK ? 'Spark' : 'Arkade'} balance, or refund it to get your sats back to your Bitcoin wallet.
+          </p>
+        </>
+      )}
+    </Screen>
   );
 };
 

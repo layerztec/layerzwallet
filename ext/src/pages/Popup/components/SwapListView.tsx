@@ -1,4 +1,3 @@
-import { ArrowUpDown } from 'lucide-react';
 import React, { useContext, useImperativeHandle, forwardRef } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -14,6 +13,8 @@ import { capitalizeFirstLetter } from '@shared/modules/string-utils';
 import { BackgroundCaller } from '../../../modules/background-caller';
 import { SwapXArkClaimParams } from '../SwapXArkClaim';
 import { SwapDetailsParams } from '../SwapDetails';
+import { SectionContainer } from '../../../components/home/SectionContainer';
+import '../../../components/home/HomeSections.css';
 
 interface SwapItemProps {
   swap: CommonSwap;
@@ -52,52 +53,38 @@ const SwapItem: React.FC<SwapItemProps> = ({ swap }) => {
     navigate('/swap-details', { state: params });
   };
 
+  const isClaimable = (swap.network === NETWORK_SPARK || swap.network === NETWORK_ARK || swap.network === NETWORK_ARK_MUTINYNET) && swap.status === 'claimable';
+
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        padding: '8px 0',
-        borderBottom: '1px solid #eee',
-        cursor: 'pointer',
-      }}
-      onClick={handleSwapPress}
-    >
-      <div style={{ width: '24px', textAlign: 'center', fontSize: '16px' }}>{getSwapIcon()}</div>
+    <div className="home-swap-row" role="button" tabIndex={0} onClick={handleSwapPress} onKeyDown={(e) => (e.key === 'Enter' && e.target === e.currentTarget ? handleSwapPress() : undefined)}>
+      <span className="home-swap-icon" aria-hidden>
+        {getSwapIcon()}
+      </span>
 
-      <div style={{ flex: 1, marginLeft: '12px' }}>
-        <div style={{ fontSize: '14px', fontWeight: '500' }}>{amount}</div>
-        <div style={{ fontSize: '12px', color: '#666' }}>{formatSwapDate()}</div>
-        {swap.targetConfirmations && (
-          <div style={{ fontSize: '12px', color: '#666' }}>
+      <span>
+        <span className="home-swap-amount">{amount}</span>
+        <span className="home-swap-meta">{formatSwapDate()}</span>
+        {swap.targetConfirmations ? (
+          <span className="home-swap-meta">
             {swap.confirmations} / {swap.targetConfirmations} confirmations
-          </div>
-        )}
-      </div>
+          </span>
+        ) : null}
+      </span>
 
-      <div style={{ textAlign: 'right' }}>
-        {(swap.network === NETWORK_SPARK || swap.network === NETWORK_ARK || swap.network === NETWORK_ARK_MUTINYNET) && swap.status === 'claimable' ? (
-          <button
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              backgroundColor: '#4CAF50',
-              color: 'white',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer',
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleClaim();
-            }}
-          >
-            Claim
-          </button>
-        ) : (
-          <div style={{ fontSize: '12px', color: '#666' }}>{capitalizeFirstLetter(swap.status)}</div>
-        )}
-      </div>
+      {isClaimable ? (
+        <button
+          type="button"
+          className="lz-btn home-swap-claim"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleClaim();
+          }}
+        >
+          Claim
+        </button>
+      ) : (
+        <span className="home-swap-status">{capitalizeFirstLetter(swap.status)}</span>
+      )}
     </div>
   );
 };
@@ -118,34 +105,11 @@ const SwapListView = forwardRef<{ refresh: () => void }>((props, ref) => {
   }
 
   return (
-    <div
-      style={{
-        marginBottom: '20px',
-        border: '1px solid #ddd',
-        borderRadius: '8px',
-        backgroundColor: '#0c1f6c',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          padding: '12px 16px',
-          borderBottom: '1px solid #eee',
-          backgroundColor: '#0c1f6c',
-          borderRadius: '8px 8px 0 0',
-        }}
-      >
-        <ArrowUpDown size={16} style={{ marginRight: '8px' }} />
-        <span style={{ fontSize: '14px', fontWeight: '600' }}>Swaps</span>
-      </div>
-
-      <div style={{ padding: '8px 16px' }}>
-        {swaps.map((swap) => (
-          <SwapItem key={swap.id} swap={swap} />
-        ))}
-      </div>
-    </div>
+    <SectionContainer title="Swaps">
+      {swaps.map((swap) => (
+        <SwapItem key={swap.id} swap={swap} />
+      ))}
+    </SectionContainer>
   );
 });
 

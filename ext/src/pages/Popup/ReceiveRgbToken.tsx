@@ -1,6 +1,6 @@
 import assert from 'assert';
 import writeQR from '@paulmillr/qr';
-import { ArrowDownRightIcon, ClipboardCopy } from 'lucide-react';
+import { ArrowDownRightIcon, Check, ClipboardCopy, Clock } from 'lucide-react';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -14,9 +14,11 @@ import { NETWORK_RGB, NETWORK_RGB_TESTNET } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 
 import { BackgroundCaller } from '../../modules/background-caller';
-import { ThemedText } from '../../components/ThemedText';
+import { Screen } from '../../components/Screen';
 import RgbBackupBanner from './components/RgbBackupBanner';
 import { Button, Input, Select, WideButton } from './DesignSystem';
+
+import './Receive.css';
 
 type ReceiveResult = {
   invoice: string;
@@ -155,10 +157,9 @@ const ReceiveRgbToken: React.FC = () => {
 
   if (!isRgb) {
     return (
-      <div>
-        <ThemedText type="headline">Receive</ThemedText>
-        <p style={{ color: '#ff8a8a' }}>Switch to an RGB network to receive assets.</p>
-      </div>
+      <Screen title="Receive">
+        <p className="lz-alert">Switch to an RGB network to receive assets.</p>
+      </Screen>
     );
   }
 
@@ -200,126 +201,105 @@ const ReceiveRgbToken: React.FC = () => {
   if (received) {
     const display = formatExactAmount(received.delta, received.decimals);
     return (
-      <div style={{ position: 'relative' }}>
-        <ThemedText type="headline">{received.confirmed ? 'Received' : 'Incoming'}</ThemedText>
-        <div style={{ textAlign: 'center', padding: '20px' }} data-testid={received.confirmed ? 'rgb-received-confirmed' : 'rgb-received-pending'}>
-          <div style={{ color: received.confirmed ? '#4CAF50' : '#E0A800', fontSize: '48px', marginBottom: '20px' }}>{received.confirmed ? '✓' : '…'}</div>
-          <h2 style={{ color: received.confirmed ? '#4CAF50' : '#E0A800', marginBottom: '15px' }}>
-            <ThemedText type="headline">
-              +{display} {received.symbol}
-            </ThemedText>
+      <Screen title={received.confirmed ? 'Received' : 'Incoming'} bodyClassName="receive-body receive-body--done" footer={<WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>}>
+        <div className="lz-result" data-testid={received.confirmed ? 'rgb-received-confirmed' : 'rgb-received-pending'}>
+          <div className={received.confirmed ? 'lz-result-icon' : 'lz-result-icon lz-result-icon--pending'} aria-hidden="true">
+            {received.confirmed ? <Check size={28} /> : <Clock size={28} />}
+          </div>
+          <h2 className="lz-result-title">
+            +{display} {received.symbol}
           </h2>
-          <div style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>{received.name}</div>
-          {!received.confirmed ? <div style={{ color: '#666', fontSize: '14px', marginBottom: '15px' }}>Waiting for one confirmation, about 10 minutes. You can spend it after that.</div> : null}
-          <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
+          <div className="lz-muted receive-success-name">{received.name}</div>
+          {!received.confirmed ? <div className="lz-muted receive-success-note">Waiting for one confirmation, about 10 minutes. You can spend it after that.</div> : null}
         </div>
-      </div>
+      </Screen>
     );
   }
 
   const selectedAsset = selectedAssetId === ANY_ASSET ? (knownAssets.length === 1 ? knownAssets[0] : undefined) : knownAssets.find((asset) => asset.id === selectedAssetId);
-  const linkStyle: React.CSSProperties = {
-    background: 'none',
-    border: 'none',
-    color: 'rgba(255,255,255,0.85)',
-    textDecoration: 'underline',
-    cursor: 'pointer',
-    fontSize: 14,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-  };
+  const formShown = Boolean(result && showOptions);
+  // Boxed when it is all the screen has to show; a line under the form or the request otherwise.
+  const errorNote = error ? (
+    <div className={result ? 'lz-error receive-error' : 'lz-alert receive-alert'} data-testid="ReceiveRgb.Error">
+      {error}
+    </div>
+  ) : null;
 
   return (
-    <div style={{ position: 'relative' }}>
-      <ThemedText type="headline">Receive</ThemedText>
-
+    <Screen
+      title="Receive"
+      bodyClassName="receive-body"
+      footer={
+        result ? (
+          <WideButton onClick={() => navigate('/')}>Done</WideButton>
+        ) : !isGenerating ? (
+          <WideButton onClick={() => generate()} data-testid="ReceiveRgb.Retry">
+            Try again
+          </WideButton>
+        ) : undefined
+      }
+    >
       {/* A request is shown also when its backup did not go through: it must not be shown without saying so. Once the
           notice has reopened the wallet or replaced it with its cloud copy, the request on screen may be unknown to
           it, and an error from before is over: ask the wallet again, for what the form shows. */}
-      <RgbBackupBanner
-        onRecovered={() => {
-          setResult(null);
-          applyOptions();
-        }}
-      />
-
-      {/* The box takes the size of the code: a request is several times longer than an address, and its code is larger than the 200px placeholder. */}
-      <div
-        data-testid="ReceiveRgb.QrBox"
-        style={{
-          width: 'fit-content',
-          minWidth: '200px',
-          minHeight: '200px',
-          backgroundColor: '#e0e0e0',
-          margin: '12px auto 0',
-          borderRadius: '10px',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          color: '#555',
-        }}
-      >
-        {result && qrSrc ? <img src={qrSrc} alt="payment request qr" data-testid="ReceiveRgb.Qr" style={{ display: 'block' }} /> : isGenerating ? 'Preparing…' : null}
+      <div className="receive-banner">
+        <RgbBackupBanner
+          onRecovered={() => {
+            setResult(null);
+            applyOptions();
+          }}
+        />
       </div>
+
+      {result || isGenerating ? (
+        <div data-testid="ReceiveRgb.QrBox" className={result && qrSrc ? 'lz-qr receive-qr receive-qr--large' : 'lz-qr receive-qr receive-qr--large receive-qr--empty'}>
+          {result && qrSrc ? (
+            <img src={qrSrc} alt="payment request qr" data-testid="ReceiveRgb.Qr" />
+          ) : isGenerating ? (
+            <>
+              <span className="lz-spinner" />
+              Preparing…
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {result ? (
         <>
-          <div
-            data-testid="ReceiveRgb.Invoice"
-            style={{
-              wordBreak: 'break-all',
-              background: 'rgba(255,255,255,0.08)',
-              border: '1px solid rgba(255,255,255,0.18)',
-              borderRadius: 8,
-              padding: 10,
-              margin: '15px 0',
-              fontFamily: 'monospace',
-              fontSize: 11,
-              color: 'white',
-            }}
-          >
+          <div className="lz-data" data-testid="ReceiveRgb.Invoice">
             {result.invoice}
           </div>
 
-          <Button onClick={copyInvoice} data-testid="ReceiveRgb.Copy" style={{ marginBottom: 10 }}>
-            <ClipboardCopy /> {copied ? 'Copied!' : 'Copy request'}
+          <Button onClick={copyInvoice} data-testid="ReceiveRgb.Copy">
+            <ClipboardCopy size={16} />
+            {copied ? 'Copied!' : 'Copy request'}
           </Button>
 
-          <p style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, lineHeight: '18px' }}>
+          <p className="lz-muted receive-note">
             Show this code to the sender or send them the request. It works for one payment
             {result.expirationTimestamp ? ` and expires ${new Date(result.expirationTimestamp * 1000).toLocaleString()}` : ''}.
           </p>
         </>
       ) : null}
 
-      {error ? (
-        <div style={{ color: 'red', width: '100%', margin: '15px 0' }} data-testid="ReceiveRgb.Error">
-          <span style={{ fontSize: 16 }}>{error}</span>
-        </div>
-      ) : null}
-
-      {!result && !isGenerating ? (
-        <WideButton onClick={() => generate()} data-testid="ReceiveRgb.Retry">
-          Try again
-        </WideButton>
-      ) : null}
+      {formShown ? null : errorNote}
 
       {result && !showOptions ? (
-        <div style={{ textAlign: 'center', marginBottom: 12 }}>
-          <button onClick={() => setShowOptions(true)} style={linkStyle} data-testid="ReceiveRgb.Options">
+        <div>
+          <button type="button" className="lz-link receive-link" onClick={() => setShowOptions(true)} data-testid="ReceiveRgb.Options">
             Set amount
           </button>
         </div>
       ) : null}
 
-      {result && showOptions ? (
-        <>
+      {formShown ? (
+        <div className="receive-form">
           {knownAssets.length > 1 ? (
-            <div style={{ textAlign: 'left', marginTop: 16 }}>
-              <b>Asset</b>
-              <div style={{ marginBottom: 10 }}></div>
-              <Select value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} data-testid="ReceiveRgb.AssetSelect">
+            <>
+              <label className="lz-label" htmlFor="receive-rgb-asset">
+                Asset
+              </label>
+              <Select id="receive-rgb-asset" value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} data-testid="ReceiveRgb.AssetSelect">
                 <option value={ANY_ASSET}>Any</option>
                 {knownAssets.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -327,31 +307,37 @@ const ReceiveRgbToken: React.FC = () => {
                   </option>
                 ))}
               </Select>
-            </div>
+            </>
           ) : null}
 
-          <div style={{ textAlign: 'left', marginTop: 16 }}>
-            <b>Amount{selectedAsset ? ` (${selectedAsset.symbol || selectedAsset.name})` : ''}</b>
-            <div style={{ marginBottom: 10 }}></div>
-            <Input type="text" inputMode="decimal" placeholder="Any amount" value={amountStr} onChange={(e) => setAmountStr(e.target.value.replace(/[^0-9.,]/g, ''))} data-testid="ReceiveRgb.Amount" />
-          </div>
+          <label className="lz-label receive-label" htmlFor="receive-rgb-amount">
+            Amount{selectedAsset ? ` (${selectedAsset.symbol || selectedAsset.name})` : ''}
+          </label>
+          <Input
+            id="receive-rgb-amount"
+            type="text"
+            inputMode="decimal"
+            placeholder="Any amount"
+            value={amountStr}
+            onChange={(e) => setAmountStr(e.target.value.replace(/[^0-9.,]/g, ''))}
+            data-testid="ReceiveRgb.Amount"
+          />
 
-          <div style={{ margin: '16px 0' }}>
-            <WideButton onClick={applyOptions} disabled={isGenerating} data-testid="ReceiveRgb.Submit">
-              {isGenerating ? 'Updating…' : 'Update request'}
-            </WideButton>
-          </div>
-        </>
+          <Button className="lz-btn--block" onClick={applyOptions} disabled={isGenerating} data-testid="ReceiveRgb.Submit">
+            {isGenerating ? 'Updating…' : 'Update request'}
+          </Button>
+
+          {errorNote}
+        </div>
       ) : null}
 
-      {result ? <WideButton onClick={() => navigate('/')}>Done</WideButton> : null}
-
-      <div style={{ textAlign: 'center', marginTop: 16 }}>
-        <button onClick={() => navigate('/receive')} style={linkStyle} data-testid="ReceiveRgb.SatsLink">
-          <ArrowDownRightIcon size={16} /> Receive sats instead
+      <div>
+        <button type="button" className="lz-link receive-link" onClick={() => navigate('/receive')} data-testid="ReceiveRgb.SatsLink">
+          <ArrowDownRightIcon size={16} />
+          Receive sats instead
         </button>
       </div>
-    </div>
+    </Screen>
   );
 };
 

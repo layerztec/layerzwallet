@@ -1,6 +1,5 @@
-import { SettingsIcon } from 'lucide-react';
 import React, { useCallback, useContext } from 'react';
-import { Navigate, Route, HashRouter as Router, Routes, useNavigate } from 'react-router';
+import { Navigate, Route, HashRouter as Router, Routes } from 'react-router';
 import { SWRConfig } from 'swr';
 
 import '../../modules/breeze-adapter'; // needed to be imported before we can use BreezWallet
@@ -20,7 +19,6 @@ import { ScanQrContextProvider } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { Messenger } from '../../modules/messenger';
 import Action from './Action';
-import { Card } from './DesignSystem';
 import Home from './Home';
 import OnboardingCreatePassword from './OnboardingCreatePassword';
 import OnboardingCreateWallet from './OnboardingCreateWallet';
@@ -52,7 +50,6 @@ import NftGallery from './NftGallery';
 import Nft from './Nft';
 
 const AppContent: React.FC = () => {
-  const navigate = useNavigate();
   const { step } = useContext(InitializationContext);
 
   const Content: React.FC = useCallback(() => {
@@ -125,22 +122,18 @@ const AppContent: React.FC = () => {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/transaction-success" element={<TransactionSuccessEvm />} />
             <Route path="/action" element={<Action />} />
-            <Route path="/" element={<Navigate to="/home" replace />} />
+            <Route path="*" element={<Navigate to="/home" replace />} />
           </Routes>
         );
     }
   }, [step]);
 
+  // Wallet screens paint their own background; the onboarding steps share one.
+  const isWallet = step === EStep.READY || step === EStep.UNLOCK_PASSWORD;
+
   return (
-    <div className="App">
-      <header className="App-header">
-        <div style={{ position: 'absolute', top: 0, right: 20 }}>
-          <SettingsIcon onClick={() => navigate('/settings')} data-testid="settings-button" />
-        </div>
-        <Card>
-          <Content />
-        </Card>
-      </header>
+    <div className={isWallet ? 'App' : 'App App--onboarding'}>
+      <Content />
     </div>
   );
 };

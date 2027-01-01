@@ -8,6 +8,8 @@ import { useRgbBackupStatus } from '@shared/hooks/useRgbBackupStatus';
 
 import { BackgroundCaller } from '../../../modules/background-caller';
 
+import './RgbBackupBanner.css';
+
 // Persistent banner for the RGB backup ledger (see .agents/rgb.md). `onRecovered`: called after the notice has
 // reopened or restored the wallet, for a page that holds an error from before.
 const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }) => {
@@ -73,45 +75,16 @@ const RgbBackupBanner: React.FC<{ onRecovered?: () => void }> = ({ onRecovered }
   };
 
   const isWarning = isFailed || isClosed;
-  const accent = isWarning ? '#ffb86b' : 'rgba(255, 255, 255, 0.9)';
+  const className = ['rgb-backup-banner', isWarning ? 'rgb-backup-banner--warning' : '', isRetrying ? 'rgb-backup-banner--busy' : ''].filter(Boolean).join(' ');
 
   return (
-    <div
-      onClick={handlePress}
-      data-testid={isClosed ? 'RgbWalletClosed' : 'RgbBackupBanner'}
-      style={{
-        cursor: isRetrying ? 'wait' : 'pointer',
-        opacity: isRetrying ? 0.85 : 1,
-        background: 'rgba(255, 255, 255, 0.06)',
-        border: '1px solid rgba(255, 255, 255, 0.18)',
-        borderRadius: 10,
-        padding: 12,
-        margin: '8px 0',
-        color: 'white',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-        <div
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: accent,
-          }}
-        >
-          {isRetrying ? <Loader2 size={18} className="rgb-backup-spin" /> : isWarning ? <AlertTriangle size={18} /> : <CloudUpload size={18} />}
-        </div>
-        <div style={{ fontSize: 14, fontWeight: 600, flex: 1 }}>{title}</div>
+    <div onClick={handlePress} data-testid={isClosed ? 'RgbWalletClosed' : 'RgbBackupBanner'} className={className}>
+      <div className="rgb-backup-banner-icon">{isRetrying ? <Loader2 size={18} className="rgb-backup-banner-spin" /> : isWarning ? <AlertTriangle size={18} /> : <CloudUpload size={18} />}</div>
+      <div className="rgb-backup-banner-text">
+        <div className="rgb-backup-banner-title">{title}</div>
+        <div className="rgb-backup-banner-detail">{detail}</div>
+        {retryError ? <div className="rgb-backup-banner-error">{retryError}</div> : null}
       </div>
-      <div style={{ fontSize: 12, color: 'rgba(255, 255, 255, 0.8)', lineHeight: '17px', paddingLeft: 38 }}>{detail}</div>
-      {retryError ? <div style={{ fontSize: 12, color: '#ffb1b1', marginTop: 6, paddingLeft: 38 }}>{retryError}</div> : null}
-      <style>
-        {`@keyframes rgb-backup-spin { to { transform: rotate(360deg); } }
-          .rgb-backup-spin { animation: rgb-backup-spin 1s linear infinite; transform-origin: center; }`}
-      </style>
     </div>
   );
 };

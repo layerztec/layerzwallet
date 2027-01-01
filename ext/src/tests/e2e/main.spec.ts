@@ -11,6 +11,7 @@ import {
   getPopupPage,
   helperImportWallet,
   helperPassRgbCheck,
+  helperSelectNetwork,
   sleep,
 } from './helpers';
 import BigNumber from 'bignumber.js';
@@ -18,7 +19,7 @@ import BigNumber from 'bignumber.js';
 test('receive address on receive screen is correct', async ({ page, extensionId }) => {
   await helperImportWallet(page, extensionId);
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
-  await page.getByText(/Rootstock/).click();
+  await helperSelectNetwork(page, 'rootstock');
   await page.getByText(/Receive/).click();
   await expect(page).toHaveURL(new RegExp(`${extensionId}/popup.html#/receive`));
 
@@ -35,7 +36,7 @@ test('receive address on receive screen is correct', async ({ page, extensionId 
 test('switch account and verify receive address', async ({ page, extensionId }) => {
   await helperImportWallet(page, extensionId);
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
-  await page.getByText(/Rootstock/).click();
+  await helperSelectNetwork(page, 'rootstock');
 
   await page.getByTestId('settings-button').click();
   await page.selectOption('select[id="account-select"]', '1'); // Select "Account 1"
@@ -48,6 +49,14 @@ test('switch account and verify receive address', async ({ page, extensionId }) 
   // Assuming the receive address changes based on the account
   await expect(page.locator('body')).toContainText('0x6Fac', { timeout: 33000 });
   await expect(page.locator('body')).toContainText('4Ab9C0', { timeout: 33000 });
+
+  // the pocket switcher on Home changes the account too
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+  await page.getByTestId('PocketSwitcherTrigger').click();
+  await page.getByTestId('pocket-option-0').click();
+  await page.getByText(/Receive/).click();
+  await expect(page.locator('body')).toContainText('0x9858', { timeout: 33000 });
+  await expect(page.locator('body')).toContainText('aEda94', { timeout: 33000 });
 });
 
 test('can send coins to second account, and verify balance', async ({ page, extensionId }) => {
@@ -71,15 +80,18 @@ test('can send coins to second account, and verify balance', async ({ page, exte
   await helperImportWallet(page, extensionId, process.env.TEST_MNEMONIC);
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
 
-  // Testnet is not visible by default
-  await expect(page.getByText(/Sepolia/)).not.toBeVisible();
+  // Testnet is not offered by default
+  await page.getByTestId('NetworkSwitcherTrigger').click();
+  await expect(page.getByTestId('network-option-rootstock')).toBeVisible();
+  await expect(page.getByTestId('network-option-sepolia')).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // Enabling all testnets
   await page.getByTestId('settings-button').click();
   await page.selectOption('select[id="setting-showTestnets"]', 'ON');
   await page.goto(`chrome-extension://${extensionId}/popup.html`); // Navigate back to home
 
-  await page.getByText(/Sepolia/).click();
+  await helperSelectNetwork(page, 'sepolia');
   await new Promise((resolve) => setTimeout(resolve, 5_000)); // sleep, waiting for balance to load on screen
 
   const messagesDiv = await page.locator('[id="home-balance"]');
@@ -95,7 +107,9 @@ test('can send coins to second account, and verify balance', async ({ page, exte
 
   await page.getByText(/Receive/).click();
   await page.getByTestId('copy-to-clipboard').click();
+  await expect(page.getByText('Copied!')).toBeVisible(); // the write to the clipboard is done: leaving the page earlier loses it
 
+  await page.goto(`chrome-extension://${extensionId}/popup.html`); // the settings button is on home
   await page.getByTestId('settings-button').click();
   await page.selectOption('select[id="account-select"]', '0'); // Switch to "Account 0"
   await page.goto(`chrome-extension://${extensionId}/popup.html`); // Navigate back to home
@@ -124,6 +138,7 @@ test('can send coins to second account, and verify balance', async ({ page, exte
   await new Promise((resolve) => setTimeout(resolve, 30_000)); // waiting for tx to confirm
   //
 
+  await page.goto(`chrome-extension://${extensionId}/popup.html`); // the settings button is on home
   await page.getByTestId('settings-button').click();
   await page.selectOption('select[id="account-select"]', '1'); // Switch to "Account 1"
   await page.goto(`chrome-extension://${extensionId}/popup.html`); // Navigate back to home
@@ -161,6 +176,9 @@ test('open popup and perform a personal sign', async ({ page, extensionId }) => 
   await page.locator('[id="personalSign"]').click();
   await sleep(3000); // allow page to actually open
 
+  // the approval screen says who asks and what is signed
+  await expect(getPopupPage(page).getByText('metamask.github.io', { exact: true })).toBeVisible();
+  await expect(getPopupPage(page).locator('body')).toContainText('Example `personal_sign` message');
   await getPopupPage(page).getByRole('button', { name: 'Allow' }).click(); // allow signature
   await getPopupPage(page).getByTestId('password-provider-input2').fill('qwerty');
   await getPopupPage(page).getByText('Unlock', { exact: true }).click();
@@ -187,7 +205,7 @@ test('can switch network', async ({ page, extensionId }) => {
   // navigating to our ext to change the network
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
   // await page.selectOption('[id="networkSelect"]', 'optimism');
-  await page.getByRole('button', { name: 'Rootstock' }).click(); // allow connecting to the Dapp
+  await helperSelectNetwork(page, 'rootstock');
 
   // navigating back to the dapp to check current network. reloading the dapp
   // drops its EIP-6963 provider selection, so we must re-select it; the dapp

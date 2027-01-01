@@ -1,6 +1,6 @@
 import assert from 'assert';
 import BigNumber from 'bignumber.js';
-import { Scan, SendIcon } from 'lucide-react';
+import { SendIcon } from 'lucide-react';
 import React, { useContext, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -15,10 +15,13 @@ import { formatBalance, formatExactAmount } from '@shared/modules/string-utils';
 import { isRgbNetwork, NETWORK_RGB } from '@shared/types/networks';
 import { CachedTokenInfo } from '@shared/types/token-info';
 
+import { SendActions, SendAddress, SendAlert, SendAmount, SendError, SendField, SendProgress, SendResult, SendRow, SendScreen, SendSection, SendSelect } from '../../components/send/SendParts';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button, HodlButton, Input, Select, WideButton } from './DesignSystem';
+import { Button, HodlButton, WideButton } from './DesignSystem';
+
+import './Send.css';
 
 enum Step {
   Init,
@@ -79,10 +82,9 @@ const SendRgb: React.FC = () => {
 
   if (!isRgbNetwork(network)) {
     return (
-      <div>
-        <h2>Send</h2>
-        <p style={{ color: '#ff8a8a' }}>Switch to an RGB network to send RGB assets.</p>
-      </div>
+      <SendScreen title="Send">
+        <SendAlert>Switch to an RGB network to send RGB assets.</SendAlert>
+      </SendScreen>
     );
   }
 
@@ -197,16 +199,15 @@ const SendRgb: React.FC = () => {
 
   if (step === Step.Sent) {
     const sent = notBackedUp ? rgbSentNotBackedUpText(notBackedUp, sentAssetId ? sendState : undefined) : RGB_SEND_STATE_TEXT[sendState];
-    const color = sendState === 'failed' ? '#FF6B6B' : sendState === 'waiting_receiver' ? '#E0A800' : '#4CAF50';
+    const tone = sendState === 'failed' ? 'error' : sendState === 'waiting_receiver' ? 'pending' : 'success';
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }} data-testid={`rgb-send-state-${sendState}`}>
-        <div style={{ color, fontSize: 48, marginBottom: 20 }}>{sendState === 'failed' ? '✕' : sendState === 'waiting_receiver' ? '…' : '✓'}</div>
-        <h2 style={{ color, marginBottom: 15 }}>{sent.title}</h2>
-        <p style={{ color: '#ccc', marginBottom: 6 }}>{sent.text}</p>
-        {notBackedUp && !notBackedUp.paused ? <p style={{ color: '#ffb86b', fontSize: 12, marginBottom: 6 }}>Retry the backup from the notice on the wallet home.</p> : null}
-        {txid ? <p style={{ color: '#888', fontSize: 12, wordBreak: 'break-all', marginBottom: 18 }}>txid: {txid}</p> : null}
-        <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
-      </div>
+      <SendScreen title="Send" showBackButton={false} footer={<WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>}>
+        <SendResult tone={tone} title={sent.title} data-testid={`rgb-send-state-${sendState}`}>
+          <p className="lz-text">{sent.text}</p>
+          {notBackedUp && !notBackedUp.paused ? <p className="lz-warning">Retry the backup from the notice on the wallet home.</p> : null}
+          {txid ? <p className="lz-mono lz-muted">txid: {txid}</p> : null}
+        </SendResult>
+      </SendScreen>
     );
   }
 
@@ -226,89 +227,102 @@ const SendRgb: React.FC = () => {
   };
 
   return (
-    <div>
-      <h2>Send {isInvoiceMode || presetAssetId ? 'RGB asset' : nativeTicker}</h2>
+    <SendScreen
+      title={`Send ${isInvoiceMode || presetAssetId ? 'RGB asset' : nativeTicker}`}
+      showBackButton={step !== Step.Sending}
+      footer={
+        <>
+          {error ? <SendError>{error}</SendError> : null}
 
-      {step !== Step.Prepared ? (
-        // What is being checked or sent is what was entered: nothing can be edited meanwhile.
-        <fieldset disabled={step !== Step.Init} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-          <div style={{ textAlign: 'left' }}>
-            <b>Recipient address or invoice</b>
-            <div style={{ marginBottom: 10 }}></div>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <Input
-                data-testid="SendRgb.Recipient"
-                type="text"
-                placeholder={presetAssetId ? 'rgb:…' : `rgb:… or ${network === NETWORK_RGB ? 'bc1' : 'tb1'}…`}
-                value={recipient}
-                onChange={(e) => changeRecipient(e.target.value)}
-              />
+          {step === Step.Loading ? <SendProgress>Preparing…</SendProgress> : null}
+          {step === Step.Sending ? <SendProgress>Sending…</SendProgress> : null}
+
+          {step === Step.Init ? (
+            <WideButton onClick={prepare} data-testid="SendRgb.Continue" disabled={!recipient.trim()}>
+              <SendIcon /> Continue
+            </WideButton>
+          ) : null}
+
+          {step === Step.Prepared && decoded.current ? (
+            <SendActions>
+              <HodlButton onHold={broadcast} data-testid="SendRgb.Confirm">
+                <SendIcon /> Hold to confirm send
+              </HodlButton>
               <Button
-                style={{
-                  marginBottom: '10px',
-                  marginLeft: '5px',
-                  border: '1px solid #282c34',
-                  borderRadius: '5px',
-                  width: '50px',
-                  height: '40px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: 'white',
-                  color: 'black',
-                  cursor: 'pointer',
-                  paddingLeft: '25px',
-                }}
-                onClick={async () => {
-                  const scanned = await scanQr();
-                  if (scanned) changeRecipient(scanned);
+                className="lz-btn--ghost"
+                onClick={() => {
+                  setStep(Step.Init);
+                  setError('');
                 }}
               >
-                <Scan />
+                Cancel
               </Button>
-            </div>
-          </div>
+            </SendActions>
+          ) : null}
+        </>
+      }
+    >
+      {step !== Step.Prepared ? (
+        // What is being checked or sent is what was entered: nothing can be edited meanwhile.
+        <fieldset disabled={step !== Step.Init} className="send-fieldset">
+          <SendField
+            label="Recipient address or invoice"
+            data-testid="SendRgb.Recipient"
+            type="text"
+            placeholder={presetAssetId ? 'rgb:…' : `rgb:… or ${network === NETWORK_RGB ? 'bc1' : 'tb1'}…`}
+            value={recipient}
+            onChange={(e) => changeRecipient(e.target.value)}
+            onScan={async () => {
+              const scanned = await scanQr();
+              if (scanned) changeRecipient(scanned);
+            }}
+          />
 
           {isInvoiceMode && gaps?.assets.length ? (
-            <div style={{ textAlign: 'left' }}>
-              <b>Asset to send</b>
-              <div style={{ marginBottom: 10 }}></div>
-              <Select value={assetId} onChange={(e) => setAssetId(e.target.value)} data-testid="SendRgb.Asset">
-                {gaps.assets.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.symbol || t.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
+            <SendSelect label="Asset to send" value={assetId} onChange={(e) => setAssetId(e.target.value)} data-testid="SendRgb.Asset">
+              {gaps.assets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.symbol || t.name}
+                </option>
+              ))}
+            </SendSelect>
           ) : null}
 
           {isInvoiceMode && gaps?.amount ? (
-            <div style={{ textAlign: 'left' }}>
-              <b>Amount{gapAsset ? ` (${gapAsset.symbol || gapAsset.name})` : ''}</b>
-              <div style={{ marginBottom: 10 }}></div>
-              <Input type="text" inputMode="decimal" placeholder="0.00" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} data-testid="SendRgb.InvoiceAmount" />
-            </div>
+            <SendAmount
+              label={`Amount${gapAsset ? ` (${gapAsset.symbol || gapAsset.name})` : ''}`}
+              type="text"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={amountStr}
+              onChange={(e) => setAmountStr(e.target.value)}
+              data-testid="SendRgb.InvoiceAmount"
+            />
           ) : null}
 
           {!isInvoiceMode && recipient.trim().length > 0 ? (
-            <div style={{ textAlign: 'left' }}>
-              <b>Amount ({nativeTicker})</b>
-              <div style={{ marginBottom: 10 }}></div>
-              <Input type="text" inputMode="decimal" placeholder="0.0001" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} data-testid="SendRgb.Amount" />
-              {vanillaSatBalance !== null ? (
-                <div style={{ color: 'gray', marginBottom: 15 }}>
-                  Available: {formatBalance(String(vanillaSatBalance), 8, 8)} {nativeTicker}
-                </div>
-              ) : null}
-            </div>
+            <SendAmount
+              label={`Amount (${nativeTicker})`}
+              type="text"
+              inputMode="decimal"
+              placeholder="0.0001"
+              value={amountStr}
+              onChange={(e) => setAmountStr(e.target.value)}
+              data-testid="SendRgb.Amount"
+              hint={
+                vanillaSatBalance !== null ? (
+                  <>
+                    Available: {formatBalance(String(vanillaSatBalance), 8, 8)} {nativeTicker}
+                  </>
+                ) : undefined
+              }
+            />
           ) : null}
 
           {recipient.trim() ? (
-            <div style={{ textAlign: 'left', marginBottom: 15 }}>
-              <b>Network fee</b>
-              <div style={{ marginBottom: 10 }}></div>
-              <Select
+            <>
+              <SendSelect
+                label="Network fee"
                 data-testid="SendRgb.FeeRate"
                 value={customFeeRate === null ? String(feeRate) : 'custom'}
                 onChange={(e) => {
@@ -323,9 +337,10 @@ const SendRgb: React.FC = () => {
                 ))}
                 {customFeeRate === null && !feeChoices.some(({ rate }) => rate === feeRate) ? <option value={feeRate}>{feeRate} sat/vB</option> : null}
                 <option value="custom">Custom</option>
-              </Select>
+              </SendSelect>
               {customFeeRate !== null ? (
-                <Input
+                <SendField
+                  label="Fee rate, sat/vB"
                   data-testid="SendRgb.CustomFeeRate"
                   type="number"
                   min={1}
@@ -338,90 +353,37 @@ const SendRgb: React.FC = () => {
                   }}
                 />
               ) : null}
-            </div>
+            </>
           ) : null}
         </fieldset>
       ) : null}
 
-      {error ? (
-        <div style={{ color: 'red', width: '100%', marginBottom: 15 }}>
-          <span style={{ fontSize: 16 }}>{error}</span>
-        </div>
-      ) : null}
-
-      {step === Step.Loading ? <span>Preparing…</span> : null}
-      {step === Step.Sending ? <span>Sending…</span> : null}
-
-      {step === Step.Init ? (
-        <WideButton onClick={prepare} data-testid="SendRgb.Continue" disabled={!recipient.trim()}>
-          <SendIcon /> Continue
-        </WideButton>
-      ) : null}
-
       {step === Step.Prepared && decoded.current ? (
-        <div>
-          <div
-            style={{
-              background: 'rgba(255,255,255,0.08)',
-              border: '1px solid rgba(255,255,255,0.18)',
-              borderRadius: 8,
-              padding: 12,
-              margin: '10px 0',
-              color: 'white',
-              fontSize: 14,
-            }}
-          >
+        <>
+          <SendSection>
             {decoded.current.isInvoice ? (
-              <div>
-                <div style={{ marginBottom: 4 }}>
-                  <b>Asset:</b> {decoded.current.token.symbol || decoded.current.token.name}
-                </div>
-                <div style={{ marginBottom: 4 }}>
-                  <b>Amount:</b> {formatExactAmount(decoded.current.amountBase, decoded.current.token.decimals)} {decoded.current.token.symbol}
-                </div>
-                <div style={{ wordBreak: 'break-all', fontSize: 11, color: '#ccc' }}>
-                  <b>To:</b> {recipient.trim()}
-                </div>
-              </div>
+              <>
+                <SendRow label="Asset">{decoded.current.token.symbol || decoded.current.token.name}</SendRow>
+                <SendRow label="Amount">
+                  {formatExactAmount(decoded.current.amountBase, decoded.current.token.decimals)} {decoded.current.token.symbol}
+                </SendRow>
+              </>
             ) : (
-              <div>
-                <div style={{ marginBottom: 4 }}>
-                  <b>Amount:</b> {amountStr} {nativeTicker} ({decoded.current.amountSats} sats)
-                </div>
-                <div style={{ wordBreak: 'break-all', fontSize: 11, color: '#ccc' }}>
-                  <b>To:</b> {recipient.trim()}
-                </div>
-              </div>
+              <SendRow label="Amount">
+                {amountStr} {nativeTicker} ({decoded.current.amountSats} sats)
+              </SendRow>
             )}
-            <div style={{ marginTop: 8 }} data-testid="SendRgb.Fee">
-              <b>Network fee:</b> ≈ {formatBalance(String(isInvoiceMode || btcFeeSats === null ? cost.totalSats : btcFeeSats), 8, 8)} {nativeTicker} ({feeRate} sat/vB)
-            </div>
-          </div>
+            <SendRow label="Network fee" data-testid="SendRgb.Fee">
+              ≈ {formatBalance(String(isInvoiceMode || btcFeeSats === null ? cost.totalSats : btcFeeSats), 8, 8)} {nativeTicker} ({feeRate} sat/vB)
+            </SendRow>
+          </SendSection>
 
-          <HodlButton onHold={broadcast} data-testid="SendRgb.Confirm">
-            <SendIcon /> Hold to confirm send
-          </HodlButton>
-
-          <button
-            onClick={() => {
-              setStep(Step.Init);
-              setError('');
-            }}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'gray',
-              textDecoration: 'underline',
-              cursor: 'pointer',
-              fontSize: 16,
-              marginTop: 10,
-            }}
-          >
-            Cancel
-          </button>
-        </div>
+          <SendSection title="To">
+            <SendAddress value={recipient.trim()} />
+          </SendSection>
+        </>
       ) : null}
-    </div>
+    </SendScreen>
   );
 };
 

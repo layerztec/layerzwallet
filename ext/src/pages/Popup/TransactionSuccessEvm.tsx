@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { WideButton } from './DesignSystem';
-import { CheckCircle2, Loader, XCircle } from 'lucide-react';
-import { useLocation } from 'react-router';
+import { Copy } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router';
 import { Networks } from '@shared/types/networks';
 import { getDecimalsByNetwork, getExplorerUrlByNetwork, getTickerByNetwork } from '@shared/models/network-getters';
-import { ThemedText } from '../../components/ThemedText';
+import { SendAlert, SendResult, SendRow, SendScreen, SendSection } from '../../components/send/SendParts';
 import BigNumber from 'bignumber.js';
 import { useTransactionReceipt } from '@shared/hooks/useTransactionReceipt';
 import { ethers } from 'ethers';
 import { capitalizeFirstLetter, formatBalance, hexToDec } from '@shared/modules/string-utils';
 import { getTokenList } from '@shared/models/token-list';
+
+import './Send.css';
 
 export interface TransactionSuccessProps {
   amount: string; // in sats
@@ -22,6 +24,7 @@ export interface TransactionSuccessProps {
 }
 
 const TransactionSuccessEvm: React.FC = () => {
+  const navigate = useNavigate();
   const location = useLocation();
   const { transactionId, amount, recipient, network, bytes, amountToken, tokenContractAddress } = location.state as TransactionSuccessProps;
   const { receipt } = useTransactionReceipt(network, transactionId);
@@ -62,113 +65,55 @@ const TransactionSuccessEvm: React.FC = () => {
   }
 
   return (
-    <div style={{ textAlign: 'center', padding: '20px' }}>
-      {receipt && hexToDec(receipt.status) === 1 ? (
-        <>
-          <CheckCircle2 size={48} color="#4CAF50" />
-          <h2>Transaction sent successfully!</h2>
-        </>
-      ) : null}
+    <SendScreen
+      title={`Send ${tokenInfo?.name ?? getTickerByNetwork(network)}`}
+      network={network}
+      onBackPress={() => navigate('/')}
+      footer={<WideButton onClick={async () => window.open(getExplorerUrlByNetwork(network) + '/tx/' + transactionId, '_blank')}>View in Explorer</WideButton>}
+    >
+      {receipt && hexToDec(receipt.status) === 1 ? <SendResult compact tone="success" title="Transaction sent successfully!" /> : null}
 
-      {receipt && hexToDec(receipt.status) === 0 ? (
-        <>
-          <XCircle size={48} color="#FF6347" />
-          <h2>Transaction failed</h2>
-        </>
-      ) : null}
+      {receipt && hexToDec(receipt.status) === 0 ? <SendResult compact tone="error" title="Transaction failed" /> : null}
 
-      {!receipt ? (
-        <>
-          <Loader size={48} color="#FFA500" />
-          <h2>Waiting for a transaction...</h2>
-        </>
-      ) : null}
+      {!receipt ? <SendResult compact tone="pending" title="Waiting for a transaction..." /> : null}
 
-      {showTimedOutTxIcon && !receipt && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: '14px', color: 'red', paddingBottom: '10px' }}>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="8" x2="12" y2="12"></line>
-            <line x1="12" y1="16" x2="12.01" y2="16"></line>
-          </svg>
-          <ThemedText style={{ paddingLeft: '5px' }}>Transaction can not be found on the blockchain. Insufficient fee?</ThemedText>
-        </div>
-      )}
+      {showTimedOutTxIcon && !receipt && <SendAlert>Transaction can not be found on the blockchain. Insufficient fee?</SendAlert>}
 
-      <div
-        style={{
-          backgroundColor: 'white',
-          borderRadius: '8px',
-          padding: '15px',
-          marginBottom: '20px',
-          border: '1px solid #e0e0e0',
-        }}
-      >
-        <ThemedText style={{ color: '#666', fontSize: '14px', marginBottom: '10px', marginTop: '0px' }}>Summary of your recent transaction</ThemedText>
-
+      <SendSection title="Summary of your recent transaction">
         {+amount ? (
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '14px' }}>
-            <ThemedText>Amount</ThemedText>
-            <ThemedText type="defaultSemiBold">
-              {formatBalance(amount, getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
-            </ThemedText>
-          </div>
+          <SendRow label="Amount">
+            {formatBalance(amount, getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
+          </SendRow>
         ) : null}
 
         {amountToken && tokenInfo ? (
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '14px' }}>
-            <ThemedText>Amount</ThemedText>
-            <ThemedText type="defaultSemiBold">
-              {formatBalance(amountToken, tokenInfo.decimals, 2)} {tokenInfo.symbol}
-            </ThemedText>
-          </div>
+          <SendRow label="Amount">
+            {formatBalance(amountToken, tokenInfo.decimals, 2)} {tokenInfo.symbol}
+          </SendRow>
         ) : null}
 
-        {receipt ? (
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '14px' }}>
-            <ThemedText>Fee paid</ThemedText>
-            <ThemedText type="defaultSemiBold">{calculateFees()}</ThemedText>
-          </div>
-        ) : null}
+        {receipt ? <SendRow label="Fee paid">{calculateFees()}</SendRow> : null}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '14px' }}>
-          <ThemedText>Recipient</ThemedText>
-          <ThemedText type="defaultSemiBold" style={{ wordBreak: 'break-all', textAlign: 'right' }}>
-            {recipient}
-          </ThemedText>
-        </div>
+        <SendRow label="Recipient" mono text>
+          {recipient}
+        </SendRow>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px', fontSize: '14px' }}>
-          <ThemedText>Network</ThemedText>
-          <ThemedText type="defaultSemiBold">{capitalizeFirstLetter(network)}</ThemedText>
-        </div>
+        <SendRow label="Network">{capitalizeFirstLetter(network)}</SendRow>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '14px' }}>
-          <ThemedText>Transaction ID</ThemedText>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <ThemedText
-              style={{
-                maxWidth: '150px',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                marginRight: '5px',
-              }}
-            >
-              {transactionId.replace('0x', '')}
-            </ThemedText>
-            <button style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }} onClick={() => navigator.clipboard.writeText(transactionId)}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
+        <SendRow
+          label="Transaction ID"
+          mono
+          clip
+          action={
+            <button type="button" className="send-copy" aria-label="Copy transaction ID" onClick={() => navigator.clipboard.writeText(transactionId)}>
+              <Copy size={16} />
             </button>
-          </div>
-        </div>
-      </div>
-
-      <WideButton onClick={async () => window.open(getExplorerUrlByNetwork(network) + '/tx/' + transactionId, '_blank')}>View in Explorer</WideButton>
-    </div>
+          }
+        >
+          {transactionId.replace('0x', '')}
+        </SendRow>
+      </SendSection>
+    </SendScreen>
   );
 };
 

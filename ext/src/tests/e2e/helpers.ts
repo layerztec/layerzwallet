@@ -152,6 +152,12 @@ export const helperImportWallet = async (page: Page, extensionId: string, seed?:
   await assertHome(page);
 };
 
+/** Picks a network in the switcher on Home. */
+export const helperSelectNetwork = async (page: Page, network: string) => {
+  await page.getByTestId('NetworkSwitcherTrigger').click();
+  await page.getByTestId(`network-option-${network}`).click();
+};
+
 export const sleep = async (ms: number) => {
   await new Promise((resolve) => setTimeout(resolve, ms));
 };

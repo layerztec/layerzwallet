@@ -1,4 +1,4 @@
-import { SendIcon } from 'lucide-react';
+import { Globe, SendIcon } from 'lucide-react';
 import React, { useContext, useState } from 'react';
 
 import { EvmWallet } from '@shared/class/evm-wallet';
@@ -10,7 +10,10 @@ import { StringNumber } from '@shared/types/string-number';
 import { AskMnemonicContext } from '../../../hooks/AskMnemonicContext';
 import { BackgroundCaller } from '../../../modules/background-caller';
 import { Messenger } from '../../../modules/messenger';
-import { Button, HodlButton, SelectFeeSlider } from '../DesignSystem';
+import { Screen } from '../../../components/Screen';
+import { Button, HodlButton, SelectFeeSlider, WideButton } from '../DesignSystem';
+
+import '../Action.css';
 
 interface SendTransactionArgs {
   params: any[];
@@ -115,41 +118,82 @@ export function SendTransaction(args: SendTransactionArgs) {
     }
   };
 
+  const renderFees = () => {
+    if (isLoading) return null;
+
+    return (
+      <div className="lz-card">
+        {minFees && maxFees ? (
+          <div className="lz-row action-fees">
+            <span className="lz-row-label">Fees between</span>
+            <span className="lz-row-value">
+              <span className="action-amount">
+                {formatBalance(minFees, getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
+              </span>{' '}
+              and{' '}
+              <span className="action-amount">
+                {formatBalance(maxFees, getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
+              </span>
+            </span>
+          </div>
+        ) : null}
+
+        {!bytes ? (
+          <div className="lz-row action-fee">
+            <label className="lz-row-label" htmlFor="action-fee-priority">
+              Fee priority:
+            </label>
+            <SelectFeeSlider
+              id="action-fee-priority"
+              defaultValue={overpayMultiplier}
+              onChange={(v) => {
+                setOverpayMultiplier(v);
+              }}
+            />
+            <span className="action-fee-value">{overpayMultiplier}x</span>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   const renderParams = () => {
     const params = getParamsTx();
     const isSmartContractInteraction = params?.data; // probably also need to check length of data so its not just 0x0
     if (params) {
+      const isSendingValue = params?.value && hexToDec(params?.value) > 0;
       return (
-        <div>
-          <textarea
-            readOnly
-            value={JSON.stringify(params, null, 2)}
-            style={{
-              width: '100%',
-              height: '200px',
-              fontFamily: 'monospace',
-              fontSize: '14px',
-              padding: '8px',
-              border: '1px solid #ccc',
-              borderRadius: '4px',
-              resize: 'none',
-              overflowY: 'auto',
-              backgroundColor: '#f5f5f5',
-            }}
-          />
-          <div style={{ fontSize: '16px', paddingBottom: 5, paddingTop: 20, color: 'gray' }}>
-            {params?.to ? <div>To: {params.to}</div> : null}
-            {isSmartContractInteraction ? <div>(smart contract interaction)</div> : null}
-            {params?.value && hexToDec(params?.value) > 0 ? (
-              <div>
-                Sending: {formatBalance(String(hexToDec(params?.value ?? 0)), getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
-              </div>
-            ) : null}
-          </div>
-        </div>
+        <>
+          {params?.to || isSmartContractInteraction || isSendingValue ? (
+            <div className="lz-card">
+              {params?.to ? (
+                <div className="lz-row">
+                  <span className="lz-row-label">To:</span>
+                  <span className="lz-row-value lz-mono">{params.to}</span>
+                </div>
+              ) : null}
+              {isSmartContractInteraction ? <div className="lz-row action-note">(smart contract interaction)</div> : null}
+              {isSendingValue ? (
+                <div className="lz-row">
+                  <span className="lz-row-label">Sending:</span>
+                  <span className="lz-row-value">
+                    {formatBalance(String(hexToDec(params?.value ?? 0)), getDecimalsByNetwork(network))} {getTickerByNetwork(network)}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {renderFees()}
+          <pre className="lz-data action-data">{JSON.stringify(params, null, 2)}</pre>
+        </>
       );
     } else {
-      return <span style={{ fontSize: 14 }}>Error</span>;
+      return (
+        <>
+          <p className="lz-alert">Error</p>
+          {renderFees()}
+        </>
+      );
     }
   };
 
@@ -179,92 +223,59 @@ export function SendTransaction(args: SendTransactionArgs) {
     }
   };
 
+  const renderFooter = () => {
+    if (isLoading) {
+      return <span className="lz-muted action-loading">Loading...</span>;
+    }
+
+    return (
+      <>
+        {error ? (
+          <p className="lz-error lz-scroll action-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        {!bytes ? (
+          <div className="lz-btn-pair">
+            <WideButton onClick={() => onAllowClick()}>Allow</WideButton>
+            <Button onClick={() => onDenyClick()}>Deny</Button>
+          </div>
+        ) : (
+          <>
+            <HodlButton onHold={broadcastTransaction}>
+              <SendIcon />
+              Hold to confirm send
+            </HodlButton>
+
+            <Button
+              className="lz-btn--ghost"
+              onClick={() => {
+                setBytes('');
+                setMinFees(undefined);
+                setMaxFees(undefined);
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        )}
+      </>
+    );
+  };
+
   return (
-    <>
-      <h1>Dapp wants to send transaction</h1>
+    <Screen title="Action required" showBackButton={false} bodyClassName="action-body" footer={renderFooter()}>
+      <h2 className="lz-subtitle">Dapp wants to send transaction</h2>
 
-      <span>{renderParams()}</span>
-
-      {isLoading ? (
-        <span>Loading...</span>
-      ) : (
-        <div>
-          {minFees && maxFees ? (
-            <div style={{ color: 'gray', width: '100%', marginBottom: '15px' }}>
-              <span style={{ fontSize: 16 }}>
-                Fees between {formatBalance(minFees, getDecimalsByNetwork(network))} {getTickerByNetwork(network)} and {formatBalance(maxFees, getDecimalsByNetwork(network))}{' '}
-                {getTickerByNetwork(network)}
-              </span>
-            </div>
-          ) : null}
-
-          {!bytes ? (
-            <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 20 }}>
-              <table>
-                <tbody>
-                  <tr>
-                    <td>
-                      <span style={{ color: 'gray', fontSize: '16px' }}>Fee priority:</span>
-                    </td>
-                    <td>
-                      <SelectFeeSlider
-                        defaultValue={overpayMultiplier}
-                        onChange={(v) => {
-                          setOverpayMultiplier(v);
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <span style={{ color: 'gray', fontSize: '16px' }}>{overpayMultiplier}x</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-
-          {!bytes ? (
-            <span>
-              <Button onClick={() => onAllowClick()}>Allow</Button>
-              <Button onClick={() => onDenyClick()}>Deny</Button>
-            </span>
-          ) : null}
-
-          {error ? (
-            <div style={{ color: 'red', width: '100%', marginBottom: '15px' }}>
-              <span style={{ fontSize: 16 }}>{error}</span>
-            </div>
-          ) : null}
-
-          {bytes ? (
-            <div>
-              <HodlButton onHold={broadcastTransaction}>
-                <SendIcon />
-                Hold to confirm send
-              </HodlButton>
-
-              <button
-                onClick={() => {
-                  setBytes('');
-                  setMinFees(undefined);
-                  setMaxFees(undefined);
-                }}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'gray',
-                  textDecoration: 'underline',
-                  cursor: 'pointer',
-                  fontSize: '16px',
-                  marginTop: '10px',
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          ) : null}
+      {args.from ? (
+        <div className="action-origin">
+          <Globe size={16} aria-hidden />
+          <span className="action-origin-text">{args.from}</span>
         </div>
-      )}
-    </>
+      ) : null}
+
+      {renderParams()}
+    </Screen>
   );
 }

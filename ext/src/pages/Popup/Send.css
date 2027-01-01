@@ -1,0 +1,584 @@
+/* Send screens: one vocabulary for the form, the confirm cards and the result. */
+
+/* The body is a column of blocks, each as tall as its content: none may be squeezed to fit the window. */
+.send-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.send-body > * {
+  flex-shrink: 0;
+}
+
+.send-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* What is being sent, under the header. */
+.send-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.send-lead-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24px;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send-lead-note {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Input well: the label above the text, a round action on the right. */
+.send-well {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 9px 12px 9px 24px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  box-sizing: border-box;
+  transition: border-color 0.2s ease;
+}
+
+.send-well:focus-within,
+.send-amount:focus-within {
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+.send-well:has(.send-well-input:disabled),
+.send-amount:has(.send-amount-input:disabled) {
+  opacity: 0.6;
+}
+
+.send-well-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  cursor: text;
+}
+
+.send-well-label,
+.send-amount-label,
+.send-fee-label {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send-well-input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 24px;
+  text-overflow: ellipsis;
+}
+
+.send-well-input::placeholder,
+.send-amount-input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.send-well-input:disabled,
+.send-amount-input:disabled {
+  cursor: not-allowed;
+}
+
+/* A native select inside a well. */
+.send-well .send-well-select {
+  height: 24px;
+  margin: 0;
+  padding: 0 28px 0 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  background-position: right 2px center;
+  color: rgba(255, 255, 255, 0.8);
+  line-height: 24px;
+}
+
+.send-scan {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.send-scan:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.send-scan:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.send-scan:focus-visible,
+.send-copy:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: 2px;
+}
+
+/* Amount block: a big number with its ticker, the balance under it. */
+.send-amount {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 86px;
+  padding: 15px 16px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  box-sizing: border-box;
+  transition: border-color 0.2s ease;
+}
+
+.send-amount-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  cursor: text;
+}
+
+.send-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The room the number has, beside the ticker. */
+.send-amount-field {
+  flex: 1 1 0;
+  display: flex;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+/* The font shrinks, down to 14px, so that the characters typed fit the field: a digit is about 0.62em wide. */
+.send-amount-input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font-family: inherit;
+  font-size: clamp(14px, calc(100cqi / (var(--send-amount-chars, 1) * 0.62)), 24px);
+  font-weight: 600;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  appearance: textfield;
+}
+
+.send-amount-input::-webkit-outer-spin-button,
+.send-amount-input::-webkit-inner-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+/* A placeholder that is a sentence, not "0.00", is set as text while it shows. */
+.send-amount-input--wordy:placeholder-shown {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.send-amount-ticker {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  font-size: 16px;
+  line-height: 24px;
+  color: rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send-amount-hint {
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.5);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* Fee block: what the fee is, and the control that changes it. */
+.send-fee {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  box-sizing: border-box;
+}
+
+.send-fee-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.send-fee-head > .lz-btn {
+  flex: 0 0 auto;
+}
+
+.send-fee-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.send-fee-value {
+  font-size: 16px;
+  line-height: 24px;
+  color: rgba(255, 255, 255, 0.8);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.send-fee .lz-range {
+  margin: 4px 0;
+}
+
+/* Fee choices in the sheet: a list of radio rows, the chosen one lit. */
+.send-fee-options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 16px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.send-fee-options .lz-check {
+  align-items: center;
+  min-height: 56px;
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 16px;
+  line-height: 24px;
+  color: rgba(255, 255, 255, 0.8);
+  box-sizing: border-box;
+}
+
+.send-fee-options .lz-check:has(input:checked) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.send-fee-options .lz-check > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.send-fee-custom {
+  display: block;
+  margin: 0 0 4px;
+}
+
+.send-fee-custom input {
+  appearance: textfield;
+}
+
+.send-fee-custom input::-webkit-outer-spin-button,
+.send-fee-custom input::-webkit-inner-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+/* Confirm cards: a titled group of rows, or the recipient in full. */
+.send-section {
+  padding: 2px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.send-section-title {
+  margin: 0;
+  padding: 8px 16px 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.6);
+  overflow-wrap: anywhere;
+}
+
+.send-section-body {
+  padding: 12px 0;
+}
+
+.send-section-body > .send-amount {
+  margin: 12px 12px 0;
+  border-radius: 16px;
+}
+
+.send-section-body > .send-amount:first-child {
+  margin-top: 0;
+}
+
+/* The value stays beside its label while it fits there; a longer one goes under it. */
+.send-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 0 16px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.send-row + .send-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.send-row-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  color: rgba(255, 255, 255, 0.8);
+  overflow-wrap: anywhere;
+}
+
+.send-row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.8);
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.send-row--text > .send-row-value {
+  margin-left: 0;
+  text-align: left;
+}
+
+.send-row-value--mono {
+  font-family: monospace;
+  font-size: 13px;
+  font-weight: 400;
+  word-break: break-all;
+  text-wrap: balance;
+}
+
+.send-row-value--clip {
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.send-copy {
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -8px -4px 0;
+  padding: 0;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+
+.send-copy:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.send-address {
+  max-height: 152px;
+  padding: 4px 16px;
+  overflow-y: auto;
+  font-family: monospace;
+  font-size: 14px;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.5);
+  text-align: center;
+  word-break: break-all;
+  text-wrap: balance;
+  box-sizing: border-box;
+}
+
+.send-address-edge {
+  color: #ffffff;
+}
+
+.send-address,
+.send-error {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+/* Error above the main button: four lines, the rest scrolls. */
+.send-error {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-height: 80px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 20px;
+  color: #f87171;
+}
+
+.send-error > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.send-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.send-body > .send-alert {
+  margin: 0;
+}
+
+/* Work in progress, where the main button would be. */
+.lz-loading.send-progress {
+  min-height: 56px;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.send-progress > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Alone in the body, it waits in the middle of the screen. */
+.send-body > .send-progress {
+  flex: 1 0 auto;
+}
+
+/* The confirm step's buttons. */
+.send-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Result: the kit's block, with a few words and data under the title. */
+.send-result > :last-child {
+  margin-bottom: 0;
+}
+
+.send-result > .lz-mono {
+  text-wrap: balance;
+}
+
+.send-result .lz-result-icon--pending > svg {
+  animation: spin 2s linear infinite;
+}
+
+.lz-result.send-result--compact {
+  margin: 0;
+  padding: 8px 0;
+}
+
+.send-result--compact > .lz-result-icon {
+  margin-bottom: 12px;
+}
+
+/* A short window: the footer gives the room back to the body. */
+@media (max-height: 540px) {
+  .send-error {
+    max-height: 60px;
+  }
+}
+
+@media (max-height: 440px) {
+  .send-error {
+    max-height: 40px;
+  }
+
+  .send-actions {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .send-actions > .lz-btn--wide {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .send-actions > .lz-btn--ghost {
+    flex: 0 0 auto;
+  }
+
+  .send-result--compact > .lz-result-icon {
+    width: 48px;
+    height: 48px;
+  }
+}

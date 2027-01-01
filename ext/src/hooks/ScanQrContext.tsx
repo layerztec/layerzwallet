@@ -2,7 +2,9 @@ import { frontalCamera, QRCanvas } from '@paulmillr/qr/dom.js';
 import assert from 'assert';
 import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { LayerzStorage } from '../class/layerz-storage';
-import { Button } from '../pages/Popup/DesignSystem';
+import { WideButton } from '../pages/Popup/DesignSystem';
+
+import './overlays.css';
 
 interface IScanQrContext {
   scanQr: () => Promise<string>;
@@ -119,8 +121,6 @@ export const ScanQrContextProvider: React.FC<{ children: ReactNode }> = (props) 
 
     const res = camera.readFrame(canvasQr, true);
     if (res !== undefined) {
-      console.log(`Decoded "${res}"`);
-
       loopStarted = false;
       setTimeout(() => {
         // timeout only so that green scanned QR code stays on screen for a while for user to notice
@@ -148,45 +148,30 @@ export const ScanQrContextProvider: React.FC<{ children: ReactNode }> = (props) 
 
   const renderCameraFeed = () => {
     return (
-      <>
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            visibility: isScanningQr ? 'visible' : 'hidden',
-            zIndex: 999,
-          }}
-        />
-        <div
-          style={{
-            position: 'fixed',
-            backgroundColor: 'white',
-            visibility: isScanningQr ? 'visible' : 'hidden',
-            zIndex: 1000,
-            width: '50%',
-            height: '50%',
-            left: '25%',
-            top: '25%',
-            paddingLeft: 20,
-            paddingTop: 20,
-          }}
-        >
-          <span style={{ display: 'block', textAlign: 'center' }}>Place QR code in front of your webcam</span>
-          {error ? <span style={{ color: 'red', display: 'block', textAlign: 'center', paddingTop: '20px' }}>Error: {error}</span> : null}
-          <Button onClick={onCancelClick} style={{ position: 'absolute', bottom: '0px', left: '40%' }}>
-            Cancel
-          </Button>
+      <div className={isScanningQr ? 'overlay-scan overlay-scan--open' : 'overlay-scan'} role="dialog" aria-modal="true" aria-labelledby="overlay-scan-title">
+        <div className="lz-screen-column">
+          <div className="lz-screen-body lz-screen-body--centered overlay-scan-body">
+            <p className="lz-text" id="overlay-scan-title">
+              Place QR code in front of your webcam
+            </p>
 
-          <div id="results-container">
-            <video id="qr-video" style={{ width: '320px', height: '240px', position: 'absolute', top: '20px', left: '50px' }}></video>
-            <canvas id="overlay" style={{ width: '320px', height: '240px', position: 'absolute', top: '20px', left: '50px' }}></canvas>
+            <div id="results-container" className="overlay-scan-frame">
+              <video id="qr-video" className="overlay-scan-video"></video>
+              <canvas id="overlay" className="overlay-scan-canvas"></canvas>
+            </div>
+
+            {error ? (
+              <p className="lz-error overlay-scan-error" role="alert">
+                Error: {error}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="lz-screen-footer">
+            <WideButton onClick={onCancelClick}>Cancel</WideButton>
           </div>
         </div>
-      </>
+      </div>
     );
   };
 

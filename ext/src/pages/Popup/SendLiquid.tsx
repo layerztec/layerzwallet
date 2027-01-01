@@ -1,5 +1,5 @@
 import { AssetBalance, PrepareSendRequest, PrepareSendResponse } from '@breeztech/breez-sdk-liquid';
-import { Scan, SendIcon } from 'lucide-react';
+import { SendIcon } from 'lucide-react';
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 
@@ -8,11 +8,14 @@ import { AccountNumberContext } from '@shared/hooks/AccountNumberContext';
 import { NetworkContext } from '@shared/hooks/NetworkContext';
 import { formatBalance } from '@shared/modules/string-utils';
 import { NETWORK_LIQUID, NETWORK_LIQUID_TESTNET } from '@shared/types/networks';
+import { SendActions, SendAddress, SendAmount, SendError, SendField, SendLead, SendProgress, SendResult, SendRow, SendScreen, SendSection } from '../../components/send/SendParts';
 import { AskMnemonicContext } from '../../hooks/AskMnemonicContext';
 import { useScanQR } from '../../hooks/ScanQrContext';
 import { BackgroundCaller } from '../../modules/background-caller';
-import { Button, HodlButton, Input, WideButton } from './DesignSystem';
+import { Button, HodlButton, WideButton } from './DesignSystem';
 import assert from 'assert';
+
+import './Send.css';
 
 const SendLiquid: React.FC = () => {
   const scanQr = useScanQR();
@@ -179,20 +182,19 @@ const SendLiquid: React.FC = () => {
 
   if (isSuccess) {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div style={{ color: '#4CAF50', fontSize: '48px', marginBottom: '20px' }}>✓</div>
-        <h2 style={{ color: '#4CAF50', marginBottom: '15px' }}>Sent!</h2>
-        <p style={{ color: '#666', marginBottom: '20px' }}>Your {selectedAsset?.ticker} are on their way</p>
-        <WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>
-      </div>
+      <SendScreen title="Send Liquid" showBackButton={false} footer={<WideButton onClick={() => navigate('/')}>Back to Wallet</WideButton>}>
+        <SendResult tone="success" title="Sent!">
+          <p className="lz-text">Your {selectedAsset?.ticker} are on their way</p>
+        </SendResult>
+      </SendScreen>
     );
   }
 
   if (isLoading) {
     return (
-      <div style={{ textAlign: 'center', padding: '20px' }}>
-        <div>Loading asset...</div>
-      </div>
+      <SendScreen title="Send Liquid">
+        <SendProgress>Loading asset...</SendProgress>
+      </SendScreen>
     );
   }
 
@@ -202,118 +204,69 @@ const SendLiquid: React.FC = () => {
     }
 
     return (
-      <div>
-        <h2>Confirm Transaction</h2>
-        <div style={{ backgroundColor: '#f5f5f5', borderRadius: '8px', padding: '16px', marginBottom: '20px' }}>
-          <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Transaction Details</h3>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span>Amount:</span>
-            <strong>
-              {formatBalance(prepareResult.destination.addressData.amountSat!.toString(), 8, 8)} {selectedAsset?.ticker}
-            </strong>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <span>Fee:</span>
-            <strong>{formatBalance((prepareResult.feesSat || 0).toString(), 8, 8)} sats</strong>
-          </div>
-          <div style={{ marginTop: '8px' }}>
-            <span>To Address:</span>
-            <div style={{ wordBreak: 'break-all', marginTop: '4px' }}>{prepareResult.destination.addressData.address}</div>
-          </div>
-        </div>
+      <SendScreen
+        title="Confirm Transaction"
+        showBackButton={!isSending}
+        footer={
+          <SendActions>
+            <HodlButton onHold={handleConfirmSend} disabled={isSending}>
+              <SendIcon />
+              {isSending ? 'Sending...' : 'Hold to send payment'}
+            </HodlButton>
+            <Button className="lz-btn--ghost" onClick={() => setShowConfirm(false)} disabled={isSending}>
+              Cancel
+            </Button>
+          </SendActions>
+        }
+      >
+        <SendSection title="Transaction Details">
+          <SendRow label="Amount">
+            {formatBalance(prepareResult.destination.addressData.amountSat!.toString(), 8, 8)} {selectedAsset?.ticker}
+          </SendRow>
+          <SendRow label="Fee">{formatBalance((prepareResult.feesSat || 0).toString(), 8, 8)} sats</SendRow>
+        </SendSection>
 
-        <HodlButton onHold={handleConfirmSend} style={{ backgroundColor: '#FF9500' }} disabled={isSending}>
-          <SendIcon />
-          {isSending ? 'Sending...' : 'Hold to send payment'}
-        </HodlButton>
-
-        <button
-          onClick={() => setShowConfirm(false)}
-          disabled={isSending}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: isSending ? '#ccc' : 'gray',
-            textDecoration: 'underline',
-            cursor: isSending ? 'not-allowed' : 'pointer',
-            fontSize: '16px',
-            marginTop: '10px',
-          }}
-        >
-          Cancel
-        </button>
-      </div>
+        <SendSection title="To Address">
+          <SendAddress value={prepareResult.destination.addressData.address} />
+        </SendSection>
+      </SendScreen>
     );
   }
 
   return (
-    <div>
-      <h2>Send Liquid</h2>
+    <SendScreen
+      title="Send Liquid"
+      showBackButton={!isSending}
+      footer={
+        <>
+          {error ? <SendError>{error}</SendError> : null}
+          <WideButton onClick={handleSend} disabled={isSending}>
+            <SendIcon />
+            {isSending ? 'Preparing...' : 'Prepare'}
+          </WideButton>
+        </>
+      }
+    >
+      {selectedAsset && <SendLead title={`Sending ${getAssetName(selectedAsset)}`} note={selectedAsset.name ? `(${selectedAsset.name})` : undefined} />}
 
-      {selectedAsset && (
-        <div
-          style={{
-            backgroundColor: '#f8f9fa',
-            borderRadius: '8px',
-            padding: '15px',
-            marginBottom: '20px',
-          }}
-        >
-          <h3 style={{ margin: '0 0 10px 0' }}>Sending {getAssetName(selectedAsset)}</h3>
-          {selectedAsset.name && <div style={{ fontSize: '14px', color: '#888', marginBottom: '5px' }}>({selectedAsset.name})</div>}
-          <div style={{ fontSize: '14px', color: '#666' }}>
-            Available: {formatBalance(selectedAsset.balanceSat.toString(), 8, 8)} {selectedAsset.ticker}
-          </div>
-        </div>
-      )}
+      <SendField label="Recipient Address" type="text" placeholder="Enter Liquid address" value={address} onChange={(event) => handleAddressChange(event.target.value)} onScan={handleScanQR} />
 
-      <div style={{ textAlign: 'left', marginTop: '20px' }}>
-        <b>Recipient Address</b>
-        <div style={{ marginBottom: '10px' }}></div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <Input type="text" placeholder="Enter Liquid address" value={address} onChange={(event) => handleAddressChange(event.target.value)} style={{ flexGrow: 1, marginRight: '10px' }} />
-          <Button
-            onClick={handleScanQR}
-            style={{
-              marginBottom: '10px',
-              marginLeft: '5px',
-              border: '1px solid #282c34',
-              borderRadius: '5px',
-              width: '50px',
-              height: '40px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'white',
-              color: 'black',
-              cursor: 'pointer',
-              paddingLeft: '25px',
-            }}
-          >
-            <Scan />
-          </Button>
-        </div>
-      </div>
-
-      <div style={{ textAlign: 'left', marginTop: '20px' }}>
-        <b>Amount</b>
-        <div style={{ marginBottom: '10px' }}></div>
-        <Input type="text" placeholder={`Enter amount in ${selectedAsset?.ticker || ''}`} value={amount} onChange={(event) => handleAmountChange(event.target.value)} />
-      </div>
-
-      {error && (
-        <div style={{ color: 'red', width: '100%', marginTop: '15px', marginBottom: '15px' }}>
-          <span style={{ fontSize: 16 }}>{error}</span>
-        </div>
-      )}
-
-      <div style={{ marginTop: '20px' }}>
-        <WideButton onClick={handleSend} disabled={isSending}>
-          <SendIcon />
-          {isSending ? 'Preparing...' : 'Prepare'}
-        </WideButton>
-      </div>
-    </div>
+      <SendAmount
+        label="Amount"
+        type="text"
+        placeholder={`Enter amount in ${selectedAsset?.ticker || ''}`}
+        value={amount}
+        onChange={(event) => handleAmountChange(event.target.value)}
+        ticker={selectedAsset?.ticker}
+        hint={
+          selectedAsset ? (
+            <>
+              Available: {formatBalance(selectedAsset.balanceSat.toString(), 8, 8)} {selectedAsset.ticker}
+            </>
+          ) : undefined
+        }
+      />
+    </SendScreen>
   );
 };
 
