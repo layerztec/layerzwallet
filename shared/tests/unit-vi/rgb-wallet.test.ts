@@ -849,6 +849,19 @@ describe('RgbWallet', () => {
       expect(send).toHaveBeenCalledTimes(2);
     });
 
+    // The engine pays the fee and a witness request's output from colorable outputs alone: 300 vB at the rate of the
+    // send, the 1000 sats of a witness output, and 1000 more so that the rest can carry the asset's change.
+    it.each([
+      ['a blind request at the default rate', 'rgb:b', BLIND_REQUEST, undefined, 1300],
+      ['a blind request at 19 sat/vB', 'rgb:b', BLIND_REQUEST, 19, 6700],
+      ['a witness request at 19 sat/vB', 'rgb:~/~/~/sb:wvout:abc', { invoice: 'rgb:~/~/~/sb:wvout:abc', recipientId: 'sb:wvout:abc' }, 19, 7700],
+    ])('transferToken: the output made for the second try covers the cost of %s', async (_name, request, decodedRequest, feeRate, size) => {
+      const send = vi.fn().mockRejectedValueOnce(new Error('InsufficientAllocationSlots')).mockResolvedValue({ txid: 'tx-retry', batchTransferIdx: 1 });
+      const { w, sdkWallet } = await openWallet({ decodeRGBInvoice: decodes(decodedRequest), send });
+      await w.transferToken('rgb:asset', 5n, request, undefined, feeRate);
+      expect(sdkWallet.createUtxos).toHaveBeenLastCalledWith({ upTo: false, num: 1, size, feeRate: feeRate ?? 1 });
+    });
+
     // Making outputs is a bitcoin transaction with a fee: only "no free output" is a reason for it.
     it.each(anotherRefusal)('transferToken: makes no outputs and sends once when the refusal is %s', async (_name, error) => {
       const send = vi.fn().mockRejectedValue(error());
