@@ -260,15 +260,18 @@ describe('WalletConnect on an RGB wallet that is used elsewhere', () => {
   });
 });
 
-describe("WalletConnect gives a website the address of the wallet's own Receive", () => {
-  it('and takes no new one from the engine for it', async () => {
+describe('WalletConnect gives a website one address for a connection', () => {
+  it("asks the engine once, again after a failure, and never takes the address of the wallet's own Receive", async () => {
     const { w, sdk } = makeWallet({ usedElsewhere: false });
-    Object.assign(sdk, { getAddress: vi.fn(async () => 'a new one') });
-    vi.spyOn(w, 'getOffchainReceiveAddress').mockResolvedValue('the kept one');
+    const getAddress = vi.fn().mockRejectedValueOnce(new Error('engine busy')).mockResolvedValueOnce('first').mockResolvedValue('another');
+    Object.assign(sdk, { getAddress });
+    const kept = vi.spyOn(w, 'getOffchainReceiveAddress');
     await open();
 
-    expect(await engine.current.getAddress()).toBe('the kept one');
-    expect((sdk as any).getAddress).not.toHaveBeenCalled();
+    await expect(engine.current.getAddress()).rejects.toThrow('engine busy');
+    expect([await engine.current.getAddress(), await engine.current.getAddress()]).toEqual(['first', 'first']);
+    expect(getAddress).toHaveBeenCalledTimes(2);
+    expect(kept).not.toHaveBeenCalled();
   });
 });
 

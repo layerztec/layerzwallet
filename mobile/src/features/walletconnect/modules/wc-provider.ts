@@ -92,10 +92,12 @@ export async function buildBackend(context: WalletConnectWalletContext, host: Ho
   // only when its upload went through: losing the blinding data of an invoice that is not backed up is permanent funds
   // loss, and the website pays it at once and shows no notice. The website gets the provider's bare internal error;
   // the wallet's own notice says that the backup is due.
+  // One address for a connection, for as long as the app runs. The engine's call gives a new one each time and scans
+  // every address it gave out for good: a website that asks in a loop, which needs no consent, would slow the wallet
+  // down. Not the address of the wallet's own Receive: payments to that one are not a website's to watch.
+  let address: Promise<string> | undefined;
   const sdk = proxyRgbFacade(rawSdk, {
-    // The address the wallet's own Receive shows. The engine's call gives a new one each time and scans every address
-    // it gave out for good: a website that asks in a loop, which needs no consent, would slow the wallet down.
-    getAddress: reported('getAddress', () => rgbWallet.getOffchainReceiveAddress()),
+    getAddress: reported('getAddress', () => (address ??= Promise.resolve(rawSdk.getAddress()).catch((e) => ((address = undefined), Promise.reject(e))))),
     blindReceive: reported('blindReceive', (params: Parameters<typeof rawSdk.blindReceive>[0]) => rgbWallet.runChange(() => rawSdk.blindReceive(params), 'required')),
     witnessReceive: reported('witnessReceive', (params: Parameters<typeof rawSdk.witnessReceive>[0]) => rgbWallet.runChange(() => rawSdk.witnessReceive(params), 'required')),
   }) as unknown as WebRgbWallet;
