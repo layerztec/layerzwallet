@@ -17,7 +17,8 @@
 #
 # CI uploads E2E_ARTIFACTS from failed runs and the repo is public. Maestro's debug output (maestro.log,
 # commands-*.json, screenshots) and logcat (one key press per typed character) record whatever a flow types,
-# so on CI nothing from a flow that uses the mnemonic is written there.
+# so on CI nothing from a flow that uses the mnemonic is written there. Maestro also writes every MAESTRO_*
+# variable into that output, used by the flow or not, so only a flow whose own file names the mnemonic gets it.
 
 set -uo pipefail
 
@@ -86,13 +87,16 @@ for flow in "${FLOWS[@]}"; do
     logcat_clean=0
     if on_ci && [ "$PLATFORM" = android ] && adb logcat -c > /dev/null 2>&1; then logcat_clean=1; fi
 
+    run=(maestro)
+    if [ "$secret" -eq 0 ]; then run=(env -u MAESTRO_TEST_MNEMONIC maestro); fi
+
     group "$flow: attempt $attempt/$RETRIES"
-    if maestro test ${debug[@]+"${debug[@]}"} "$file"; then
+    if "${run[@]}" test ${debug[@]+"${debug[@]}"} "$file"; then
       ok=1
     fi
     endgroup
 
-    # also catches a flow that gets the mnemonic through a subflow only
+    # second line of defence: never keep output that has the mnemonic in it
     tainted=$secret
     if [ -n "$MAESTRO_TEST_MNEMONIC" ] && [ -d "$out" ] && grep -rqF -e "$MAESTRO_TEST_MNEMONIC" "$out"; then tainted=1; fi
 

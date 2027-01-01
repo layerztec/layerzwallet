@@ -77,15 +77,19 @@ appId: com.layerzwallet.mobile
     timeout: 15000
 
 # Select send asset: tL-BTC (Liquid Testnet)
+# Found through search, not by scrolling: a row scrolled into view can sit under the Android 3-button navigation bar,
+# where the tap hits Home. The search field is matched by text: on iOS its id is hidden behind the container, whose
+# label is the icon glyph followed by the placeholder.
 - tapOn:
     id: 'TransferSend-asset-pill'
 - extendedWaitUntil:
     visible: 'Select'
     timeout: 5000
-- scrollUntilVisible:
-    element:
+- tapOn: '.*Search'
+- inputText: 'Liquid Testnet'
+- extendedWaitUntil:
+    visible:
       id: 'TransferAsset-native:liquid_testnet'
-    direction: DOWN
     timeout: 10000
 - tapOn:
     id: 'TransferAsset-native:liquid_testnet'
@@ -97,11 +101,12 @@ appId: com.layerzwallet.mobile
 - extendedWaitUntil:
     visible: 'Select'
     timeout: 5000
-- scrollUntilVisible:
-    element:
+- tapOn: '.*Search'
+- inputText: 'Citrea Testnet'
+- extendedWaitUntil:
+    visible:
       id: 'TransferAsset-native:citrea_testnet'
-    direction: DOWN
-    timeout: 20000
+    timeout: 10000
 - tapOn:
     id: 'TransferAsset-native:citrea_testnet'
 - waitForAnimationToEnd
