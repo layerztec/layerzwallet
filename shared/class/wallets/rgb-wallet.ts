@@ -1019,10 +1019,13 @@ export class RgbWallet extends AbstractWallet implements InterfaceAccountBasedWa
           try {
             return await this.sdk().send(params);
           } catch (e) {
-            // The change of an asset transfer needs a free colorable output: make more and try once again.
+            // The engine is out of free colorable outputs: make one and try once again. It pays a transfer's fee and
+            // a witness request's output from colorable outputs alone, and at a fee rate where spending a small one
+            // costs more than it holds it uses them all up and still refuses. So this one carries the whole cost.
             if (!isInsufficientAllocationSlots(e)) throw e;
+            const size = RgbWallet.estimateSendCost(this._network, invoice, feeRate).totalSats + RgbWallet.UTXO_PREPARE_SIZE_SATS;
             // Not `upTo`, for the reason given in `issueAssetNia`.
-            await this.sdk().createUtxos({ upTo: false, num: 2, size: RgbWallet.UTXO_PREPARE_SIZE_SATS, feeRate: params.feeRate });
+            await this.sdk().createUtxos({ upTo: false, num: 1, size, feeRate: params.feeRate });
             // The outputs exist whatever the second try answers.
             made();
             return await this.sdk().send(params);
