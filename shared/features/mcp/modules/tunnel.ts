@@ -32,6 +32,8 @@ const DEFAULT_TUNNEL_URL = 'wss://layerz.me:4433/connect';
 const PING_INTERVAL_MS = 30_000;
 const RECONNECT_INITIAL_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+/** Longer than the server keeps a request without an answer (`REQUEST_TIMEOUT_MS`, 3 minutes) and sends it again. */
+const REPLAY_WINDOW_MS = 5 * 60_000;
 
 export type StartTunnelOptions = {
   /** Caller-supplied handler invoked for every incoming `http_request`. */
@@ -82,8 +84,8 @@ let cachedOpts: StartTunnelOptions | null = null;
 let cachedStorage: IStorage | null = null;
 let appLifecycleUnsub: (() => void) | null = null;
 
-/** One in-flight handler per tunnel `requestId` (server may replay while the first is still running). */
-const inflightTunnelByRequestId = new Map<string, Promise<TunnelHttpResponse>>();
+/** The work of each tunnel `requestId`. The server sends a request again after a reconnect, and a transfer must not run twice. */
+const workByRequestId = new Map<string, Promise<TunnelHttpResponse>>();
 
 const statusListeners = new Set<() => void>();
 
@@ -158,7 +160,6 @@ export async function disconnectTunnel(): Promise<void> {
     } catch {}
     socket = null;
   }
-  inflightTunnelByRequestId.clear();
   notifyStatus();
 }
 
@@ -260,7 +261,7 @@ export function stopTunnel(): void {
     } catch {}
     socket = null;
   }
-  inflightTunnelByRequestId.clear();
+  workByRequestId.clear();
   notifyStatus();
 }
 
@@ -318,7 +319,7 @@ function connect(baseUrl: string, opts: StartTunnelOptions) {
 
     if (msg.type === 'http_request') {
       const hr = msg as TunnelHttpRequest;
-      let work = inflightTunnelByRequestId.get(hr.requestId);
+      let work = workByRequestId.get(hr.requestId);
       if (!work) {
         work = (async (): Promise<TunnelHttpResponse> => {
           try {
@@ -335,10 +336,8 @@ function connect(baseUrl: string, opts: StartTunnelOptions) {
             };
           }
         })();
-        inflightTunnelByRequestId.set(hr.requestId, work);
-        void work.finally(() => {
-          inflightTunnelByRequestId.delete(hr.requestId);
-        });
+        workByRequestId.set(hr.requestId, work);
+        void work.finally(() => setTimeout(() => workByRequestId.delete(hr.requestId), REPLAY_WINDOW_MS));
       }
       const resp = await work;
       console.log(`[tunnel] HTTP ${hr.method} → ${resp.status} (id=${hr.requestId})`);

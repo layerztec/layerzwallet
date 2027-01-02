@@ -1,3 +1,4 @@
+import { ethers } from 'ethers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EvmWallet } from '../../class/evm-wallet';
 import { NETWORK_ROOTSTOCK } from '../../types/networks';
@@ -129,5 +130,15 @@ describe('EvmWallet getSendQuote balance checks', () => {
     });
 
     expect(quote.fee).toBe(GAS_FEE);
+  });
+});
+
+describe('EvmWallet nonce', () => {
+  it('counts the transactions that are not in a block yet', async () => {
+    // @ts-ignore - test helper
+    __setMockProvider({ send: async (_method: string, [, block]: string[]) => (block === 'pending' ? '0x6' : '0x5') });
+    const fee = { gasPrice: 60000000n, maxFeePerGas: null, maxPriorityFeePerGas: null } as ethers.FeeData;
+    const transaction = await new EvmWallet().prepareTransaction({ from: FROM, to: TO, value: '1' }, NETWORK_ROOTSTOCK, fee);
+    expect(Number(transaction.nonce)).toBe(6);
   });
 });

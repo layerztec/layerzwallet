@@ -184,7 +184,7 @@ export class EvmWallet implements InterfaceSendQuotable {
 
   async getNonce(network: Networks, address: string): Promise<number> {
     const rpc = getRpcProvider(network);
-    return await rpc.send('eth_getTransactionCount', [address, 'latest']);
+    return await rpc.send('eth_getTransactionCount', [address, 'pending']);
   }
 
   async getFeeData(network: Networks): Promise<ethers.FeeData> {

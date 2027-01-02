@@ -107,7 +107,7 @@ const TransactionSuccessEvm: React.FC = () => {
         {showTimedOutTxIcon && !receipt && (
           <View style={styles.warningContainer}>
             <Ionicons name="alert-circle" size={24} color="red" />
-            <ThemedText style={styles.warningText}>Transaction can not be found on the blockchain. Insufficient fee?</ThemedText>
+            <ThemedText style={styles.warningText}>Not confirmed yet. Sending again makes a second payment.</ThemedText>
           </View>
         )}
       </View>
