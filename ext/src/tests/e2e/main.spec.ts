@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { MessageType } from '@shared/types/IBackgroundCaller';
 import { expect, test } from './fixtures';
 import {
   assertHome,
@@ -230,6 +231,48 @@ test('onboarding: does not have mnemonic', async ({ page, extensionId }) => {
   await page.goto(`chrome-extension://${extensionId}/popup.html`);
 
   await assertOnboardingWelcome(page);
+});
+
+test('onboarding: the new phrase is shown again after a step back', async ({ page, extensionId }) => {
+  await page.goto(`chrome-extension://${extensionId}/popup.html`);
+
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+  const phrase = await page.locator('.onboarding-word__text').allTextContents();
+  expect(await page.evaluate(async () => (await chrome.storage.local.get('STORAGE_KEY_MNEMONIC')).STORAGE_KEY_MNEMONIC)).toBe(phrase.join(' '));
+  await page.goBack();
+  await assertOnboardingWelcome(page);
+
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.locator('.onboarding-word__text')).toHaveText(phrase);
+  await page.getByRole('button', { name: 'Next' }).click();
+  await assertOnboardingChoosePassword(page);
+});
+
+test('onboarding: "Create wallet" gives way to a wallet that another page has set up', async ({ page, extensionId }) => {
+  const createAndGoBack = async () => {
+    await page.goto(`chrome-extension://${extensionId}/popup.html`);
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+    await page.goBack();
+  };
+
+  // another page has imported a phrase: it is not shown as a new one
+  await createAndGoBack();
+  await page.evaluate(() => chrome.storage.local.set({ STORAGE_KEY_MNEMONIC: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' }));
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await assertOnboardingChoosePassword(page);
+
+  // another page has finished the setup: not Home with the seed this page still holds
+  await page.evaluate(() => chrome.storage.local.clear());
+  await page.reload();
+  await createAndGoBack();
+  await page.evaluate(async (type) => {
+    await chrome.storage.local.set({ STORAGE_KEY_MNEMONIC: 'encrypted://', STORAGE_KEY_ACCEPTED_TOS: 'true' });
+    await chrome.runtime.sendMessage({ type, params: [''] });
+  }, MessageType.SET_MASTER_SEED);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByPlaceholder('Enter your password')).toBeVisible();
 });
 
 test('onboarding: has mnemonic but not encrypted', async ({ page, extensionId }) => {
