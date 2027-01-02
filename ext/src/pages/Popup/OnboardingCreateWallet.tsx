@@ -5,6 +5,9 @@ import { MnemonicWordGrid } from '../../components/onboarding/MnemonicWordGrid';
 import { OnboardingPrimaryButton, OnboardingShell } from '../../components/onboarding/OnboardingShell';
 import { BackgroundCaller } from '../../modules/background-caller';
 
+/** The phrase that this page has created. It is shown again after a step back. */
+let created: Promise<string> | undefined;
+
 const OnboardingCreateWallet: React.FC = () => {
   const [recoveryPhrase, setRecoveryPhrase] = useState<string>('');
   const { setStep } = useContext(InitializationContext);
@@ -17,11 +20,20 @@ const OnboardingCreateWallet: React.FC = () => {
     (async () => {
       const hasMnemonic = await BackgroundCaller.hasMnemonic();
 
-      if (!hasMnemonic) {
-        const response = await BackgroundCaller.createMnemonic();
-        await BackgroundCaller.setMasterSeed(response.mnemonic);
-        setRecoveryPhrase(response.mnemonic);
+      if (!created && !hasMnemonic) {
+        created = BackgroundCaller.createMnemonic().then(({ mnemonic }) => mnemonic);
+        created.catch(() => (created = undefined));
       }
+
+      const mnemonic = await created;
+      if (!mnemonic || mnemonic !== (await BackgroundCaller.getMnemonicForVerification())) {
+        // Another page has set up a wallet. This one starts anew, without the seed it may still hold.
+        window.location.reload();
+        return;
+      }
+
+      await BackgroundCaller.setMasterSeed(mnemonic);
+      setRecoveryPhrase(mnemonic);
     })();
   }, []);
 
