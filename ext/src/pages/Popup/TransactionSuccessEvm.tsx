@@ -77,7 +77,7 @@ const TransactionSuccessEvm: React.FC = () => {
 
       {!receipt ? <SendResult compact tone="pending" title="Waiting for a transaction..." /> : null}
 
-      {showTimedOutTxIcon && !receipt && <SendAlert>Transaction can not be found on the blockchain. Insufficient fee?</SendAlert>}
+      {showTimedOutTxIcon && !receipt && <SendAlert>Not confirmed yet. Sending again makes a second payment.</SendAlert>}
 
       <SendSection title="Summary of your recent transaction">
         {+amount ? (

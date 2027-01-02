@@ -167,7 +167,7 @@ const mcpTokenTransferNetworkSchema = z.enum(MCP_TOKEN_TRANSFER_NETWORKS as [Net
 const MCP_NATIVE_TRANSFER_NETWORKS: Networks[] = [...mcpListableNetworks().filter((n) => getIsEVM(n)), NETWORK_LIQUID, NETWORK_SPARK, NETWORK_ARK, NETWORK_STACKS];
 const mcpNativeTransferNetworkSchema = z.enum(MCP_NATIVE_TRANSFER_NETWORKS as [Networks, ...Networks[]]);
 
-/** Max EVM fee "speed up" multiplier exposed to MCP. */
+/** Max EVM fee multiplier exposed to MCP. */
 const MCP_EVM_FEE_MULTIPLIER_MAX = 5;
 
 /**
@@ -486,7 +486,7 @@ export function registerWalletMcpCalls(mcp: McpServer, deps: McpCallDeps): void 
           .max(MCP_EVM_FEE_MULTIPLIER_MAX)
           .optional()
           .describe(
-            `EVM only: gas-price "speed up" multiplier, integer 1-${MCP_EVM_FEE_MULTIPLIER_MAX} (default 1 = network default). Higher values pay more gas for faster inclusion. Ignored on non-EVM networks.`
+            `EVM only: gas-price multiplier, integer 1-${MCP_EVM_FEE_MULTIPLIER_MAX} (default 1 = network default). Higher values pay more gas for faster inclusion of this payment. Every call is a new payment: it does not speed up or replace an earlier one. Ignored on non-EVM networks.`
           ),
       },
     },
@@ -855,7 +855,7 @@ export function registerWalletMcpCalls(mcp: McpServer, deps: McpCallDeps): void 
           .max(MCP_EVM_FEE_MULTIPLIER_MAX)
           .optional()
           .describe(
-            `EVM only: gas-price "speed up" multiplier, integer 1-${MCP_EVM_FEE_MULTIPLIER_MAX} (default 1 = network default). Higher values pay more gas for faster inclusion. Ignored on non-EVM networks.`
+            `EVM only: gas-price multiplier, integer 1-${MCP_EVM_FEE_MULTIPLIER_MAX} (default 1 = network default). Higher values pay more gas for faster inclusion of this payment. Every call is a new payment: it does not speed up or replace an earlier one. Ignored on non-EVM networks.`
           ),
       },
     },
