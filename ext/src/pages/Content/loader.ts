@@ -43,9 +43,16 @@ document.addEventListener('LayerzWalletExtension', async function (e) {
 
   console.log('handling the event from webpage', args, '....');
 
+  // A sandboxed page is not the site it comes from
+  if (window.origin === 'null' && window.location.protocol !== 'file:') {
+    await Messenger.sendResponseFromContentScriptToContentScript({ for: 'webpage', id: args.id, error: { code: 4100, message: 'Not available in a sandboxed page' } });
+    return;
+  }
+
   // Process event via RPC controller which handles it directly or forwards to background script
   // Background script can open popup UI when needed (not possible from content script)
-  await processRPC(LayerzStorage, BackgroundCaller, args.method, args.params, args.id, args.from, Messenger);
+  // The name of the site is read here: the page writes the event, `args.from` included
+  await processRPC(LayerzStorage, BackgroundCaller, args.method, args.params, args.id, window.location.hostname, Messenger);
 });
 
 chrome.runtime.onMessage.addListener(function (msg: Eip1193CustomEventResponse, sender, sendResponse) {
