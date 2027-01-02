@@ -1,12 +1,16 @@
 import assert from 'assert';
 import { afterEach, expect, test, vi } from 'vitest';
+import { EvmWallet } from '@shared/class/evm-wallet';
 import { MessageType } from '@shared/types/IBackgroundCaller';
+import { STORAGE_KEY_EVM_XPUB } from '@shared/types/IStorage';
+import { NETWORK_BITCOIN, NETWORK_ROOTSTOCK } from '@shared/types/networks';
 import { BackgroundCaller } from '../../modules/background-caller';
 import { handleMessage } from '../../modules/background-message-controller';
 
-import CreateData = chrome.windows.CreateData;
-
 vi.spyOn(console, 'log').mockImplementation(() => {});
+vi.stubGlobal('location', { origin: 'chrome-extension://wallet' }); // the background script
+
+const WALLET_PAGE: chrome.runtime.MessageSender = { origin: 'chrome-extension://wallet' };
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -31,7 +35,7 @@ test('BackgroundMessageController can handle messages SAVE_MNEMONIC', async () =
       type: MessageType.SAVE_MNEMONIC,
       params: ['abandon abandon abandon abandon abandon abandon abandon abandon\nabandon abandon abandon ABOUT'],
     },
-    {},
+    WALLET_PAGE,
     (response) => {
       handleMessageDone = true;
       assert.strictEqual(response, true);
@@ -76,17 +80,7 @@ test('BackgroundMessageController can handle messages SAVE_MNEMONIC', async () =
 });
 
 test('BackgroundMessageController can handle message OPEN_POPUP', async () => {
-  const openMockedMethod = vi.spyOn(chrome.windows, 'create').mockImplementation((createData: CreateData) => {
-    assert.deepStrictEqual(createData, {
-      url: 'popup.html#/action?method=personal_sign&id=111&params=%5B%220x4578616d706c652060706572736f6e616c5f7369676e60206d657373616765%22%2C%220xF5e61719675B46848572249b65DC6d9D83E7180A%22%2C%22Example%20password%22%5D&from=metamask.github.io',
-      type: 'popup',
-      focused: true,
-      width: 600,
-      height: 800,
-      left: 200,
-      top: 100,
-    });
-  });
+  const openMockedMethod = vi.spyOn(chrome.windows, 'create').mockImplementation(() => {});
 
   let callbackCalled = false;
 
@@ -95,17 +89,16 @@ test('BackgroundMessageController can handle message OPEN_POPUP', async () => {
       type: MessageType.OPEN_POPUP,
       params: [
         // method
-        'personal_sign',
+        'personal_sign&from=other.example',
         // params
         ['0x4578616d706c652060706572736f6e616c5f7369676e60206d657373616765', '0xF5e61719675B46848572249b65DC6d9D83E7180A', 'Example password'],
         // id
         111,
         // from
-        'metamask.github.io',
+        'other.example',
       ],
     },
-    // @ts-ignore not implementing full `Tab` type spec, need only `id`
-    { tab: { id: 666 } },
+    { origin: 'https://metamask.github.io', tab: { id: 666 } } as chrome.runtime.MessageSender,
     () => {
       callbackCalled = true;
     }
@@ -114,5 +107,36 @@ test('BackgroundMessageController can handle message OPEN_POPUP', async () => {
   await new Promise((resolve) => setTimeout(resolve, 100)); // sleep to allow callback to fire
   assert.ok(!callbackCalled); // not called because popup returns result waaay later, via async messaging
 
-  expect(openMockedMethod).toHaveBeenCalled();
+  expect(openMockedMethod.mock.calls.map(([createData]) => createData)).toEqual([
+    {
+      url: 'popup.html#/action?method=personal_sign%26from%3Dother.example&id=111&params=%5B%220x4578616d706c652060706572736f6e616c5f7369676e60206d657373616765%22%2C%220xF5e61719675B46848572249b65DC6d9D83E7180A%22%2C%22Example%20password%22%5D&from=metamask.github.io',
+      type: 'popup',
+      focused: true,
+      width: 600,
+      height: 800,
+      left: 200,
+      top: 100,
+    },
+  ]);
+});
+
+test('BackgroundMessageController answers a content script only what it needs', async () => {
+  const contentScript = { origin: 'https://site.example', tab: { id: 666 } } as chrome.runtime.MessageSender;
+  const ask = (type: MessageType, sender: chrome.runtime.MessageSender, params: unknown[] = []) => new Promise((resolve) => void handleMessage({ type, params } as any, sender, resolve));
+  const refused = { error: true, message: 'Not allowed' };
+
+  for (const type of Object.values(MessageType).filter((value) => typeof value === 'number')) {
+    if ([MessageType.LOG, MessageType.OPEN_POPUP].includes(type)) continue;
+    expect(await ask(type, contentScript), type).toEqual(refused);
+  }
+  expect(await ask(MessageType.GET_MASTER_SEED, {})).toEqual(refused);
+
+  expect(await ask(MessageType.GET_ADDRESS, contentScript, [NETWORK_BITCOIN, 0])).toEqual(refused);
+  expect(await ask(MessageType.OPEN_POPUP, { ...contentScript, origin: 'null' }, ['personal_sign', [], 1, 'other.example'])).toMatchObject({ error: true }); // a sandboxed page
+
+  expect(await ask(MessageType.LOG, contentScript)).toBeUndefined();
+  const xpub = EvmWallet.mnemonicToXpub('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+  vi.spyOn(chrome.storage.local, 'get').mockImplementation((_key: any, callback: any) => callback({ [STORAGE_KEY_EVM_XPUB]: xpub }));
+  expect(await ask(MessageType.GET_ADDRESS, contentScript, [NETWORK_ROOTSTOCK, 0])).toBe('0x9858EfFD232B4033E47d90003D41EC34EcaEda94');
+  expect(await ask(MessageType.GET_MASTER_SEED, WALLET_PAGE)).toBe('');
 });

@@ -8,7 +8,18 @@ import { getDeviceID } from '@shared/modules/device-id';
 import { clearWalletCache, lazyInitWallet, sanitizeAndValidateMnemonic, saveBitcoinXpubs, saveWalletState, setMasterSeed, getMasterSeed } from '@shared/modules/wallet-utils';
 import { IBackgroundCaller, MessageType, MessageTypeMap, OpenPopupRequest, ProcessRPCRequest } from '@shared/types/IBackgroundCaller';
 import { ENCRYPTED_PREFIX, STORAGE_KEY_EVM_XPUB, STORAGE_KEY_MNEMONIC } from '@shared/types/IStorage';
-import { NETWORK_ARK, NETWORK_ARK_MUTINYNET, NETWORK_BITCOIN, NETWORK_LIQUID, NETWORK_LIQUID_TESTNET, NETWORK_RGB, NETWORK_RGB_TESTNET, NETWORK_SPARK, NETWORK_STACKS } from '@shared/types/networks';
+import {
+  NETWORK_ARK,
+  NETWORK_ARK_MUTINYNET,
+  NETWORK_BITCOIN,
+  NETWORK_LIQUID,
+  NETWORK_LIQUID_TESTNET,
+  NETWORK_RGB,
+  NETWORK_RGB_TESTNET,
+  NETWORK_ROOTSTOCK,
+  NETWORK_SPARK,
+  NETWORK_STACKS,
+} from '@shared/types/networks';
 import { Csprng } from '../../src/class/rng';
 import { LayerzStorage } from '../class/layerz-storage';
 import { SecureStorage } from '../class/secure-storage';
@@ -24,13 +35,19 @@ type TSendResponse = (response: MessageTypeMap[keyof MessageTypeMap]['response']
 // Allowed method names for background executor
 type TMethods = 'getAddress' | 'saveMnemonic' | 'createMnemonic' | 'getBtcBalance' | 'encryptMnemonic' | 'getBtcSendData' | 'clear' | 'getMasterSeed' | 'setMasterSeed';
 
-async function handleOpenPopup([method, params, id, from]: OpenPopupRequest, sender: chrome.runtime.MessageSender, sendResponse: (response?: any) => void) {
+async function handleOpenPopup([method, params, id]: OpenPopupRequest, sender: chrome.runtime.MessageSender, sendResponse: (response?: any) => void) {
   if (!sender.tab?.id) {
     console.error('Cannot open popup: sender.tab?.id is missing');
     sendResponse({ error: true, message: 'Cannot open popup: sender.tab?.id is missing' });
     return;
   }
 
+  if (!sender.origin || sender.origin === 'null') {
+    sendResponse({ error: true, message: 'Cannot open popup: a sandboxed page has no name' });
+    return;
+  }
+
+  const from = new URL(sender.origin).hostname; // the name of the site as the browser knows it, not the one in the message
   const request: ProcessRPCRequest = { method, params, id, from };
   openPopupWindow(request, sendResponse);
 }
@@ -44,7 +61,7 @@ function openPopupWindow(request: ProcessRPCRequest, sendResponse: (response?: a
 
     chrome.windows.create(
       {
-        url: `popup.html#/action?method=${request.method}&id=${request.id}&params=${params}&from=${request.from}`,
+        url: `popup.html#/action?method=${encodeURIComponent(request.method)}&id=${encodeURIComponent(request.id)}&params=${params}&from=${encodeURIComponent(request.from)}`,
         type: 'popup',
         focused: true,
         width: 600,
@@ -217,7 +234,17 @@ const MessageHandlerMap = {
   [MessageType.SET_MASTER_SEED]: BackgroundExtensionExecutor.setMasterSeed,
 };
 
+// All that the content script asks for, see `processRPC`. It runs in the process of a web page, so it gets nothing else.
+const isForContentScript = (msg: TBackgroundMessage) =>
+  msg.type === MessageType.LOG || msg.type === MessageType.OPEN_POPUP || (msg.type === MessageType.GET_ADDRESS && msg.params[0] === NETWORK_ROOTSTOCK);
+
 export function handleMessage(msg: TBackgroundMessage, sender: chrome.runtime.MessageSender, sendResponse: TSendResponse) {
+  const isWalletPage = sender.origin === globalThis.location.origin;
+  if (!isWalletPage && !isForContentScript(msg)) {
+    sendResponse({ error: true, message: 'Not allowed' });
+    return;
+  }
+
   if (msg.type in MessageHandlerMap) {
     const method = MessageHandlerMap[msg.type as keyof typeof MessageHandlerMap];
     callBackgroundMethod(method, msg.params, sendResponse);
